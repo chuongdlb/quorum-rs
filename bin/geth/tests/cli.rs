@@ -1,0 +1,97 @@
+use quorum_geth::config::{dump_config, load_config, parse_duration, set_eth_config, set_node_config, default_node_config, EthConfig, GethConfig};
+use quorum_geth::flags::{normalize_args, Cli};
+use clap::Parser;
+
+fn parse(args: &[&str]) -> Cli {
+    let mut v = vec!["geth".to_string()];
+    v.extend(args.iter().map(|s| s.to_string()));
+    Cli::parse_from(normalize_args(v))
+}
+
+#[test]
+fn durations_like_go() {
+    assert_eq!(parse_duration("3s").unwrap().as_secs(), 3);
+    assert_eq!(parse_duration("1h30m").unwrap().as_secs(), 5400);
+    assert_eq!(parse_duration("250ms").unwrap().as_millis(), 250);
+    assert!(parse_duration("12").is_err());
+    assert!(parse_duration("").is_err());
+}
+
+#[test]
+fn the_flags_the_acceptance_harness_passes() {
+    let cli = parse(&[
+        "--datadir", "/d", "--config", "/c.toml", "--nodiscover", "--nat", "none", "--ipcdisable", "--networkid", "2026", "--syncmode", "full", "--http", "--http.addr",
+        "127.0.0.1", "--http.port", "8545", "--http.api", "admin,eth", "--allow-insecure-unlock", "--verbosity", "3", "--snapshot=false", "--gcmode", "archive", "--immutabilitythreshold", "100",
+        "--ptm.url", "http://x", "--ptm.timeout", "5", "--mine", "--miner.threads", "1", "--miner.etherbase", "0x0000000000000000000000000000000000000001",
+        "--unlock", "0x01", "--password", "/pw", "--raft", "--raftport", "50401", "--raftblocktime", "50",
+    ]);
+    let f = &cli.flags;
+    let mut n = default_node_config();
+    set_node_config(f, &mut n).unwrap();
+    assert_eq!(n.data_dir, "/d");
+    assert!(n.p2p.no_discovery);
+    assert_eq!(n.ipc_path, "");
+    assert_eq!(n.http_host, "127.0.0.1");
+    assert_eq!(n.http_port, 8545);
+    assert_eq!(n.http_modules, vec!["admin", "eth"]);
+    assert!(n.insecure_unlock_allowed);
+    let mut e = EthConfig::default();
+    set_eth_config(f, &mut e).unwrap();
+    assert_eq!(e.network_id, 2026);
+    assert!(e.no_pruning);
+    assert_eq!(e.snapshot_cache, 0, "--snapshot=false folds the snapshot cache into the trie cache");
+    assert_eq!(e.trie_clean_cache, 154 + 102);
+    assert!(e.mine && e.raft_mode);
+    assert_eq!(e.raft_port, 50401);
+    assert_eq!(e.immutability_threshold, 100);
+}
+
+#[test]
+fn single_dash_flags_and_bool_forms() {
+    let cli = parse(&["-datadir", "/x", "-snapshot=false", "--http=true", "--nodiscover"]);
+    assert_eq!(cli.flags.datadir.as_deref(), Some("/x"));
+    assert_eq!(cli.flags.snapshot, Some(false));
+    assert_eq!(cli.flags.http, Some(true));
+    assert_eq!(cli.flags.nodiscover, Some(true));
+    assert_eq!(parse(&[]).flags.http, None);
+}
+
+#[test]
+fn cache_flags_split_like_go() {
+    let cli = parse(&["--cache", "2000"]);
+    let mut e = EthConfig::default();
+    set_eth_config(&cli.flags, &mut e).unwrap();
+    assert_eq!(e.database_cache, 2000 * 50 / 100);
+    assert_eq!(e.trie_clean_cache, 2000 * 15 / 100);
+    assert_eq!(e.trie_dirty_cache, 2000 * 25 / 100);
+    assert_eq!(e.snapshot_cache, 2000 * 10 / 100);
+    // not set: Go's ethconfig.Defaults
+    let mut d = EthConfig::default();
+    set_eth_config(&parse(&[]).flags, &mut d).unwrap();
+    assert_eq!((d.database_cache, d.trie_clean_cache, d.trie_dirty_cache, d.snapshot_cache), (768, 154, 256, 102));
+}
+
+#[test]
+fn toml_of_the_harness_and_dumpconfig_roundtrip() {
+    let dir = std::env::temp_dir().join(format!("geth-cfg-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("c.toml");
+    std::fs::write(&f, "[Node.P2P]\nListenAddr = \"127.0.0.1:4000\"\nNoDiscovery = true\nDiscoveryV5 = false\n\n[Eth]\nNetworkId = 77\n\n[Eth.TxPool]\nPriceLimit = 5\n\n[Node]\nhttpport = 9000\n").unwrap();
+    let mut cfg = GethConfig { eth: EthConfig::default(), node: default_node_config() };
+    load_config(f.to_str().unwrap(), &mut cfg).unwrap();
+    assert_eq!(cfg.node.p2p.listen_addr, "127.0.0.1:4000");
+    assert!(cfg.node.p2p.no_discovery);
+    assert_eq!(cfg.eth.network_id, 77);
+    assert_eq!(cfg.eth.tx_pool.price_limit, 5);
+    assert_eq!(cfg.node.http_port, 9000, "keys are case insensitive");
+    // what dumpconfig prints loads back to the same values
+    let dumped = dump_config(&cfg);
+    let f2 = dir.join("d.toml");
+    std::fs::write(&f2, dumped).unwrap();
+    let mut back = GethConfig { eth: EthConfig::default(), node: default_node_config() };
+    load_config(f2.to_str().unwrap(), &mut back).unwrap();
+    assert_eq!(back.eth.network_id, 77);
+    assert_eq!(back.node.p2p.listen_addr, "127.0.0.1:4000");
+    assert_eq!(back.eth.tx_pool.price_limit, 5);
+    let _ = std::fs::remove_dir_all(&dir);
+}

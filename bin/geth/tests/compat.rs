@@ -1,0 +1,163 @@
+//! Rule 10/11: the Rust `geth` answers like Go on copies of the Go-produced datadirs
+//! (`acceptance/compat`), and `geth init` writes a chaindata the Go geth accepts.
+//!
+//! The datadir archives and the Go binary live at their real locations
+//! (`quorum-rs-toolchain/scratch/auditor/datadirs`, `quorum-rs-toolchain/gobin`); a missing
+//! archive, binary or expected file FAILS the test. `QUORUM_NO_GO_ORACLE=1` skips them and says so.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const GO_GETH: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/geth";
+const GEN: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1";
+
+fn skipped(what: &str) -> bool {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("SKIPPED {what}: QUORUM_NO_GO_ORACLE=1 (the Go oracle and the datadir archives are not used)");
+        return true;
+    }
+    false
+}
+
+fn geth_dir() -> PathBuf {
+    Path::new(env!("CARGO_BIN_EXE_geth")).parent().unwrap().to_path_buf()
+}
+
+fn replay(id: &str) {
+    if skipped(&format!("compat replay {id}")) {
+        return;
+    }
+    let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/compat_replay.py");
+    let out = Command::new("python3").arg(&driver).args(["--id", id, "--candidate"]).arg(geth_dir()).output().expect("run python3");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "compat replay {id} failed (exit {:?}):\n{stdout}\n{}", out.status.code(), String::from_utf8_lossy(&out.stderr));
+    // the only answer that may differ is debug_traceTransaction (tracers are not part of this crate)
+    assert!(stdout.contains("\"pass\": true"), "{stdout}");
+}
+
+#[test]
+fn replay_d1_clique_freezer() {
+    replay("D1-clique-freezer");
+}
+#[test]
+fn replay_d2_qbft_full_snap() {
+    replay("D2-qbft-full-snap");
+}
+#[test]
+fn replay_d3_ibft() {
+    replay("D3-ibft");
+}
+#[test]
+fn replay_d5_private() {
+    replay("D5-private-pe");
+}
+#[test]
+fn replay_d6_mps() {
+    replay("D6-mps");
+}
+#[test]
+fn replay_d7_archive() {
+    replay("D7-qbft-archive");
+}
+#[test]
+fn replay_d8_nosnap() {
+    replay("D8-qbft-nosnap");
+}
+#[test]
+fn replay_d9_unclean() {
+    replay("D9-qbft-unclean");
+}
+#[test]
+fn replay_d9b_unclean_snap() {
+    replay("D9b-qbft-unclean-snap");
+}
+#[test]
+fn replay_d10_keystore_txjournal() {
+    replay("D10-keystore-txjournal");
+}
+
+fn tmp(name: &str) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("quorum-geth-test-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    p
+}
+
+fn inspect(datadir: &Path) -> String {
+    let o = Command::new(GO_GETH).args(["--datadir"]).arg(datadir).args(["--ipcdisable", "db", "inspect"]).env("PRIVATE_CONFIG", "ignore").output().expect("run go geth");
+    assert!(o.status.success(), "go db inspect failed: {}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.starts_with('|')).collect::<Vec<_>>().join("\n")
+}
+
+/// `geth init` of the Rust binary and of Go give the same genesis hash and the same chaindata
+/// content (`db inspect`: item counts and byte sizes of every category), and Go opens it.
+#[test]
+fn init_matches_go() {
+    if skipped("geth init vs Go") {
+        return;
+    }
+    assert!(Path::new(GO_GETH).exists(), "Go oracle missing: {GO_GETH}");
+    for g in ["genesis-qbft1.json", "genesis-clique.json", "genesis-ibft1.json", "genesis-qbft1-private.json"] {
+        let genesis = Path::new(GEN).join(g);
+        assert!(genesis.exists(), "genesis input missing: {}", genesis.display());
+        let (r, o) = (tmp("r"), tmp("o"));
+        let ro = Command::new(env!("CARGO_BIN_EXE_geth")).arg("--datadir").arg(&r).arg("init").arg(&genesis).env("PRIVATE_CONFIG", "ignore").output().unwrap();
+        assert!(ro.status.success(), "rust init: {}", String::from_utf8_lossy(&ro.stderr));
+        let go = Command::new(GO_GETH).arg("--datadir").arg(&o).arg("init").arg(&genesis).env("PRIVATE_CONFIG", "ignore").output().unwrap();
+        assert!(go.status.success(), "go init: {}", String::from_utf8_lossy(&go.stderr));
+        let hash = |b: &[u8]| String::from_utf8_lossy(b).lines().find(|l| l.contains("Successfully wrote genesis state") && l.contains("chaindata")).map(|l| l.split("hash=").nth(1).unwrap_or("").trim().replace("0x", "")).unwrap_or_default();
+        let (rh, oh) = (hash(&ro.stderr), hash(&go.stdout).to_string() + &hash(&go.stderr));
+        assert!(!rh.is_empty() && oh.starts_with(&rh[..6]), "{g}: genesis hash rust {rh} go {oh}");
+        assert_eq!(inspect(&r), inspect(&o), "{g}: db inspect differs");
+        let _ = std::fs::remove_dir_all(&r);
+        let _ = std::fs::remove_dir_all(&o);
+    }
+}
+
+const ARCHIVES: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs";
+
+fn sha(p: &Path) -> String {
+    let o = Command::new("shasum").args(["-a", "256"]).arg(p).output().expect("shasum");
+    String::from_utf8_lossy(&o.stdout).split_whitespace().next().unwrap_or("").to_string()
+}
+
+/// `geth export` writes the same bytes as Go (whole chain and a range), and `geth import` of the
+/// Go export gives a chain that Go exports to the same bytes again.
+#[test]
+fn export_import_match_go() {
+    if skipped("geth export/import vs Go") {
+        return;
+    }
+    let archive = Path::new(ARCHIVES).join("D2-qbft-full-snap.tar.gz");
+    assert!(archive.exists(), "datadir archive missing: {}", archive.display());
+    assert!(Path::new(GO_GETH).exists(), "Go oracle missing: {GO_GETH}");
+    let work = tmp("exp");
+    std::fs::create_dir_all(&work).unwrap();
+    let (a, b) = (work.join("a"), work.join("b"));
+    for d in [&a, &b] {
+        std::fs::create_dir_all(d).unwrap();
+        assert!(Command::new("tar").arg("-xzf").arg(&archive).arg("-C").arg(d).status().unwrap().success());
+    }
+    let data = |d: &Path| d.join("D2-qbft-full-snap").join("data");
+    let common = ["--networkid", "2026", "--ipcdisable", "--nodiscover"];
+    let run = |bin: &str, datadir: &Path, extra: &[&str]| {
+        let o = Command::new(bin).arg("--datadir").arg(datadir).args(common).args(extra).env("PRIVATE_CONFIG", "ignore").output().unwrap();
+        assert!(o.status.success(), "{bin} {extra:?}: {}", String::from_utf8_lossy(&o.stderr));
+    };
+    let (rf, gf) = (work.join("rust.rlp"), work.join("go.rlp"));
+    run(env!("CARGO_BIN_EXE_geth"), &data(&a), &["export", rf.to_str().unwrap()]);
+    run(GO_GETH, &data(&b), &["export", gf.to_str().unwrap()]);
+    assert_eq!(sha(&rf), sha(&gf), "full export differs");
+    let (rr, gr) = (work.join("rust-r.rlp"), work.join("go-r.rlp"));
+    run(env!("CARGO_BIN_EXE_geth"), &data(&a), &["export", rr.to_str().unwrap(), "10", "20"]);
+    run(GO_GETH, &data(&b), &["export", gr.to_str().unwrap(), "10", "20"]);
+    assert_eq!(sha(&rr), sha(&gr), "range export differs");
+    // import the Go export with the Rust binary into a Rust-initialised datadir, Go re-exports it
+    let imp = work.join("imp");
+    let genesis = Path::new(GEN).join("genesis-qbft1.json");
+    assert!(Command::new(env!("CARGO_BIN_EXE_geth")).arg("--datadir").arg(&imp).arg("init").arg(&genesis).env("PRIVATE_CONFIG", "ignore").output().unwrap().status.success());
+    run(env!("CARGO_BIN_EXE_geth"), &imp, &["import", gf.to_str().unwrap()]);
+    let re = work.join("re.rlp");
+    run(GO_GETH, &imp, &["export", re.to_str().unwrap()]);
+    assert_eq!(sha(&re), sha(&gf), "Go's re-export of the Rust-imported chain differs");
+    let _ = std::fs::remove_dir_all(&work);
+}

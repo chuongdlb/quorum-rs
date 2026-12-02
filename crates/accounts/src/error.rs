@@ -21,7 +21,7 @@ pub enum Error {
     #[error("authentication needed: {0}")]
     AuthNeeded(String),
     /// keystore `ErrLocked`.
-    #[error("password or unlock")]
+    #[error("authentication needed: password or unlock")]
     Locked,
     /// keystore `ErrNoMatch`.
     #[error("no key for given address or file")]
