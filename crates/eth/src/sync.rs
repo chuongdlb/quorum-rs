@@ -267,6 +267,7 @@ impl Handler {
 
     /// Go `doSync`: synchronizes the local blockchain with a remote peer.
     pub(crate) async fn do_sync(self: &Arc<Self>, op: ChainSyncOp) -> std::result::Result<(), String> {
+        self.sync_cycles.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if op.mode == SyncMode::FAST_SYNC || op.mode == SyncMode::SNAP_SYNC {
             // Before launch the fast sync, we have to ensure user uses the same txlookup limit.
             // The main concern here is: during the fast sync Geth won't index the block

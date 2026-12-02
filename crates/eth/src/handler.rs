@@ -195,6 +195,10 @@ pub struct Handler {
     pub(crate) snap_sync: AtomicU32,
     /// Flag whether we're considered synchronised (enables transaction processing)
     pub(crate) accept_txs: Arc<AtomicU32>,
+    /// Not in Go: the number of blocks the block fetcher imported (propagated blocks)
+    pub(crate) fetcher_imports: Arc<AtomicU64>,
+    /// Not in Go: the number of sync cycles (`doSync` calls) run so far
+    pub(crate) sync_cycles: AtomicU64,
 
     /// Block number for the sync progress validator to cross reference
     pub(crate) checkpoint_number: u64,
@@ -250,6 +254,7 @@ impl Handler {
         let h = Arc::new_cyclic(|weak: &Weak<Handler>| {
             let fast_sync = Arc::new(AtomicU32::new(0));
             let accept_txs = Arc::new(AtomicU32::new(0));
+            let fetcher_imports = Arc::new(AtomicU64::new(0));
             let mut snap_sync = 0;
 
             if config.sync == SyncMode::FULL_SYNC {
@@ -309,7 +314,7 @@ impl Handler {
                 Arc::new(move || chain.current_block().number_u64())
             };
             let inserter = {
-                let (chain, fast_sync, accept_txs) = (chain.clone(), fast_sync.clone(), accept_txs.clone());
+                let (chain, fast_sync, accept_txs, fetcher_imports) = (chain.clone(), fast_sync.clone(), accept_txs.clone(), fetcher_imports.clone());
                 Arc::new(move |blocks: Vec<Arc<Block>>| {
                     // If sync hasn't reached the checkpoint yet, deny importing weird blocks.
                     //
@@ -335,6 +340,7 @@ impl Handler {
                     match r {
                         Ok(()) => {
                             accept_txs.store(1, Ordering::SeqCst); // Mark initial sync done on any fetcher import
+                            fetcher_imports.fetch_add(n as u64, Ordering::SeqCst);
                             (n, Ok(()))
                         }
                         Err(e) => (n, Err(e.to_string())),
@@ -380,6 +386,8 @@ impl Handler {
                 fast_sync,
                 snap_sync: AtomicU32::new(snap_sync),
                 accept_txs,
+                fetcher_imports,
+                sync_cycles: AtomicU64::new(0),
                 checkpoint_number,
                 checkpoint_hash,
                 sync_challenge_timeout_ms: AtomicU64::new(SYNC_CHALLENGE_TIMEOUT.as_millis() as u64),
@@ -422,6 +430,17 @@ impl Handler {
     /// Go `ethHandler.AcceptTxs`.
     pub fn accept_txs(&self) -> bool {
         self.accept_txs.load(Ordering::SeqCst) == 1
+    }
+
+    /// Not in Go: the number of blocks imported through the block fetcher, i.e. blocks that
+    /// arrived by propagation or announcement rather than through the downloader.
+    pub fn fetcher_imports(&self) -> u64 {
+        self.fetcher_imports.load(Ordering::SeqCst)
+    }
+
+    /// Not in Go: the number of sync cycles (`doSync` calls) started so far.
+    pub fn sync_cycles(&self) -> u64 {
+        self.sync_cycles.load(Ordering::SeqCst)
     }
 
     /// Go `atomic.StoreUint32(&h.acceptTxs, 1)`: marks the handler as synchronised so that it

@@ -228,3 +228,31 @@ pub(crate) fn go_io_error(e: &std::io::Error) -> String {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod disc_reason_tests {
+    use super::*;
+
+    /// Go's `discReasonToString` is a `[0x21]string` with holes; `String()` checks
+    /// `len(table) < d`, so exactly 0x21 indexes out of range in Go (a panic while a log line is
+    /// formatted). A reason is only ever produced by this code from the named constants (a
+    /// protocol/handshake failure) or decoded from a remote disconnect message
+    /// (`decode_disc_reason`), so a Go peer never observes 0x21 from this node; a remote that
+    /// sends it is read as an unknown reason without a panic.
+    #[test]
+    fn reason_strings_and_the_unreachable_0x21() {
+        assert_eq!(DiscReason::DiscRequested.to_string(), "disconnect requested");
+        assert_eq!(DiscReason::DiscSubprotocolError.to_string(), "subprotocol error");
+        assert_eq!(DiscReason::DiscAuthError.to_string(), "invalid auth error");
+        // a hole of the table is the empty string, as in Go
+        assert_eq!(DiscReason(0x12).to_string(), "");
+        assert_eq!(DiscReason(12).to_string(), "");
+        // beyond the table: Go formats "unknown disconnect reason N" (and panics at exactly 0x21)
+        assert_eq!(DiscReason(0x22).to_string(), "unknown disconnect reason 34");
+        assert_eq!(DiscReason(0x21).to_string(), "unknown disconnect reason 33");
+        // a remote disconnect message with reason 0x21 decodes and formats without a panic
+        let r = crate::transport::decode_disc_reason(&[0xc1, 0x21]);
+        assert_eq!(r, DiscReason(0x21));
+        assert_eq!(r.to_string(), "unknown disconnect reason 33");
+    }
+}

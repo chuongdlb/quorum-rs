@@ -38,7 +38,27 @@ impl quorum_consensus::Handler for CountingHandler {
     }
 }
 
+/// The `miner.Backend` of the Ethereum service.
+struct MinerBackend {
+    chain: Arc<BlockChain>,
+    pool: Arc<CoreTxPool>,
+    db: Arc<dyn Database>,
+}
+
+impl quorum_miner::Backend for MinerBackend {
+    fn blockchain(&self) -> Arc<BlockChain> {
+        self.chain.clone()
+    }
+    fn tx_pool(&self) -> Arc<CoreTxPool> {
+        self.pool.clone()
+    }
+    fn chain_db(&self) -> Arc<dyn Database> {
+        self.db.clone()
+    }
+}
+
 pub struct RustNode {
+    pub miner: Option<Arc<quorum_miner::Miner>>,
     pub counting: Option<Arc<CountingHandler>>,
     pub db: Arc<dyn Database>,
     pub chain: Arc<BlockChain>,
@@ -52,6 +72,17 @@ pub struct RustNode {
 /// Creates the node from `genesis_file` (an empty chain) and starts the handler and the server.
 /// `max_peers` is the handler's and the server's peer limit.
 pub async fn start_rust_node(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool) -> RustNode {
+    start_node(genesis_file, network, name, key, snap, false).await
+}
+
+/// Like [`start_rust_node`] for a clique signer: the node runs the real miner (block creation
+/// and sealing by `quorum-miner` with the key as the signer, announced by the protocol manager
+/// through the miner's mined-block feed), as `Ethereum.StartMining` does.
+pub async fn start_rust_clique_miner(genesis_file: &str, network: u64, name: &str, key: PrivateKey) -> RustNode {
+    start_node(genesis_file, network, name, Some(key), false, true).await
+}
+
+async fn start_node(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool, mine: bool) -> RustNode {
     let key = key.unwrap_or_else(quorum_crypto::generate_key);
     let db: Arc<dyn Database> = rawdb::new_memory_database();
     let raw = std::fs::read(genesis_file).unwrap();
@@ -62,8 +93,10 @@ pub async fn start_rust_node(genesis_file: &str, network: u64, name: &str, key: 
     assert!(r.err.is_none(), "genesis: {:?}", r.err);
     let mut config = r.config;
 
+    let mut clique_engine = None;
     let (engine, istanbul, algo): (Arc<dyn Engine>, Option<Arc<quorum_istanbul::istanbul_backend::IstanbulBackend>>, ConsensusAlgorithm) = if let Some(c) = &mut config.clique {
         let clique = quorum_clique::Clique::new(c, db.clone());
+        clique_engine = Some(clique.clone());
         (Arc::new(clique), None, ConsensusAlgorithm::Clique)
     } else {
         let icfg = quorum_istanbul::config::from_chain_config(&config, 0).expect("istanbul/ibft/qbft chain config");
@@ -80,6 +113,15 @@ pub async fn start_rust_node(genesis_file: &str, network: u64, name: &str, key: 
     txconfig.journal = String::new();
     let txpool = CoreTxPool::new(txconfig, config, chain.clone());
 
+    // the miner of a signer (Go: created with the Ethereum service, started by StartMining)
+    let miner = if mine {
+        let signer = quorum_crypto::pubkey_to_address(&key.public_key());
+        let mcfg = quorum_miner::Config { etherbase: signer, recommit: Duration::from_secs(1), gas_price: quorum_common::U256::ZERO, ..Default::default() };
+        let m = quorum_miner::Miner::new(&MinerBackend { chain: chain.clone(), pool: txpool.clone(), db: db.clone() }, mcfg, chain.config().clone(), quorum_miner::EngineSet::new(engine.clone()), None);
+        Some(Arc::new(m))
+    } else {
+        None
+    };
     let counting = istanbul.clone().map(|b| Arc::new(CountingHandler { inner: b, counts: Default::default() }));
     let handler = Handler::new(HandlerConfig {
         database: db.clone(),
@@ -93,7 +135,7 @@ pub async fn start_rust_node(genesis_file: &str, network: u64, name: &str, key: 
         consensus_handler: counting.clone().map(|c| c as Arc<dyn quorum_consensus::Handler>),
         consensus_algorithm: algo,
         quorum_protocol: Some(engine.protocol()),
-        mined_blocks: None,
+        mined_blocks: miner.as_ref().map(|m| m.subscribe_mined_blocks()),
         sync_status_hook: None,
     })
     .expect("handler");
@@ -108,7 +150,29 @@ pub async fn start_rust_node(genesis_file: &str, network: u64, name: &str, key: 
         ..Default::default()
     });
     server.start().await.expect("start Rust server");
-    RustNode { counting, db, chain, txpool, handler, server, istanbul, key }
+    if let Some(m) = &miner {
+        // the miner follows the downloader's events (Go: the event mux)
+        let (rx, sub) = handler.downloader.events.subscribe();
+        let m2 = m.clone();
+        std::thread::spawn(move || {
+            let _sub = sub;
+            while let Ok(ev) = rx.recv() {
+                m2.post_downloader_event(match ev {
+                    quorum_eth::downloader::Event::Start => quorum_miner::DownloaderEvent::Start,
+                    quorum_eth::downloader::Event::Done { .. } => quorum_miner::DownloaderEvent::Done,
+                    quorum_eth::downloader::Event::Failed { .. } => quorum_miner::DownloaderEvent::Failed,
+                });
+            }
+        });
+        // Ethereum.StartMining: authorize the clique signer, accept transactions, start
+        let signer = quorum_crypto::pubkey_to_address(&key.public_key());
+        let k = key.clone();
+        let sign: quorum_clique::SignerFn = Arc::new(move |_addr, _mime, data| quorum_crypto::sign(&quorum_common::keccak256(data).0, &k).map(|s| s.to_vec()).map_err(|e| quorum_consensus::Error::msg(e.to_string())));
+        clique_engine.as_ref().expect("clique engine").authorize(signer, sign);
+        handler.set_accept_txs();
+        m.start(signer);
+    }
+    RustNode { miner, counting, db, chain, txpool, handler, server, istanbul, key }
 }
 
 impl RustNode {
