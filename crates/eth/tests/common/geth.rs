@@ -172,6 +172,12 @@ impl Geth {
         resp["result"].clone()
     }
 
+    /// Replaces the default hard deadline of this node (see `watchdog.rs`).
+    pub fn set_deadline(&self, d: Duration) {
+        watch_unregister(self.pid);
+        watch_register_for(self.pid, "geth", d);
+    }
+
     pub fn enode_url(&self) -> String {
         let e = self.rpc("admin_nodeInfo", json!([]))["enode"].as_str().unwrap().to_string();
         // geth reports [::] / its listen address; the test dials 127.0.0.1 on its port
