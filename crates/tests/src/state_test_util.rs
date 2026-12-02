@@ -74,7 +74,7 @@ struct StTransaction {
 
 // ----------------------------------------------------------------------------- JSON helpers
 
-pub(crate) fn field<'a>(o: &'a serde_json::Map<String, Value>, name: &str) -> Option<&'a Value> {
+pub fn field<'a>(o: &'a serde_json::Map<String, Value>, name: &str) -> Option<&'a Value> {
     let v = o.get(name).or_else(|| o.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v))?;
     if v.is_null() {
         None
@@ -83,7 +83,7 @@ pub(crate) fn field<'a>(o: &'a serde_json::Map<String, Value>, name: &str) -> Op
     }
 }
 
-pub(crate) fn str_of<'a>(v: &'a Value, what: &str) -> Result<&'a str, String> {
+pub fn str_of<'a>(v: &'a Value, what: &str) -> Result<&'a str, String> {
     v.as_str().ok_or_else(|| format!("json: cannot unmarshal {} into {what}", kind(v)))
 }
 
@@ -98,18 +98,18 @@ fn kind(v: &Value) -> &'static str {
     }
 }
 
-pub(crate) fn hex_or_dec64(v: &Value, what: &str) -> Result<u64, String> {
+pub fn hex_or_dec64(v: &Value, what: &str) -> Result<u64, String> {
     let s = str_of(v, what)?;
     quorum_common::math::HexOrDecimal64::unmarshal_text(s).map(|x| x.0).map_err(|e| e.to_string())
 }
 
-pub(crate) fn hex_or_dec256(v: &Value, what: &str) -> Result<U256, String> {
+pub fn hex_or_dec256(v: &Value, what: &str) -> Result<U256, String> {
     let s = str_of(v, what)?;
     let n = quorum_common::math::HexOrDecimal256::unmarshal_text(s).map_err(|e| e.to_string())?;
     n.to_u256().ok_or_else(|| format!("negative integer {s}"))
 }
 
-pub(crate) fn hex_bytes(v: &Value, what: &str) -> Result<Vec<u8>, String> {
+pub fn hex_bytes(v: &Value, what: &str) -> Result<Vec<u8>, String> {
     let s = str_of(v, what)?;
     quorum_common::Bytes::unmarshal_text(s.as_bytes()).map(|b| b.0).map_err(|e| e.to_string())
 }
