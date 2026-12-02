@@ -92,10 +92,28 @@ fn reads_go_written_fixture() {
     assert_eq!(ln.node().seq(), want["seq_after_open"].as_u64().unwrap());
     assert_eq!(ln.node().to_string(), want["local_record"].as_str().unwrap());
 
-    // seeds: all three were ponged just now
-    assert_eq!(db.query_seeds(10, Duration::from_secs(3600)).len() as u64, want["seeds"].as_u64().unwrap());
+    // Seeds. Go's QuerySeeds skips nodes whose last pong is older than max_age relative to the
+    // wall clock, so the window is derived from the pong time recorded in the fixture instead
+    // of assuming the fixture is fresh: a window that covers the recorded pong time returns all
+    // three nodes, one that is shorter than the fixture's age returns none. Go's own QuerySeeds
+    // (live oracle, on a copy of the same files) must agree on both.
+    let pong = want["nodes"][0]["pong"].as_i64().unwrap();
+    assert!(want["nodes"].as_array().unwrap().iter().take(3).all(|n| n["pong"].as_i64().unwrap() == pong));
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let age = now - pong;
+    assert!(age >= 2, "fixture pong time {pong} is not in the past (now {now})");
+    let wide = Duration::from_secs(age as u64 + 3600);
+    let narrow = Duration::from_secs(age as u64 - 1);
+    assert_eq!(db.query_seeds(10, wide).len() as u64, want["seeds"].as_u64().unwrap());
+    assert_eq!(db.query_seeds(10, narrow).len(), 0, "pong is older than max_age: no seeds");
     db.close();
     drop(db);
+    let gocopy = tmpdir("fixture-go-seeds");
+    copy_dir(&src, &gocopy);
+    let go_seeds = |d: &Path, max_age: Duration| -> usize { go(&["seeds", d.to_str().unwrap(), &max_age.as_secs().to_string()]).trim().parse().unwrap() };
+    assert_eq!(go_seeds(&gocopy, wide), 3, "Go QuerySeeds, wide window");
+    assert_eq!(go_seeds(&gocopy, narrow), 0, "Go QuerySeeds, narrow window");
+    let _ = std::fs::remove_dir_all(&gocopy);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

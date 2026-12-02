@@ -4,6 +4,7 @@ pub mod conn;
 pub mod datadir;
 pub mod dial;
 pub mod discover;
+pub mod dnsdisc;
 pub mod enode;
 pub mod enr;
 pub mod event;

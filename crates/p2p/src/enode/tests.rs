@@ -712,6 +712,17 @@ fn fair_mix_remove_source() {
     std::thread::yield_now();
     source.close();
 
+    // Go relies on runtime.Gosched() to have the Next goroutine blocked before the source is
+    // closed, and its random select can pick the new source before it notices the closed one
+    // (the Go test is racy under load, as this one was). Make the order deterministic: the new
+    // source is only added once the mixer has dropped the closed source. This still checks that
+    // a source closed while Next is waiting is removed and that Next then returns the node of
+    // the source added afterwards.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while mix.sources_len() != 0 {
+        assert!(std::time::Instant::now() < deadline, "closed source was not removed");
+        std::thread::yield_now();
+    }
     let want_node = test_node(0, 0);
     mix.add_source(Arc::new(cycle_nodes(vec![want_node.clone()])));
     let n = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
