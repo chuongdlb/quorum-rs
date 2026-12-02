@@ -8,15 +8,14 @@ One row per inventory item of `CRITERIA.md`. Columns:
 - **Evidence**: exact command, candidate commit, result file and outcome, filled in by the
   auditor only after re-running the command (CRITERIA 0.6). A row is `yes` only with evidence.
 
-Snapshot refreshed 2026-12-02 at quorum-rs commit `1b84412`: crates present are `common`, `rlp`,
+Audit 1 (2026-12-02, `AUDIT-1.md`) re-ran checks at quorum-rs commit `38f3ffc`; rows with evidence say so. Crate snapshot refreshed 2026-12-02 at quorum-rs commit `1b84412`: crates present are `common`, `rlp`,
 `rlp-derive`, `crypto`, `params`, `types`, `ethdb`, `trie`, `vm`, `state`, `snapshot`, `core`
 (state transition, genesis, private-state hooks; no blockchain/txpool), `consensus` (ethash),
 `clique`, `rpc` (server/transports only), `p2p` (incl. discover, dnsdisc, enode/enr, nat,
 permission), `private` (Tessera/Constellation clients), `accounts` (keystore, abi, usbwallet,
 scwallet, external), `multitenancy`, `tests` (fixture runners); `bin/` holds `evm` and
 `rlpdump`. There is no `geth` binary, so every C-COMPAT row and every node workload
-(W3–W6) cannot run yet. No acceptance check has been run against any Rust code by the
-auditor; worker-reported results do not count (CRITERIA 0.6).
+(W3–W6) cannot run yet. Worker-reported results do not count (CRITERIA 0.6); only rows with an Evidence entry were re-run by the auditor.
 
 ## Function
 
@@ -25,11 +24,11 @@ auditor; worker-reported results do not count (CRITERIA 0.6).
 | Item | Ported | Check | Evidence |
 |---|---|---|---|
 | TestState (GeneralStateTests + Legacy, trie+snap; Go: 70,328 pass / 2 skip) | partial (unverified; `crates/tests`, `crates/state`, `crates/snapshot`) | F-FIX-1, F-FIX-2 | |
-| TestBlockchain (Go: 3,404 / 5) | no | F-FIX-1 | |
-| TestTransaction (Go: 93 / 18) | partial (unverified; `crates/types`) | F-FIX-1 | |
-| TestVM (Go: 609 / 0) | partial (unverified; `crates/vm`) | F-FIX-1 | |
-| TestDifficulty (Go: 17,882 / 279) | partial (unverified; `crates/tests`, `crates/consensus/ethash`) | F-FIX-1 | |
-| TestRLP (Go: 55) + TestMatcherWhitelist (26 / 2) | partial (unverified; `crates/rlp`) | F-FIX-1 | |
+| TestBlockchain (Go: 3,404 / 5) | no | F-FIX-1 | FAIL: all 3,409 ids absent (auditor re-run at quorum-rs `38f3ffc`, AUDIT-1 §5: `fixtures --suite all`, `tools/compare_fixture_outcomes.py`) |
+| TestTransaction (Go: 93 / 18) | yes (F-FIX-1) | F-FIX-1 | PASS: 93 pass + 18 skip identical to Go (auditor re-run at quorum-rs `38f3ffc`, AUDIT-1 §5: `fixtures --suite all`, `tools/compare_fixture_outcomes.py`) |
+| TestVM (Go: 609 / 0) | yes (F-FIX-1) | F-FIX-1 | PASS: 609 identical (auditor re-run at quorum-rs `38f3ffc`, AUDIT-1 §5: `fixtures --suite all`, `tools/compare_fixture_outcomes.py`) |
+| TestDifficulty (Go: 17,882 / 279) | yes (F-FIX-1) | F-FIX-1 | PASS: 17,882 pass + 279 skip identical (auditor re-run at quorum-rs `38f3ffc`, AUDIT-1 §5: `fixtures --suite all`, `tools/compare_fixture_outcomes.py`) |
+| TestRLP (Go: 55) + TestMatcherWhitelist (26 / 2) | yes (F-FIX-1) | F-FIX-1 | PASS: 55 and 26 + 2 identical (auditor re-run at quorum-rs `38f3ffc`, AUDIT-1 §5: `fixtures --suite all`, `tools/compare_fixture_outcomes.py`) |
 | Go unit vectors: common/* | partial (unverified) | F-UNIT | |
 | Go unit vectors: rlp | partial (unverified) | F-UNIT | |
 | Go unit vectors: crypto/* (secp256k1, ecies, blake2b, bn256, bls12381, signify) | partial (unverified) | F-UNIT | |
@@ -44,11 +43,11 @@ auditor; worker-reported results do not count (CRITERIA 0.6).
 
 | Item | Ported | Check | Evidence |
 |---|---|---|---|
-| rlp | partial (unverified) | F-DIFF-rlp | |
+| rlp | partial | F-DIFF-rlp | FAIL (AUDIT-1 W-1, D-1, probe `probes/rlp-typed`, 295,299 typed inputs from D4/D5/D6/D10 + mutations): a list whose last tx/receipt element has too few fields is silently truncated (Go rejects); 29,180 error texts differ |
 | hexutil / JSON | partial (unverified) | F-DIFF-hex | |
 | keccak, secp256k1, ecies, blake2b F, bn256, bls12-381, ripemd/sha256/modexp precompiles | partial (unverified) | F-DIFF-crypto | |
-| tx/receipt/header/block/bloom encodings incl. Quorum private + PMT | partial (unverified) | F-DIFF-types | |
-| trie roots, proofs, stack trie, iterator | partial (unverified; incomplete) | F-DIFF-trie | |
+| tx/receipt/header/block/bloom encodings incl. Quorum private + PMT | partial | F-DIFF-types | FAIL (W-1, D-1). Real Go data: all 173,811 accepted inputs re-encode and hash identically; header/body/receipt/tx JSON of every block of D1–D10 identical (P-1). PMT not covered (no PMT in the corpus) |
+| trie roots, proofs, stack trie, iterator | partial | F-DIFF-trie | partial PASS (AUDIT-1 P-3, `probes/trie-walk`): NodeIterator, LeafProof, Prove/VerifyProof (incl. absence) identical on the real state of D2, D4, D7 (head + blocks 1/50/120) and D10 (72,545 nodes); missing-node error identical. Stack trie and commit node sets not probed |
 | state transition incl. private state / MPS / revert reason | partial (unverified; `crates/core`) | F-DIFF-state | |
 | genesis (all fixture genesis files) | partial (unverified; `crates/core/genesis.rs`) | F-DIFF-genesis | |
 | consensus seal/extra/proposer encodings | partial (unverified; istanbul/qbft extra in `crates/types`) | F-DIFF-consensus | |
@@ -59,7 +58,7 @@ auditor; worker-reported results do not count (CRITERIA 0.6).
 |---|---|---|---|
 | geth: 44 command paths, 208 global flags | no | F-CLI-1, F-CLI-2, F-CLI-3 | |
 | geth console / attach / js | no | F-CLI-4 | |
-| evm: compile, disasm, run, statetest, transition (t8n) | partial (unverified; `bin/evm`) | F-CLI-1, F-CLI-3 | |
+| evm: compile, disasm, run, statetest, transition (t8n) | partial | F-CLI-1, F-CLI-3 | not the full F-CLI check. Worker differentials re-run with real arguments at `38f3ffc` (AUDIT-1 V-1b): `bin/evm/cli_diff.sh` 83/83, `t8n_diff.sh` 129/129 identical to Go evm; precompile edge cases via `evm --json run` 231/231 identical (`probes/precompiles/run.py`). The scripts themselves pass with no arguments and always exit 0 (V-1) |
 | clef: init, attest, setpw, delpw, newaccount, gendoc + account_* API + rules | no | F-CLI-1, F-CLI-3, F-CLI-4 | |
 | abigen | no | F-CLI-1, F-CLI-3 | |
 | puppeth | no | F-CLI-4 | |
@@ -104,7 +103,7 @@ auditor; worker-reported results do not count (CRITERIA 0.6).
 | Item | Ported | Check | Evidence |
 |---|---|---|---|
 | ethash | partial (unverified; `crates/consensus/ethash`) | F-CONS (ethash) | |
-| clique | partial (unverified; `crates/clique`) | F-CONS (clique), W4 | |
+| clique | partial | F-CONS (clique), W4 | not F-CONS. `go_clique_datadir` re-run on D1 at `38f3ffc` (AUDIT-1 V-4): all 100,150 Go headers verified, the 98 rebuilt `clique-` snapshots byte-identical to Go's |
 | IBFT | no | F-CONS (IBFT) | |
 | QBFT incl. transitions, validator contract, block reward | no | F-CONS (QBFT) | |
 | raft incl. membership, WAL/snapshot | no | F-CONS (raft) | |
@@ -118,8 +117,8 @@ auditor; worker-reported results do not count (CRITERIA 0.6).
 | DNS discovery | partial (unverified; `crates/p2p/dnsdisc`) | F-P2P-4 | |
 | NAT (none/extip; upnp/pmp) | partial (unverified; `crates/p2p/nat`) | extip only; upnp/pmp not testable here | |
 | permissioned-nodes / disallowed-nodes enforcement | partial (unverified; `crates/p2p/permission.rs`) | F-QUORUM (permissioning) | |
-| LevelDB schema (core/rawdb) | partial (unverified; `crates/ethdb/rawdb`) | F-DISK-1 | |
-| freezer / ancient | partial (unverified; `crates/ethdb/rawdb`) | F-DISK-1 (100k-block chain) | |
+| LevelDB schema (core/rawdb) | partial | F-DISK-1 | F-DISK-1 not runnable (no Rust geth). Read direction only: every key of D1–D10/D9b read and decoded identically to Go (AUDIT-1 P-1, `probes/rawdb-sweep`) |
+| freezer / ancient | partial | F-DISK-1 (100k-block chain) | F-DISK-1 not runnable. Read direction only: all 100,150 canonical blocks of D1 (10,122 frozen) read identically to Go (P-1) |
 | snapshot journal, trie cache | partial (unverified; `crates/snapshot`) | F-DISK-1 | |
 | keystore v3 | partial (unverified; `crates/accounts/keystore`) | F-DISK-2 | |
 | nodekey, static/trusted/permissioned/disallowed-nodes JSON | partial (unverified; `crates/p2p/datadir.rs`) | F-DISK-1 | |
@@ -155,6 +154,14 @@ Harness controls (2026-12-02): Go oracle as candidate PASSES all 11 datadirs
 Footprint harness controls: `bench/controls/bench-controls.json` (stub / stub-constant FAIL
 W1, W2a, W2b on the digest; Go vs Go on W2a FAILS the 0.5 rule; node workloads W3–W6 not yet
 run against a stub).
+
+Read-side probes on fresh copies of all 11 archives (AUDIT-1 P-1/P-2/P-3, quorum-rs `38f3ffc`,
+library level, not C-COMPAT):
+- every LevelDB key and every canonical block (freezer included) is decoded identically to Go;
+- the public and private states of D5 and the per-PSI states of D6 dump identically;
+- trie walks and proofs are identical.
+
+The rows stay `no` until a Rust `geth` passes `compat/check.py`.
 
 | Datadir | Ported | Check | Evidence |
 |---|---|---|---|

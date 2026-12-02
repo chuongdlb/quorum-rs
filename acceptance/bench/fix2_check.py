@@ -19,6 +19,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from common import FIXTURES, ROOT, clean_env  # noqa: E402
@@ -35,7 +36,10 @@ def fixture_roots(path):
 
 
 def run_file(evm, path, max_bytes):
-    p = subprocess.Popen([evm, "--json", "statetest", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    # stdout goes to a temp file: reading only stderr from two pipes deadlocks once the
+    # binary's stdout (the results list) exceeds the pipe buffer (found in audit 1).
+    outf = tempfile.TemporaryFile()
+    p = subprocess.Popen([evm, "--json", "statetest", path], stdout=outf, stderr=subprocess.PIPE,
                          env=clean_env())
     pairs, h, total, truncated = [], hashlib.sha256(), 0, False
     for raw in p.stderr:
@@ -58,8 +62,12 @@ def run_file(evm, path, max_bytes):
             except ValueError:
                 pass
         h.update(line + b"\n")
-    out = p.stdout.read()
+    if truncated:
+        p.stderr.close()
     rc = p.wait()
+    outf.seek(0)
+    out = outf.read()
+    outf.close()
     try:
         results = sorted((r["name"], r["fork"], r["pass"]) for r in json.loads(out))
     except Exception:

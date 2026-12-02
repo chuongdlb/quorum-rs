@@ -20,7 +20,40 @@ cites these tests as evidence, not as a judgement of the workers.
 
 ## Summary (ranked)
 
-(filled in at the end of the audit; see the sections below)
+| # | Severity | Crate | Finding |
+|---|---|---|---|
+| 1 | wrong result | rlp, types | **W-1**: a tx/receipt list whose last element has too few fields decodes as a shorter list (Go rejects). This affects block bodies, stored receipts (`read_raw_receipts`) and p2p tx lists. |
+| 2 | wrong result | state (trie) | **M-3**: `StateSync` panics (`sub-trie ancestor not found`) in all 11 state-sync tests; they are `#[ignore]`d and the function is not in "Known differences". |
+| 3 | vacuous test | bin/evm | **V-1**: `cli_diff.sh`/`t8n_diff.sh` report a pass with no binaries given (83/83, 129/129 equal the README figures) and never exit non-zero. A real re-run confirms 83/83 and 129/129. |
+| 4 | vacuous test | core, state, clique, consensus | **V-2..V-5**: the Go-datadir tests return early without env vars (rule 11). Real runs: core 11/11 pass; state 9/11 (D9/D9b fail by test design, public state only); clique D1 passes. |
+| 5 | undeclared difference | rlp, types | **D-1**: 29,180 of 121,462 decode error texts differ in substance (not only type names) and lack Go's `decoding into` context. These texts are user-visible through `eth_sendRawTransaction`. |
+| 6 | missing function | state | **M-1**: no trie prefetcher (undeclared); snapshot tree not wired into `StateDB` (`SNAPSHOT HOOK`s). |
+| 7 | F-FIX-1 FAIL | tests | TestState `/snap` (35,164) reported as skip (declared); TestBlockchain absent. All other suites are identical to Go (§5). |
+| 8 | vacuous (exit code) | tests | **V-6**: `fixtures` exits 0 with 0 leaves on a wrong `--tests` path. |
+
+What holds up (independent Go-vs-Rust probes, §3):
+- rawdb read of every key and every canonical block of all 11 Go datadirs, D1 freezer
+  included, is identical;
+- D5 private states and D6 per-PSI states dump identically;
+- trie walks and proofs on real state are identical;
+- the rpc replay golden data re-derives from Go;
+- 231 precompile edge cases are identical;
+- the fixture suites other than `/snap` and TestBlockchain are identical.
+
+Not covered by this audit:
+- privacy marker transactions (no datadir holds one);
+- stack trie and commit node sets;
+- EVM gas edge cases beyond the precompile set and the fixtures;
+- per-crate F-UNIT vector-identity sampling;
+- p2p, accounts, private and multitenancy beyond reading how their oracle gates work.
+
+Two other observations:
+- My own harness `bench/fix2_check.py` deadlocked on large statetest outputs. It is fixed in
+  this commit (§5).
+- Since 13:01 today the Go repository has two extra git worktrees (`.claude/worktrees/agent-*`,
+  branches `worktree-agent-*`) and an untracked `.claude/` directory. The auditor did not
+  create them. The tracked tree excluding `.git` and `.claude` is byte-identical to the round-0
+  manifest (§6).
 
 ## 1. Vacuous or weak tests
 
@@ -438,3 +471,13 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
 
 - Verdict F-FIX-1: **FAIL overall**; PASS for VM, Transaction, Difficulty, RLP,
   MatcherWhitelist and the `/trie` half of State.
+
+## 6. Go repository check
+
+`cd $Q && find . -path ./.git -prune -o -path ./.claude -prune -o -type f -print0 | sort -z |
+xargs -0 shasum -a 256` gives output identical to `$S/go-tree-manifest.before`, the round-0
+manifest. `git status --porcelain --ignored` shows only `?? .claude/`. `git worktree list`
+shows two locked worktrees, `.claude/worktrees/agent-a09be4c67feb23d5c` and
+`agent-a2711c403e12a4e21` (branches `worktree-agent-*`, created 2026-12-02 13:01). The auditor
+did not create them and spawned no subagents. Every Go program of this audit was compiled with
+`go build -overlay` into `$S/gobin-extra/`.
