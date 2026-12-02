@@ -720,9 +720,6 @@ impl Server {
             rand: None,
         };
         let dialsched = DialScheduler::new(dcfg, discmix.clone(), setup);
-        for n in &cfg.static_nodes {
-            dialsched.add_static(n.clone()).await;
-        }
 
         let st = Arc::new(Started {
             quit,
@@ -746,6 +743,14 @@ impl Server {
             let mut s = self.state.lock().unwrap();
             s.started = Some(st.clone());
             s.listen_addr = listen_addr;
+        }
+        // The static nodes are added once the started state is published: a dial that connects
+        // at once runs `setup_conn`, which needs it. Go has no such window (`SetupConn` waits for
+        // the run loop on a channel); here a dial that came first failed with `ServerStopped`, the
+        // connection was dropped in the middle of the handshake and the node stayed in the dial
+        // history (`dialHistoryExpiration`, 35 s).
+        for n in &cfg.static_nodes {
+            st.dialsched.add_static(n.clone()).await;
         }
         if let Some(l) = listener {
             tasks.push(tokio::spawn(self.clone().listen_loop(st.clone(), l)));
@@ -1002,12 +1007,24 @@ impl Server {
 
     async fn setup_conn_inner(&self, transport: &Arc<dyn Transport>, local: Addr, remote: Addr, flags: ConnFlag, dial_dest: Option<Node>) -> Result<(), Error> {
         // Prevent leftover pending conns from entering the handshake.
-        let st = {
-            let s = self.state.lock().unwrap();
-            if !s.running {
+        // Go's `SetupConn` only checks `running` (set at the top of `Start`) and then waits for
+        // the run loop on a channel: a dial that connects while `Start` is still wiring the
+        // server up waits for it here and is not dropped.
+        let wait_start = std::time::Instant::now();
+        let st = loop {
+            {
+                let s = self.state.lock().unwrap();
+                if !s.running {
+                    return Err(Error::ServerStopped);
+                }
+                if let Some(st) = &s.started {
+                    break st.clone();
+                }
+            }
+            if wait_start.elapsed() > std::time::Duration::from_secs(30) {
                 return Err(Error::ServerStopped);
             }
-            s.started.clone().ok_or(Error::ServerStopped)?
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         };
         let key = self.config.private_key.as_ref().expect("private key");
 
