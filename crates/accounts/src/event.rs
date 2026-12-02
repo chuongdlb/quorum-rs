@@ -46,6 +46,11 @@ impl<T: Clone + Send + 'static> Feed<T> {
         Arc::new(FeedSubscription { feed: self.inner.clone(), id })
     }
 
+    /// Number of live subscriptions (Go `SubscriptionScope.Count` for a scope tracking one feed).
+    pub fn subscriber_count(&self) -> usize {
+        self.inner.lock().unwrap().slots.len()
+    }
+
     /// Go `Feed.Send`: returns the number of subscribers that received the value. A
     /// subscriber whose receiver is gone is dropped.
     pub fn send(&self, value: T) -> usize {

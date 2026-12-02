@@ -10,6 +10,7 @@ pub mod error;
 pub mod event;
 pub mod ethereum;
 pub mod hd;
+pub mod keystore;
 pub mod manager;
 pub mod url;
 mod accounts;
