@@ -24,6 +24,7 @@ fn parse_dump(s: &str) -> (HardState, Vec<Entry>) {
             index: f[2].parse().unwrap(),
             typ: EntryType(f[3].parse().unwrap()),
             data: if f[4] == "-" { None } else { Some(hex_dec(&f[4][1..])) },
+            ..Default::default()
         });
     }
     (st, ents)
@@ -111,7 +112,7 @@ fn d4_wal_replay_is_byte_identical_and_go_reads_it() {
     let recs = wal::read_records(&go_dir).unwrap();
     // initial records: crc(0), metadata(nil), snapshot{0,0}
     assert_eq!(recs[0].typ, wal::CRC_TYPE);
-    assert_eq!(recs[1], Record { typ: wal::METADATA_TYPE, crc: 0, data: None }.with_crc(recs[1].crc));
+    assert_eq!(recs[1], Record { typ: wal::METADATA_TYPE, crc: 0, data: None, ..Default::default() }.with_crc(recs[1].crc));
     assert_eq!(recs[2].typ, wal::SNAPSHOT_TYPE);
 
     // replay every record after the first three in order with the public API

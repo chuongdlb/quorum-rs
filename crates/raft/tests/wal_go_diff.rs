@@ -49,7 +49,7 @@ fn make_ops(seed: u64, n: usize) -> Vec<Op> {
                             Some((0..len).map(|j| ((j as u64 * 31 + r.next()) & 0xff) as u8).collect())
                         }
                     };
-                    ents.push(Entry { term, index, typ: if r.next() % 9 == 0 { EntryType::EntryConfChange } else { EntryType::EntryNormal }, data });
+                    ents.push(Entry { term, index, typ: if r.next() % 9 == 0 { EntryType::EntryConfChange } else { EntryType::EntryNormal }, data, ..Default::default() });
                 }
                 commit = commit.max(index.saturating_sub(r.next() % 3));
                 // sometimes only entries, sometimes with a hard state
@@ -111,6 +111,7 @@ fn parse_dump(s: &str) -> (HardState, Vec<Entry>) {
                 index: f[2].parse().unwrap(),
                 typ: EntryType(f[3].parse().unwrap()),
                 data: if f[4] == "-" { None } else { Some(hex_dec(&f[4][1..])) },
+                ..Default::default()
             }
         })
         .collect();
@@ -166,7 +167,7 @@ fn rust_wal_equals_go_wal_for_the_same_calls() {
     let next_index = ents.last().unwrap().index + 1;
     assert_eq!((st, ents), (gst, gents));
     // appending after a reopen continues the CRC chain: Go reads it
-    w.save(&HardState { term: 99, vote: 2, commit: 1 }, &[Entry { term: 99, index: next_index, typ: EntryType::EntryNormal, data: Some(vec![1, 2, 3]) }]).unwrap();
+    w.save(&HardState { term: 99, vote: 2, commit: 1 }, &[Entry { term: 99, index: next_index, typ: EntryType::EntryNormal, data: Some(vec![1, 2, 3]), ..Default::default() }]).unwrap();
     w.close().unwrap();
     let after = run_oracle(&["wal-dump", work.to_str().unwrap(), "0", "0"]);
     assert!(after.starts_with("state 99 2 1 "), "{}", &after[..40.min(after.len())]);
