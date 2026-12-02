@@ -9,6 +9,7 @@ mod iterator;
 pub mod dbtest;
 pub mod leveldb;
 pub mod memorydb;
+pub mod rawdb;
 
 pub use batch::{Batch, Batcher, HookedBatch, IDEAL_BATCH_SIZE};
 pub use database::{
