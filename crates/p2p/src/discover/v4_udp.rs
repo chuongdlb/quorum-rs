@@ -5,7 +5,7 @@ use super::node::{DNode, UdpAddr};
 use super::table::{Table, TableTransport, BUCKET_SIZE};
 use super::v4wire::{self, Packet, Pubkey};
 use super::{Config, DiscError, ReadPacket, UdpConn};
-use crate::enode::{self, new_v4, LocalNode, Node, NodeIterator, Secp256k1, DB, ID};
+use crate::enode::{new_v4, LocalNode, Node, NodeIterator, Secp256k1, DB, ID};
 use crate::enr::IdentityScheme;
 use crate::netutil::{self, Netlist};
 use crate::util::{BoxFuture, Signal};
@@ -512,7 +512,7 @@ impl UdpV4 {
             // reset_timeout
             if !plist.is_empty() && next_timeout != Some(plist[0].id) {
                 let now = Instant::now();
-                let mut i = 0;
+                let i = 0;
                 next_timeout = None;
                 timer_active = false;
                 while i < plist.len() {

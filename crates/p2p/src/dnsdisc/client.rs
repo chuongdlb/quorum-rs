@@ -236,6 +236,7 @@ impl RandomIterator {
     }
 
     /// The trees currently known to the iterator (Go tests read `it.trees`).
+    #[cfg(test)]
     pub(crate) fn known_trees(&self) -> usize {
         self.mu.lock().unwrap().trees.len()
     }

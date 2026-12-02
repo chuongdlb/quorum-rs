@@ -99,10 +99,6 @@ impl<V: Clone> Lru<V> {
             self.map.remove(&k);
         }
     }
-
-    pub fn len(&self) -> usize {
-        self.map.len()
-    }
 }
 
 /// `x/time/rate` `Limiter` with Go's reservation arithmetic.

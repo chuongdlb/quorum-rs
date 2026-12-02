@@ -6,12 +6,12 @@ mod common;
 
 use common::QlightPeer;
 use quorum_crypto::generate_key;
-use quorum_p2p::message::{Msg, MsgReader, MsgWriter};
+use quorum_p2p::message::Msg;
 use quorum_p2p::peer::PEER_EVENT_TYPE_ADD;
 use quorum_p2p::protocol::{run_fn, Protocol};
 use quorum_p2p::qlight_transport::*;
 use quorum_p2p::server::{Config, Server};
-use quorum_p2p::transport::{BoxStream, Transport};
+use quorum_p2p::transport::BoxStream;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

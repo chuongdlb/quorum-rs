@@ -1,5 +1,5 @@
 use super::*;
-use quorum_crypto::{hex_to_ecdsa, from_ecdsa_pub};
+use quorum_crypto::hex_to_ecdsa;
 
 fn unhex(s: &str) -> Vec<u8> {
     hex::decode(s.replace(['\t', ' ', '\n'], "")).unwrap()

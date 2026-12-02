@@ -7,7 +7,7 @@ use common::Geth;
 use quorum_crypto::generate_key;
 use quorum_p2p::enode::Node;
 use quorum_p2p::message::MsgReader;
-use quorum_p2p::peer::{PEER_EVENT_TYPE_ADD, PEER_EVENT_TYPE_DROP};
+use quorum_p2p::peer::PEER_EVENT_TYPE_ADD;
 use quorum_p2p::protocol::{run_fn, Protocol};
 use quorum_p2p::server::{Config, Server};
 use serde_json::json;
