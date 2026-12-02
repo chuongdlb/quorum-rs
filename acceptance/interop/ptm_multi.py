@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mock Tessera for several nodes at once (interop rows I-PRIV and I-MPS).
 
-Usage: ptm_multi.py --node NAME:PORT:KEY1[,KEY2...][:GROUPS_JSON] [--node ...] --log-dir DIR
+Usage: ptm_multi.py --node NAME:PORT:KEY1[,KEY2...][:GROUPS_JSON] [--node ...] --log-dir DIR [--dump FILE]
 
 One process, one shared in-memory store, one HTTP listener per node on 127.0.0.1. Each listener
 answers as that node's own Tessera: its resident keys are KEY1..., `/transaction/{key}` is
@@ -11,6 +11,8 @@ Tessera's party-to-party push without a network. Endpoints and payload handling 
 `compat/mock_ptm.py` (payloads are stored in clear; keys are sha512 of the request and a
 counter). Every request is appended to DIR/<NAME>.jsonl (method, path, body), which the
 harness compares between the Go and the candidate node (requests to the PTM are wire data).
+With --dump, the store is written to FILE after every change, so that a chain made in a run can
+later be re-executed against the same payloads (probes/replay).
 """
 import argparse
 import base64
@@ -23,6 +25,14 @@ from urllib.parse import unquote, urlparse
 
 LOCK = threading.Lock()
 STORE = {"counter": 0, "tx": {}}
+DUMP = None
+
+
+def dump():
+    if DUMP:
+        with open(DUMP + ".tmp", "w") as f:
+            json.dump(STORE, f, sort_keys=True)
+        os.replace(DUMP + ".tmp", DUMP)
 
 
 def new_key(req):
@@ -109,6 +119,7 @@ def handler(name, keys, groups, logf):
                                         "senderKey": sender, "participants": [sender] + to,
                                         "mandatoryRecipients": req.get("mandatoryRecipients")}
                     managed = sorted({k for k in [sender] + to if k in keys})
+                    dump()
                     if p == "/encodedpayload/create":
                         return self._send(200, {"senderKey": base64.b64encode(sender.encode()).decode(),
                                                 "cipherText": req["payload"], "cipherTextNonce": "", "recipientBoxes": [],
@@ -124,6 +135,7 @@ def handler(name, keys, groups, logf):
                                "privacyFlag": req.get("privacyFlag", 0), "participants": [tx["senderKey"]] + to,
                                "mandatoryRecipients": req.get("mandatoryRecipients")})
                     managed = sorted({k for k in tx["participants"] if k in keys})
+                    dump()
                     return self._send(200, {"key": key, "managedParties": managed, "senderKey": tx["senderKey"]})
                 if p == "/encodedpayload/decrypt":
                     return self._send(200, {"payload": req.get("cipherText"), "affectedContractTransactions": [],
@@ -137,7 +149,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--node", action="append", required=True)
     ap.add_argument("--log-dir", required=True)
+    ap.add_argument("--dump")
     a = ap.parse_args()
+    global DUMP
+    DUMP = a.dump
     os.makedirs(a.log_dir, exist_ok=True)
     servers = []
     for spec in a.node:

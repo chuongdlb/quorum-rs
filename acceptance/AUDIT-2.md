@@ -20,8 +20,9 @@ Shorthands: `$S` = `/Users/henry/source/quorum-rs-toolchain/scratch/auditor`, `$
 
 None of the probes on real Go data found a wrong result. Every Go chain was re-executed block
 by block through the Rust `BlockChain`, with the real engine, into a fresh database: all 11
-datadirs, a 4-validator Go QBFT chain with a validator contract, a reorg, a side chain, and two
-SetHeads. In each case the Rust database equals the one Go builds from the same blocks, key
+datadirs, a 4-validator Go QBFT chain with a validator contract, a Go chain with privacy
+marker transactions and privacy enhancements (replayed as both parties and as the
+non-party), a reorg, a side chain, and two SetHeads. In each case the Rust database equals the one Go builds from the same blocks, key
 class by key class, and Go reads it back identically.
 
 | # | Severity | Crate | Finding |
@@ -29,6 +30,7 @@ class by key class, and Go reads it back identically.
 | — | wrong result | — | **None found.** R-1 to R-5 below. |
 | T-1 | weak test (reproducibility) | eth | `tests/go_vectors.rs` (2 of 4 tests) **fails at c7f2fd7**. The test runs a Go oracle binary outside the repo (`gobin/ethvec`). That binary has since been rebuilt for the snap/1 work and now emits 10 `snap/*` messages, so at c7f2fd7 the counts differ (43 vs 33) and `snap/AccountRange` is unknown. The test fails loudly, so rule 11 is not broken, but the evidence cannot be reproduced at a fixed commit. |
 | U-1 | missing tests at c7f2fd7 (F-UNIT) | core, istanbul | At c7f2fd7, 270 of the 305 Go `core` tests have no same-named Rust test, among them all of `blockchain_test`, `blockchain_sethead_test`, `blockchain_repair_test`, `blockchain_snapshot_test`, `tx_pool_test`, `block_validator_test`, `headerchain_test`, `state_processor_test` and `core/mps`. Istanbul `TestVoting`, `TestSaveAndLoad`, `TestJustify*`, the handler tests and the `TestSeal*` tests are also missing. Commits after c7f2fd7 port most of these (67afb6a, d4ab8e5, ae3e612, b736e5f); they are not audited here. R-1 to R-5 cover import, reorg, side chain and SetHead independently. |
+| H-1 | hazard, undeclared (no wrong result in a shipped path) | private, vm | The privacy-marker precompile reaches the PTM through a global hook. The hook must be installed separately (`quorum_private::install_vm_fetcher()`); initialising the PTM connection is not enough, though it is in Go, where the precompile reads `private.P`. Without the hook, every PMT is skipped **silently**: `fetch_private_transaction` returns `Err("private transaction manager not available")`, the precompile turns that into `Ok(empty)`, and nothing is logged. Go logs `Failed to retrieve inner transaction` at Error level. The private state then diverges from Go at the first PMT (R-6: block 45 of the I-PRIV chain). At c7f2fd7 no binary exists. At HEAD, `bin/geth` installs the hook in `make_config_node`. Any other embedder (tests, tools) must remember to install it |
 | N-1 | not a finding (byte order of Go map iteration) | types, snapshot | Two kinds of values differ in bytes from Go's but not in content: stored MPS receipts (`PSReceipts`) and the snapshot journal. Go writes these lists in Go map iteration order, which is random; Rust writes them sorted. Two Go imports of D6 already differ from each other on 2 of the 10 receipts. Go decodes the Rust values, loads the Rust journal and verifies the state. Worth one line in the README's "Known differences". |
 
 Missing-function check (mechanical symbol comparison, section 2): no undeclared gap. Every
@@ -236,6 +238,39 @@ Limit of this probe: with the transition's contract address changed to 0x…dead
 so R-5 shows agreement with Go but does not test contract selection. The live row
 I-QBFT-CONTRACT checks contract selection through `istanbul_getValidators` on every node.
 
+### R-6 Privacy marker transactions and privacy enhancements (a live Go chain)
+
+These are not in the datadir corpus. The I-PRIV harness ran with `--keep` (Go + Go, 60
+blocks):
+
+- private deploys and calls with privacy flags 0, 1 and 3, in both directions;
+- then 2 PMT deploys and 2 PMT calls;
+- the mock PTM store was dumped by `ptm_multi.py --dump`.
+
+`probes/replay/replay_priv_chain.py` re-executes the chain once as each node, through Rust
+and through Go (`geth import` with `--ptm.url`), with `compat/mock_ptm.py` serving that
+node's share of the store.
+
+Each run (results in `$S/r2-xchain/priv2/results.json`):
+
+| As node | PTM txs it is party to | Rust inserted | C lines | K classes | Go reads Rust DB |
+|---|---|---|---|---|---|
+| n0 (party) | 26 | 60 / 60 | 266 = | all equal, including 23 private roots, 20 privacy-metadata roots (`PSR2PMDR…`), 139 trie nodes, 61 receipts and 60 private blooms | identical |
+| n1 (party) | 26 | 60 / 60 | 266 = | all equal (same counts) | identical |
+| n2 (non-party) | 0 | 60 / 60 | 266 = | all equal (23 private roots, 89 trie nodes) | identical |
+
+The Go reference re-import of n0 is also equal to the live n0 node's own database (C lines
+and every class), so the reference is faithful to the running network.
+
+Negative control, by accident: the first run of this probe did not install the PMT hook (H-1).
+It diverged at block 45, the first PMT, with every private root from there on stuck at
+`0x26c4e2…`. The other differences were:
+
+- 4 private roots, 4 receipts and 2 private blooms differ;
+- 4 privacy-metadata roots, 14 trie nodes and 2 preimages are only in Go.
+
+This shows the probe detects a PMT that is not executed.
+
 ### Not covered by these probes
 
 - Tx pool acceptance rules (no node at c7f2fd7).
@@ -245,7 +280,7 @@ I-QBFT-CONTRACT checks contract selection through `istanbul_getValidators` on ev
   1ca1660) are after c7f2fd7.
 - Ethash PoW verification on a real ethash chain (no such chain in the corpus; TestDifficulty
   passed in audit 1).
-- Replay of PMT chains (I-PRIV's chain needs the mock PTM store, which is not persisted yet).
+- MPS chains with PMTs (only D6, MPS without PMT, is replayed).
 
 ## 4. Interop harness (brief item B)
 

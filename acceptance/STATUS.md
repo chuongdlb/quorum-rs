@@ -134,9 +134,9 @@ Scope revision 2026-12-02 (CRITERIA §1.5): error texts, arity messages, GraphQL
 | Item | Ported | Check | Evidence |
 |---|---|---|---|
 | Private tx via Tessera HTTP + unix socket, Constellation, PRIVATE_CONFIG=ignore | partial (unverified; `crates/private`) | F-QUORUM (mock PTM) | |
-| Privacy enhancements (PSV/PP) | no | F-QUORUM | |
-| Privacy marker transactions | no | F-QUORUM | |
-| Multiple private states, mpsdbupgrade | no | F-QUORUM | |
+| Privacy enhancements (PSV/PP) | partial | F-QUORUM | Not F-QUORUM, which needs a node. The Rust `BlockChain` re-executes a live Go chain with flag 0, 1 and 3 txs, as each party and as the non-party. Private roots, privacy-metadata roots, receipts and trie nodes are equal to Go's (AUDIT-2 R-6, `c7f2fd7`). D5 also replays identically (R-1) |
+| Privacy marker transactions | partial | F-QUORUM | Not F-QUORUM, which needs a node. The 4 PMTs of a live Go chain are re-executed identically to Go by the parties and the non-party (AUDIT-2 R-6, `c7f2fd7`), provided `install_vm_fetcher()` is called. Without it, PMTs are skipped silently (AUDIT-2 H-1) |
+| Multiple private states, mpsdbupgrade | partial | F-QUORUM | Not F-QUORUM, which needs a node. D6 (MPS) replays with the same per-PSI roots and receipts as Go; stored PSReceipts differ only in list order (AUDIT-2 R-1, N-1, `c7f2fd7`). mpsdbupgrade has not been checked |
 | Permissioning v1 / v2 | no | F-QUORUM | |
 | Contract extension | no | F-QUORUM | |
 | Plugins (gRPC) | no | not testable here | |

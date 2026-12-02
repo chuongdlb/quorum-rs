@@ -120,12 +120,22 @@ def wait_mined(row, nodes, txs, timeout=900):
     for t in txs:
         last[t["sender"]] = t
     deadline = time.time() + timeout
+    seen, moved = None, time.time()
     for n in nodes:
         pend = list(last.values())
         while pend and time.time() < deadline:
             r = n.rpc().batch([("eth_getTransactionReceipt", [t["hash"]]) for t in pend])
             pend = [t for t, x in zip(pend, r) if not x or "error" in x]
             if pend:
+                # a network that stopped producing blocks will not mine them: fail after 300 s
+                try:
+                    hs = tuple(m.head() if m.alive() else -1 for m in nodes)
+                except Exception:
+                    hs = seen
+                if hs != seen:
+                    seen, moved = hs, time.time()
+                elif time.time() - moved > 300:
+                    break
                 time.sleep(1)
         if pend:
             heads = {}
@@ -135,7 +145,7 @@ def wait_mined(row, nodes, txs, timeout=900):
                     heads[m.name] = [int(hb["number"], 16), hb["hash"][:18]]
                 except Exception as e:  # a node that died is part of the evidence
                     heads[m.name] = repr(e)[:80]
-            raise HarnessFail(f"{n.name}: {len(pend)} senders' last txs not mined after {timeout}s; heads {heads}")
+            raise HarnessFail(f"{n.name}: {len(pend)} senders' last txs not mined (timeout {timeout}s, or no head moved for 300s); heads {heads}")
 
 
 def tx_checks(row, view, txs):
@@ -440,7 +450,7 @@ def sync_row(row, mode):
     row.check("source-head>=3000", head >= 3000, head)
     t = time.time()
     syncer.start()
-    lib.wait_heads([syncer], head, timeout=3600)
+    lib.wait_heads([syncer], head, timeout=3600, stall=300 if mode == "full" else None)
     row.event("synced", seconds=round(time.time() - t, 1))
     ids = {n.s.pubkey: n for n in [src] + helpers}
     ps = [lib.peer_pubkey(p) for p in syncer.rpc().call("admin_peers")]
@@ -548,7 +558,8 @@ def priv_row(row, mps):
     else:
         specs = [f"n{i}:{ports[i]}:{PTM_KEYS[i]}" for i in range(3)]
     ptmdir = os.path.join(row.workdir, "ptm")
-    argv = [sys.executable, os.path.join(lib.HERE, "ptm_multi.py"), "--log-dir", ptmdir]
+    argv = [sys.executable, os.path.join(lib.HERE, "ptm_multi.py"), "--log-dir", ptmdir,
+            "--dump", os.path.join(row.workdir, "ptm-store.json")]
     for s in specs:
         argv += ["--node", s]
     lib.start_aux(argv, "ptm", os.path.join(row.workdir, "ptm.log"))

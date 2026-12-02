@@ -336,12 +336,19 @@ def check_genesis(nodes):
     return list(hs.values())[0]
 
 
-def wait_heads(nodes, target, timeout):
+def wait_heads(nodes, target, timeout, stall=None):
+    """Wait until every node's head is >= target. With `stall`, fail early when no node's head
+    has moved for `stall` seconds (a full-syncing node that rejected a block stops for good)."""
     deadline = time.time() + timeout
+    last, moved = None, time.time()
     while time.time() < deadline:
         hs = {n.name: n.head() for n in nodes}
         if min(hs.values()) >= target:
             return hs
+        if hs != last:
+            last, moved = hs, time.time()
+        elif stall and time.time() - moved > stall:
+            raise HarnessFail(f"heads stalled below {target} for {stall}s: {hs}")
         time.sleep(1)
     raise HarnessFail(f"heads did not reach {target} in {timeout}s: {hs}")
 

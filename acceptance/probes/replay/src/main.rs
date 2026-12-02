@@ -26,6 +26,9 @@ fn main() {
         cfg.connection_type = quorum_common::http::HTTP_CONNECTION.into();
         cfg.http_url = url.clone();
         quorum_private::initialise_connection(&cfg, false).expect("ptm");
+        // the privacy marker precompile reaches the PTM through this hook (Go reads private.P);
+        // without it every PMT is silently skipped (bin/geth does the same in make_config_node)
+        quorum_private::install_vm_fetcher();
     }
     let mut g = Genesis::from_json(&std::fs::read(genesis_path).unwrap()).expect("genesis");
     std::fs::create_dir_all(out).unwrap();
