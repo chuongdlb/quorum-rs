@@ -354,6 +354,9 @@ impl ProtocolManager {
         };
         let mut removed = removed;
         removed.sort_unstable();
+        // (Go ranges over a map; a stable order is the one deviation)
+        let mut peers = peers;
+        peers.sort_by_key(|a| a.raft_id);
         RaftNodeInfo { cluster_size: peers.len() + 1, role: role_description.to_string(), address, peer_addresses: peers, removed_peer_ids: removed, applied_index: applied, snapshot_index: snap }
     }
 
@@ -391,6 +394,11 @@ impl ProtocolManager {
             }
         }
         max_id.wrapping_add(1)
+    }
+
+    /// `IsIDRemoved(raftId)` of the local node.
+    pub fn is_id_removed_local(&self) -> bool {
+        self.is_raft_id_removed(self.raft_id)
     }
 
     pub fn is_raft_id_removed(&self, id: u16) -> bool {

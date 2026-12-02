@@ -11,6 +11,7 @@ use quorum_core::blockchain::BlockChain;
 use quorum_core::tx_pool::{TxPool, TxPoolChain, TxPoolConfig};
 use quorum_p2p::enode::{self, Node as EnodeNode};
 use quorum_p2p::server::CheckPeerInRaft;
+use quorum_raft::api::PublicRaftApi;
 use quorum_raft::handler::*;
 use quorum_raft::minter::{build_extra_seal, Minter, MinterParams, EXTRA_VANITY};
 use std::io::{Read, Write};
@@ -291,6 +292,7 @@ fn d4_rust_restarts_from_go_then_go_from_rust() {
     let r = start_rust(&dir);
     assert_eq!(r.chain.current_block().number_u64(), 449);
     wait_for("minter role", 60, || (r.pm.role() == MINTER_ROLE).then_some(()));
+    check_raft_api(&r);
     let applied0 = r.pm.applied_index();
     println!("R1: leader; applied index {applied0}, snapshot index {}, conf state {:?}", r.pm.snapshot_index(), r.pm.conf_state());
     assert!(applied0 >= 451, "applied index {applied0}");
@@ -366,4 +368,34 @@ fn signed_raw_txs(nonce: u64, n: u64) -> Vec<String> {
             format!("0x{}", hex_enc(&tx.marshal_binary()))
         })
         .collect()
+}
+
+/// The `raft_*` answers of D4's recorded Go run (acceptance/compat/expected/D4-raft.json), over
+/// the in-process RPC server so the registered method names are exercised too.
+fn check_raft_api(r: &Running) {
+    let expected: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../acceptance/compat/expected/D4-raft.json")).unwrap()).unwrap();
+    let answers = expected["answers"].as_array().unwrap();
+    let want = |m: &str| answers.iter().find(|a| a[0][0] == m).unwrap_or_else(|| panic!("no recorded {m}"))[1]["result"].clone();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let server = Arc::new(quorum_rpc::Server::new());
+    let api = PublicRaftApi::new(r.pm.clone()).rpc_api();
+    server.register_api(&api).unwrap();
+    let got = rt.block_on(async {
+        let c = server.dial_inproc().await;
+        let mut out = Vec::new();
+        for m in ["raft_role", "raft_leader", "raft_cluster"] {
+            let v: serde_json::Value = c.call(m, Vec::<u8>::new()).await.unwrap_or_else(|e| panic!("{m}: {e}"));
+            out.push((m, v));
+        }
+        // a not-yet-known enode and an unknown raft id behave as in Go
+        let e = c.call::<serde_json::Value, _>("raft_getRaftId", vec!["enode://bf6969319fa5183cbcd9aa98f527a0bda8e20d0f7cc09e56e718627a9a3485206f56cc0936ce7b170e1fcd1083bcfc153f9bc7b545d4accf6870bc3e42b3920c@127.0.0.1:62150?discport=0&raftport=62149"]).await;
+        println!("raft_getRaftId on self: {e:?}");
+        assert!(e.is_err(), "getRaftId only searches the other peers");
+        let e = c.call::<serde_json::Value, _>("raft_promoteToPeer", vec![7u16]).await;
+        assert!(e.unwrap_err().to_string().contains("is not a learner"), "promote of a non-learner");
+        out
+    });
+    for (m, v) in got {
+        assert_eq!(v, want(m), "{m}");
+    }
 }
