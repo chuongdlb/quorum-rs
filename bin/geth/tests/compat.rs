@@ -393,25 +393,41 @@ fn fast_sync_from_a_go_node_matches_go() {
     assert!(!v["fast_sync_log"].as_array().unwrap().is_empty(), "{stdout}");
 }
 
-/// `--syncmode snap` has no syncer behind it: on an empty chain the node refuses to start with a
-/// clear error (Go would start a snap sync). `--syncmode fast` is accepted (see the fast sync test).
+/// Runs `smoke_snap_sync.py <scenario>`: the interop row I-SYNC-SNAP with the Rust geth as the
+/// `--syncmode snap` syncer (the row's checks: same hash/root/receipts at every height, head state
+/// proofs/balances/calls, no state below the pivot of an archive syncer).
+fn snap_sync_scenario(scenario: &str) {
+    if skipped(&format!("snap sync scenario {scenario}")) {
+        return;
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/smoke_snap_sync.py");
+    let work = std::env::temp_dir().join(format!("geth-snap-{scenario}-{}", std::process::id()));
+    let out = Command::new("python3").arg(&script).arg(scenario).arg(geth_dir()).arg(&work).output().expect("run python3");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stdout}{}\nworkdir kept at {}", String::from_utf8_lossy(&out.stderr), work.display());
+    let _ = std::fs::remove_dir_all(&work);
+    let v: serde_json::Value = serde_json::from_str(stdout.lines().last().unwrap_or("")).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    assert_eq!(v["verdict"], "PASS", "{stdout}");
+    assert!(v["checks"].as_u64().unwrap() >= 6, "{stdout}");
+}
+
+/// A Rust geth started on an empty datadir with `--syncmode snap` snap-syncs the 3000 block clique
+/// chain of a Go signer (the interop row I-SYNC-SNAP with Rust as the syncer).
 #[test]
-fn snap_sync_on_an_empty_chain_is_a_clear_startup_error() {
-    let genesis = r#"{"config":{"chainId":1337,"homesteadBlock":0,"eip150Block":0,"eip155Block":0,"eip158Block":0,"byzantiumBlock":0,"constantinopleBlock":0,"petersburgBlock":0,"istanbulBlock":0,"isQuorum":true,"clique":{"period":1,"epoch":30000}},"difficulty":"0x1","gasLimit":"0x47b760","extraData":"0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","alloc":{}}"#;
-    let gpath = tmp("snap-genesis").with_extension("json");
-    std::fs::write(&gpath, genesis).unwrap();
-    let bin = env!("CARGO_BIN_EXE_geth");
-    let d = tmp("snap-rust");
-    let i = Command::new(bin).arg("--datadir").arg(&d).arg("init").arg(&gpath).env("PRIVATE_CONFIG", "ignore").output().unwrap();
-    assert!(i.status.success(), "init: {}", String::from_utf8_lossy(&i.stderr));
-    let o = Command::new(bin)
-        .arg("--datadir").arg(&d)
-        .args(["--nodiscover", "--ipcdisable", "--nat", "none", "--networkid", "1337", "--port", "0", "--syncmode", "snap", "--nousb"])
-        .env("PRIVATE_CONFIG", "ignore")
-        .output().unwrap();
-    let err = String::from_utf8_lossy(&o.stderr).to_string();
-    let _ = std::fs::remove_dir_all(&d);
-    let _ = std::fs::remove_file(&gpath);
-    assert!(!o.status.success(), "{err}");
-    assert!(err.contains("--syncmode snap is not supported by this node"), "{err}");
+fn snap_sync_from_a_go_node_matches_go() {
+    snap_sync_scenario("go-source");
+}
+
+/// The same with a Rust signer as the source (Rust serves `snap/1` to Rust).
+#[test]
+fn snap_sync_from_a_rust_node_matches_go() {
+    snap_sync_scenario("rust-source");
+}
+
+/// The Rust syncer is stopped while its snap sync is under way (pending account tasks persisted
+/// in `SnapshotSyncStatus`, read with Go's `db get`) and started again on the same datadir: the
+/// sync resumes and ends with the same chain and state as the source.
+#[test]
+fn snap_sync_resumes_after_a_restart() {
+    snap_sync_scenario("resume");
 }

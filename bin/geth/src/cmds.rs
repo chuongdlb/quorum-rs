@@ -584,8 +584,7 @@ mod validate_tests {
 /// permissioned): the first one found is fatal.
 ///
 /// Fatal: `--permissioned` / `[Node] EnableNodePermission` (no permissioning service),
-/// `--exitwhensynced` (not implemented: it would run forever), and a `--syncmode` other than `full` on an empty chain
-/// (`Ethereum::new_with_network`). The `--qlight.*` flags are not parsed at all (clap rejects them).
+/// `--exitwhensynced` (not implemented: it would run forever). The `--qlight.*` flags are not parsed at all (clap rejects them).
 pub fn refuse_unported_flags(f: &Flags, cfg: &crate::config::GethConfig) -> Result<(), String> {
     if f.permissioned.unwrap_or(false) || cfg.node.enable_node_permission || cfg.eth.permissioned {
         return Err("--permissioned / EnableNodePermission is not supported by this node yet (no permissioning service): refusing to start without it".into());
