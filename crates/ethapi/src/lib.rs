@@ -30,3 +30,32 @@ pub fn http_post(url: &str, body: &[u8]) -> Result<(), String> {
     let _ = s.read_to_end(&mut sink);
     Ok(())
 }
+
+use quorum_rpc::Api;
+use std::sync::Arc;
+
+fn api(namespace: &str, service: quorum_rpc::Service, public: bool) -> Api {
+    Api { namespace: namespace.to_string(), version: "1.0".to_string(), service, public }
+}
+
+/// Go `ethapi.GetAPIs` (the QLight proxy variants are `PublicTransactionPoolApi` /
+/// `PrivateAccountApi` with a proxy client) plus the filter API that `eth.Ethereum.APIs` adds.
+pub fn get_apis(backend: Arc<dyn backend::Backend>, filter_timeout: std::time::Duration) -> Vec<Api> {
+    let nonce_lock = Arc::new(addrlock::AddrLocker::default());
+    vec![
+        api("eth", eth_api::PublicEthereumApi::new(backend.clone()).service(), true),
+        api("eth", eth_api::PublicBlockChainApi::new(backend.clone()).service(), true),
+        api("eth", tx_api::PublicTransactionPoolApi::new(backend.clone(), nonce_lock.clone()).service(), true),
+        api("txpool", pool_api::PublicTxPoolApi::new(backend.clone()).service(), true),
+        api("debug", pool_api::PublicDebugApi::new(backend.clone()).service(), true),
+        api("debug", pool_api::PrivateDebugApi::new(backend.clone()).service(), false),
+        api("eth", account_api::PublicAccountApi::new(backend.account_manager()).service(), true),
+        api("personal", account_api::PrivateAccountApi::new(backend.clone(), nonce_lock).service(), false),
+        api("eth", filters::PublicFilterApi::new(backend, filter_timeout).service(), true),
+    ]
+}
+
+/// The `net` API (Go `NewPublicNetAPI`).
+pub fn net_api(peer_count: Arc<dyn Fn() -> usize + Send + Sync>, network_version: u64) -> Api {
+    api("net", pool_api::PublicNetApi::new(peer_count, network_version).service(), true)
+}

@@ -490,3 +490,31 @@ impl Backend for ChainBackend {
         self.cfg.privacy_marker_enabled && self.chain.config().is_privacy_precompile_enabled(&self.chain.current_block().number())
     }
 }
+
+/// `quorum_core::TxPool` as the API's [`TxPool`].
+pub struct CoreTxPool(pub Arc<quorum_core::tx_pool::TxPool>);
+
+impl TxPool for CoreTxPool {
+    fn add_local(&self, tx: Arc<Transaction>) -> Result<(), String> {
+        self.0.add_local(tx).map_err(|e| e.to_string())
+    }
+    fn pending(&self) -> Result<PoolContent, String> {
+        Ok(self.0.pending().map_err(|e| e.to_string())?.into_iter().collect())
+    }
+    fn get(&self, hash: &Hash) -> Option<Arc<Transaction>> {
+        self.0.get(hash)
+    }
+    fn nonce(&self, addr: &Address) -> Option<u64> {
+        Some(self.0.nonce(addr))
+    }
+    fn stats(&self) -> (usize, usize) {
+        self.0.stats()
+    }
+    fn content(&self) -> (PoolContent, PoolContent) {
+        let (p, q) = self.0.content();
+        (p.into_iter().collect(), q.into_iter().collect())
+    }
+    fn subscribe_new_txs_event(&self) -> Option<Sub<NewTxsEvent>> {
+        self.0.subscribe_new_txs_event()
+    }
+}
