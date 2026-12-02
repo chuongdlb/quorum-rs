@@ -8,7 +8,7 @@ One row per inventory item of `CRITERIA.md`. Columns:
 - **Evidence**: exact command, candidate commit, result file and outcome, filled in by the
   auditor only after re-running the command (CRITERIA 0.6). A row is `yes` only with evidence.
 
-Audit 1 (2026-12-02, `AUDIT-1.md`) re-ran checks at quorum-rs commit `38f3ffc`; rows with evidence say so. Crate snapshot refreshed 2026-12-02 at quorum-rs commit `1b84412`: crates present are `common`, `rlp`,
+Audit 1 (2026-12-02, `AUDIT-1.md`) re-ran checks at quorum-rs commit `38f3ffc`; audit 2 (2026-12-02, `AUDIT-2.md`) at `c7f2fd7` (core blockchain/txpool, consensus, clique, istanbul, eth, snapshot); rows with evidence say which. Crate snapshot refreshed 2026-12-02 at quorum-rs commit `1b84412`: crates present are `common`, `rlp`,
 `rlp-derive`, `crypto`, `params`, `types`, `ethdb`, `trie`, `vm`, `state`, `snapshot`, `core`
 (state transition, genesis, private-state hooks; no blockchain/txpool), `consensus` (ethash),
 `clique`, `rpc` (server/transports only), `p2p` (incl. discover, dnsdisc, enode/enr, nat,
@@ -37,7 +37,7 @@ scwallet, external), `multitenancy`, `tests` (fixture runners); `bin/` holds `ev
 | Go unit vectors: ethdb, core/rawdb | partial (unverified) | F-UNIT | |
 | Go unit vectors: trie | partial (unverified; incomplete crate) | F-UNIT | |
 | Go unit vectors: core/vm, core/vm/runtime | partial (unverified) | F-UNIT | |
-| Go unit vectors: core/state, core/state/snapshot, core (blockchain, txpool, genesis, state_processor), all other packages | partial (unverified; state, snapshot, genesis and state transition exist; blockchain/txpool do not) | F-UNIT | |
+| Go unit vectors: core/state, core/state/snapshot, core (blockchain, txpool, genesis, state_processor), all other packages | partial | F-UNIT | At `c7f2fd7` (AUDIT-2 §1, §2): `cargo test` state 51, core 54, consensus 25, clique 9, istanbul 58, snapshot 59 pass, 0 ignored. eth: 2 pass, 2 FAIL because the external Go oracle `gobin/ethvec` was rebuilt after `c7f2fd7` (T-1). Not ported at `c7f2fd7`: 270 of 305 Go `core` tests (blockchain, sethead, repair, tx_pool, validator, processor, headerchain, mps) and 16 of 60 istanbul tests (U-1). Later commits port most of them; those commits are not audited |
 
 ### Differential primitives
 
@@ -48,8 +48,8 @@ scwallet, external), `multitenancy`, `tests` (fixture runners); `bin/` holds `ev
 | keccak, secp256k1, ecies, blake2b F, bn256, bls12-381, ripemd/sha256/modexp precompiles | partial (unverified) | F-DIFF-crypto | |
 | tx/receipt/header/block/bloom encodings incl. Quorum private + PMT | partial | F-DIFF-types | `38f3ffc` FAIL (W-1); W-1 fixed and re-checked at `4d5cc26`. Real Go data: all 173,811 accepted inputs re-encode and hash identically; header/body/receipt/tx JSON of every block of D1–D10 identical (P-1). PMT not covered (no PMT in the corpus) |
 | trie roots, proofs, stack trie, iterator | partial | F-DIFF-trie | partial PASS (AUDIT-1 P-3, `probes/trie-walk`): NodeIterator, LeafProof, Prove/VerifyProof (incl. absence) identical on the real state of D2, D4, D7 (head + blocks 1/50/120) and D10 (72,545 nodes); missing-node error identical. Stack trie and commit node sets not probed |
-| state transition incl. private state / MPS / revert reason | partial (unverified; `crates/core`) | F-DIFF-state | |
-| genesis (all fixture genesis files) | partial (unverified; `crates/core/genesis.rs`) | F-DIFF-genesis | |
+| state transition incl. private state / MPS / revert reason | partial | F-DIFF-state | Real data (AUDIT-2 R-1, `c7f2fd7`): every block of D1–D10/D9b, re-executed through the Rust `BlockChain`, gives the same public trie nodes, receipts, blooms and gas as Go's re-import. The same holds for private roots and trie nodes (D5, with privacy enhancements) and per-PSI roots and receipts (D6, MPS). Revert reasons and PMT are not covered (no such txs in the corpus) |
+| genesis (all fixture genesis files) | partial | F-DIFF-genesis | The genesis of all 11 datadirs and of the 10 interop genesis files is written with the same hash as Go (AUDIT-2 R-1, `GENESIS` line = Go `init`). The fixture genesis files themselves have not been checked |
 | consensus seal/extra/proposer encodings | partial (unverified; istanbul/qbft extra in `crates/types`) | F-DIFF-consensus | |
 
 ### Command-line tools
@@ -106,13 +106,13 @@ Scope revision 2026-12-02 (CRITERIA §1.5): error texts, arity messages, GraphQL
 
 | Item | Ported | Check | Evidence |
 |---|---|---|---|
-| ethash | partial (unverified; `crates/consensus/ethash`) | F-CONS (ethash) | |
-| clique | partial | F-CONS (clique), W4 | not F-CONS. `go_clique_datadir` re-run on D1 at `38f3ffc` (AUDIT-1 V-4): all 100,150 Go headers verified, the 98 rebuilt `clique-` snapshots byte-identical to Go's |
-| IBFT | no | F-CONS (IBFT) | |
-| QBFT incl. transitions, validator contract, block reward | no | F-CONS (QBFT) | |
-| raft incl. membership, WAL/snapshot | no | F-CONS (raft) | |
-| RLPx v5 + eth/65, eth/66 | partial (unverified; RLPx in `crates/p2p`, no eth protocol) | F-P2P-1, F-P2P-3 | |
-| snap/1 | no | F-P2P-3 | |
+| ethash | partial | F-CONS (ethash) | The full faker, as used by raft, replays D4 identically (AUDIT-2 R-1). PoW verification has not been checked on a real ethash chain. TestDifficulty passes (AUDIT-1) |
+| clique | partial | F-CONS (clique), W4 | Not F-CONS, which needs a node. At `c7f2fd7` (AUDIT-2): D1 (100,150 blocks) and D10 are re-executed by the Rust `BlockChain` with the clique engine. A reorg, a side chain and SetHead (25, 7) give a database equal to Go's (R-4). Re-sealed blocks with a bad root, receipt root, bloom, gas or tx root are rejected at the same block as Go (R-3). At `38f3ffc` (AUDIT-1 V-4): all D1 headers verified, and the `clique-` snapshots are byte-identical to Go's |
+| IBFT | partial | F-CONS (IBFT) | Not F-CONS, which needs a node. D3 is re-executed through the istanbul backend identically to Go (AUDIT-2 R-1, `c7f2fd7`). The core state machine is not probed (the worker's lockstep differential, ab4f3c0, is after `c7f2fd7`) |
+| QBFT incl. transitions, validator contract, block reward | partial | F-CONS (QBFT) | Not F-CONS, which needs a node. These chains are re-executed identically to Go (AUDIT-2 R-1, R-5, `c7f2fd7`): D2, D7, D8, D9 and D9b; and a live Go 4-validator chain with a validator contract (148 blocks, 6,000 txs). Contract selection is not discriminated by import, because Go accepts with a wrong address too |
+| raft incl. membership, WAL/snapshot | no | F-CONS (raft) | The block import of a raft chain (D4, ethash full faker) is identical to Go (AUDIT-2 R-1). The raft protocol is not ported at `c7f2fd7` |
+| RLPx v5 + eth/65, eth/66 | partial | F-P2P-1, F-P2P-3 | At `c7f2fd7` the eth/65+66 messages exist. The Go byte-identity test fails there because its oracle binary has moved on (AUDIT-2 T-1). Live interop tests (71ab391, 1ca1660) come after `c7f2fd7` and are not audited. F-P2P-3 needs a node (§5 harness) |
+| snap/1 | no | F-P2P-3 | Absent at `c7f2fd7` (AUDIT-2 §2). It lands in 251916d, which is not audited |
 | les/2,3,4 | no | F-P2P-3 | |
 | istanbul/64,99,100 | no | F-P2P-3 | |
 | qlight/65 | no | F-P2P-3 | |
@@ -121,9 +121,9 @@ Scope revision 2026-12-02 (CRITERIA §1.5): error texts, arity messages, GraphQL
 | DNS discovery | partial (unverified; `crates/p2p/dnsdisc`) | F-P2P-4 | |
 | NAT (none/extip; upnp/pmp) | partial (unverified; `crates/p2p/nat`) | extip only; upnp/pmp not testable here | |
 | permissioned-nodes / disallowed-nodes enforcement | partial (unverified; `crates/p2p/permission.rs`) | F-QUORUM (permissioning) | |
-| LevelDB schema (core/rawdb) | partial | F-DISK-1 | F-DISK-1 not runnable (no Rust geth). Read direction only: every key of D1–D10/D9b read identically to Go; typed classes (headers, bodies, receipts, TD, canonical/number/tx-lookup, private roots, snapshot accounts, config) decoded identically, the rest (code, preimages, snapshot slots, private blooms, bloombits, clique) compared by raw value hash (AUDIT-1 P-1, `probes/rawdb-sweep`) |
+| LevelDB schema (core/rawdb) | partial | F-DISK-1 | Write direction, library level (AUDIT-2 R-1/R-4, `c7f2fd7`): each Go chain is re-executed by the Rust `BlockChain` into a fresh database. Every key class equals Go's own re-import, except list order inside two values (N-1). Go reads each Rust database identically, and Go `export` of it equals the input. At `c7f2fd7` the read sweep is still byte-identical to Go on all 11 datadirs (AUDIT-2 R-0). F-DISK-1 not runnable (no Rust geth at `c7f2fd7`). Read direction only: every key of D1–D10/D9b read identically to Go; typed classes (headers, bodies, receipts, TD, canonical/number/tx-lookup, private roots, snapshot accounts, config) decoded identically, the rest (code, preimages, snapshot slots, private blooms, bloombits, clique) compared by raw value hash (AUDIT-1 P-1, `probes/rawdb-sweep`) |
 | freezer / ancient | partial | F-DISK-1 (100k-block chain) | F-DISK-1 not runnable. Read direction only: all 100,150 canonical blocks of D1 (10,122 frozen) read identically to Go (P-1) |
-| snapshot journal, trie cache | partial (unverified; `crates/snapshot`) | F-DISK-1 | |
+| snapshot journal, trie cache | partial | F-DISK-1 | The Rust journal equals Go's once list order is ignored (N-1). Go loads it without regenerating (`Loaded snapshot journal`), and Go `snapshot verify-state` passes on every Rust-written database (AUDIT-2 R-2, `c7f2fd7`) |
 | keystore v3 | partial (unverified; `crates/accounts/keystore`) | F-DISK-2 | |
 | nodekey, static/trusted/permissioned/disallowed-nodes JSON | partial (unverified; `crates/p2p/datadir.rs`) | F-DISK-1 | |
 | TOML config | no | F-DISK-3 | |

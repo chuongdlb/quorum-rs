@@ -16,7 +16,9 @@ NodeSpec fields an adapter may use (all set by the harness):
   raft_port (raft only), static_peers (enode URLs; raft: the ordered cluster list, raft ids
   are positions + 1), raft_join_id (int or None: join an existing raft cluster with this id),
   syncmode ('full'|'snap'), ptm_url (None = no private transaction manager),
-  privacy_marker (bool), api (comma-separated namespaces), verbosity.
+  privacy_marker (bool), api (comma-separated namespaces), verbosity,
+  qlight_server_port (int or None: serve qlight/65 on 127.0.0.1:<port>),
+  qlight_client (None or dict server_enode, server_rpc, psi: run as a qlight client of that server).
 """
 import json
 import os
@@ -36,6 +38,10 @@ def _toml(n):
     path = os.path.join(n.workdir, n.name + ".toml")
     with open(path, "w") as f:
         f.write(f'[Node.P2P]\nListenAddr = "127.0.0.1:{n.p2p_port}"\nNoDiscovery = true\nDiscoveryV5 = false\n')
+        if getattr(n, "qlight_server_port", None):
+            # the qlight server's own p2p listener; the flag form binds all interfaces
+            f.write(f'[Node.QP2P]\nListenAddr = "127.0.0.1:{n.qlight_server_port}"\nNoDiscovery = true\n'
+                    'NoDial = true\nMaxPeers = 10\n')
     return path
 
 
@@ -59,6 +65,12 @@ def start_cmd(n):
             a += ["--raftjoinexisting", str(n.raft_join_id)]
     elif n.validator:
         a += ["--mine", "--miner.threads", "1", "--miner.etherbase", n.address]
+    if getattr(n, "qlight_server_port", None):
+        a += ["--qlight.server"]
+    qc = getattr(n, "qlight_client", None)
+    if qc:
+        a += ["--qlight.client", "--qlight.client.serverNode", qc["server_enode"],
+              "--qlight.client.serverNodeRPC", qc["server_rpc"], "--qlight.client.psi", qc.get("psi", "private")]
     env = {}
     if n.ptm_url:
         env["PRIVATE_CONFIG"] = None   # remove the harness default "ignore"

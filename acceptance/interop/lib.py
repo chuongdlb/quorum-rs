@@ -165,6 +165,8 @@ class Node:
         s.syncmode = syncmode
         s.ptm_url = ptm_url
         s.privacy_marker = False
+        s.qlight_server_port = None     # int: serve qlight on 127.0.0.1:<port>
+        s.qlight_client = None          # dict(server_enode, server_rpc, psi): run as qlight client
         ns = {"clique": "clique", "ibft": "istanbul", "qbft": "istanbul", "raft": "raft"}[engine]
         s.api = "admin,eth,net,web3,txpool,personal,debug," + ns + api_extra
         s.verbosity = 3

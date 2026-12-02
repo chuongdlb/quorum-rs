@@ -1,0 +1,259 @@
+# Audit 2: worker code at quorum-rs c7f2fd7 (range 38f3ffc..c7f2fd7)
+
+Auditor: `auditor` (acceptance owner). No crate code was changed. Every added file is under
+`acceptance/`.
+
+- **Audited tree:** `git archive c7f2fd7`, extracted to `$S/r2-src`. It covers the 52 commits
+  of 38f3ffc..c7f2fd7: core blockchain, validator, processor, headerchain, tx_pool, forkid;
+  consensus; clique; istanbul engines, backend and IBFT/QBFT cores; eth/65+66; snapshot.
+- **Build:** the fresh target dir `$S/target-r2`. A fresh target dir per exported tree avoids
+  the AUDIT-1 stale-artifact hazard.
+- **Not audited:** commits after c7f2fd7 (7618221..251916d at the time of writing). They
+  include a `geth` binary, the ported blockchain/sethead/repair/tx_pool tests and snap/1.
+- **Go spec:** `$Q` = `/Users/henry/source/quorum` at 5ffacc48, read only. Go helpers were
+  built with `go build -overlay` into `$S/gobin-extra/`.
+
+Shorthands: `$S` = `/Users/henry/source/quorum-rs-toolchain/scratch/auditor`, `$G` = Go
+`geth` (`gobin/geth`), `$DD` = fresh extracts of `$S/datadirs/*.tar.gz` (never the archives).
+
+## Summary (ranked: wrong result first)
+
+None of the probes on real Go data found a wrong result. Every Go chain was re-executed block
+by block through the Rust `BlockChain`, with the real engine, into a fresh database: all 11
+datadirs, a 4-validator Go QBFT chain with a validator contract, a reorg, a side chain, and two
+SetHeads. In each case the Rust database equals the one Go builds from the same blocks, key
+class by key class, and Go reads it back identically.
+
+| # | Severity | Crate | Finding |
+|---|---|---|---|
+| — | wrong result | — | **None found.** R-1 to R-5 below. |
+| T-1 | weak test (reproducibility) | eth | `tests/go_vectors.rs` (2 of 4 tests) **fails at c7f2fd7**. The test runs a Go oracle binary outside the repo (`gobin/ethvec`). That binary has since been rebuilt for the snap/1 work and now emits 10 `snap/*` messages, so at c7f2fd7 the counts differ (43 vs 33) and `snap/AccountRange` is unknown. The test fails loudly, so rule 11 is not broken, but the evidence cannot be reproduced at a fixed commit. |
+| U-1 | missing tests at c7f2fd7 (F-UNIT) | core, istanbul | At c7f2fd7, 270 of the 305 Go `core` tests have no same-named Rust test, among them all of `blockchain_test`, `blockchain_sethead_test`, `blockchain_repair_test`, `blockchain_snapshot_test`, `tx_pool_test`, `block_validator_test`, `headerchain_test`, `state_processor_test` and `core/mps`. Istanbul `TestVoting`, `TestSaveAndLoad`, `TestJustify*`, the handler tests and the `TestSeal*` tests are also missing. Commits after c7f2fd7 port most of these (67afb6a, d4ab8e5, ae3e612, b736e5f); they are not audited here. R-1 to R-5 cover import, reorg, side chain and SetHead independently. |
+| N-1 | not a finding (byte order of Go map iteration) | types, snapshot | Two kinds of values differ in bytes from Go's but not in content: stored MPS receipts (`PSReceipts`) and the snapshot journal. Go writes these lists in Go map iteration order, which is random; Rust writes them sorted. Two Go imports of D6 already differ from each other on 2 of the 10 receipts. Go decodes the Rust values, loads the Rust journal and verifies the state. Worth one line in the README's "Known differences". |
+
+Missing-function check (mechanical symbol comparison, section 2): no undeclared gap. Every
+ABSENT name has an equivalent: `Packet66<T>`, `ProposerPolicy::new_round_robin`,
+`BlockChain::new_multitenant`, `ethash::Mode`. The exceptions are snap/1, which is known (M-1)
+and landed in 251916d, and Go test helpers and mocks.
+
+M-3 (AUDIT-1) is confirmed fixed at c7f2fd7: `cargo test -p quorum-state` gives 45 + 6 passed,
+0 ignored.
+
+## 1. Tests at c7f2fd7
+
+Run with `CARGO_TARGET_DIR=$S/target-r2 cargo test -j 4 -p <crate>` in `$S/r2-src` (log:
+`$S/r2-tests.log`):
+
+| Crate | Passed | Failed | Ignored |
+|---|---|---|---|
+| quorum-state | 51 (45 unit + 6 go_interop) | 0 | 0 |
+| quorum-core | 54 | 0 | 0 |
+| quorum-consensus | 25 | 0 | 0 |
+| quorum-clique | 9 | 0 | 0 |
+| quorum-istanbul | 58 | 0 | 0 |
+| quorum-snapshot | 59 | 0 | 0 |
+| quorum-eth | 2 | **2** (T-1) | 0 |
+| all 7 crates | 258 | 2 | 0 |
+
+There is no `#[ignore]` in core, consensus, clique, istanbul, eth or snapshot. The only skip
+path is `QUORUM_NO_GO_ORACLE=1`, an explicit opt-out that prints `SKIPPING ... (nothing was
+verified)`. Without it, a missing oracle fails the test.
+
+## 2. Missing functions (symbol comparison)
+
+`acceptance/tools/symtool/match.py` compares Go exported symbols with the Rust sources (output
+in `$S/r2-sym/*.tsv`):
+
+| Go package | ok | ABSENT | ABSENT names, and their resolution |
+|---|---|---|---|
+| core | 239 | 9 | `NewMultitenantBlockChain` = `BlockChain::new_multitenant`; four Quorum error vars (texts present in `error.rs`); `PrivateMessage`; `TxStatus*` (les, node level) |
+| consensus/ethash | 41 | 8 | `Mode*` = `ethash::Mode` enum; difficulty-calculator vars (API shape) |
+| consensus/clique | 30 | 0 | |
+| consensus/istanbul (+backend, ibft/qbft core and engine, validator, types, common) | 223 | 3 | `NewRoundRobinProposerPolicy`/`NewStickyProposerPolicy` = `ProposerPolicy::new_*`; `ProposalSelector` (type alias) |
+| eth/protocols/eth | 106 | 22 | `*Packet66` = generic `Packet66<T>`; `*RLPPacket` = `RawList`; `Decoder` (Go interface); `ExpectPeerMessage` and `ExpectRequestHeadersByNumber` (Go test helpers); qlight dependencies |
+| eth/protocols/snap | 27 | 34 | the whole protocol (known M-1; snap/1 landed after c7f2fd7 in 251916d, not audited) |
+| core/state/snapshot | 24 | 0 | |
+| core/forkid | 7 | 0 | |
+| core/mps | 77 | 9 | gomock mocks only |
+
+Go test functions without a same-named Rust test (U-1): core 270/305, istanbul 16/60,
+eth/protocols/eth 2/13 (`TestGetNodeData65/66`), core/mps 16/16. Ethash, clique, snapshot and
+forkid have none missing.
+
+## 3. Independent probes on real Go data
+
+### R-0 rawdb sweep at c7f2fd7: identical (brief item A)
+
+The fix for W-1 changed `ListDecoder::next`, which every rawdb accessor uses. The P-1 sweep
+was re-run at c7f2fd7 (`$S/target-r2/release/audit-rawdb-sweep`, from
+`probes/rawdb-sweep`) on fresh extracts of all 11 datadirs. Every output is byte-identical to
+the Go sweep `$S/sweep/<id>.go.tsv`:
+
+| Datadir | Lines |
+|---|---|
+| D1 | 5,407,287 |
+| D2 | 8,753 |
+| D3 | 8,754 |
+| D4 | 19,558 |
+| D5 | 9,405 |
+| D6 | 9,566 |
+| D7 | 13,407 |
+| D8 | 8,732 |
+| D9 | 9,815 |
+| D9b | 9,829 |
+| D10 | 133,979 |
+
+Nothing that Go accepts is rejected. Outputs: `$S/sweep-r2/`.
+
+### R-1 Re-execution of every Go datadir through the Rust BlockChain
+
+Probe: `probes/replay` (`audit-replay`, `run_replay.py`). For each datadir:
+
+1. Go exports its chain (`geth export`).
+2. Rust re-executes it into a fresh database:
+   - `BlockChain::new` with the chain's real engine (clique, istanbul backend, or ethash full
+     faker for raft, as Go);
+   - archive mode, preimages recorded, tx lookup limit as Go's default;
+   - snapshots on or off as the datadir's spec says;
+   - for D5 and D6, the mock PTM serves the datadir's own store.
+3. Go re-imports the same file into a fresh database (`geth init` + `geth --gcmode archive
+   import`, with the same flags).
+4. Both databases are swept and compared:
+   - C lines (each canonical block's header, body, TD, receipts and tx lookups, decoded);
+   - K lines (every key and value) by class.
+5. Go reads the Rust-written database:
+   - the Go sweep of it must equal the Rust sweep;
+   - Go's `export` of it must equal the input file byte for byte;
+   - with snapshots on, Go `snapshot verify-state` runs on a copy.
+
+Results (`$S/r2-replay/results.json`; D1 in `$S/r2-replay-d1/`):
+
+| Datadir | Blocks inserted by Rust | C lines equal | K keys equal | K differing | Go reads Rust DB | Go export of Rust DB | Go verify-state |
+|---|---|---|---|---|---|---|---|
+| D1 clique + freezer | 100,150 / 100,150 (831 s) | see D1 note | | | | | |
+| D2 qbft | 163 / 163 | 1,256 = | 12,174 | journal (N-1) | identical | = chain.rlp | OK |
+| D3 ibft | 163 / 163 | 1,256 = | 12,325 | journal (N-1) | identical | = | OK |
+| D4 raft | 449 / 449 | 3,000 = | 29,159 | journal (N-1) | identical | = | OK |
+| D5 private + PE | 201 / 201 | 1,420 = | 12,697 | journal (N-1) | identical | = | OK |
+| D6 MPS | 213 / 213 | 1,468 = | 12,804 | journal; 10 receipts (N-1) | identical | = | OK |
+| D7 qbft archive | 163 / 163 | 1,256 = | 12,146 | journal (N-1) | identical | = | OK |
+| D8 qbft, no snapshot | 163 / 163 | 1,256 = | 12,288 | none | identical | = | n/a |
+| D9 qbft unclean | 154 / 154 | 1,220 = | 12,225 | none | identical | = | n/a |
+| D9b unclean + snapshot | 2 / 2 | 12 = | 85 | none | identical | = | OK |
+| D10 W4 chain | 3,000 / 3,000 | 24,007 = | 251,670 | journal (N-1) | identical | = | OK |
+
+The equal K classes are:
+
+- every trie node (public and private, archive);
+- private state roots (`proot`), private blooms;
+- code, preimages, snapshot accounts and slots;
+- tx lookups, receipts, TD, canonical hashes, head markers;
+- the tx index tail, and clique snapshots.
+
+Within one block, Rust therefore computes the same:
+
+- public state root, receipt root, bloom and gas used;
+- private state root of every block on D5;
+- per-PSI roots on D6.
+
+These match what Go computes from the same block. Header acceptance is shown by the inserted
+count with no `FIRST-DIVERGENCE`.
+
+The first replay of D2 differed on preimages (2,210 only in Go) and on the tx index tail. The
+cause was the probe's cache config, not the port: Go `import` records preimages in archive
+mode and starts the tx indexer. With the probe set as Go's `MakeChain` (commit 212d52e), both
+classes are equal.
+
+### R-2 Snapshot journal: equal to Go's except for Go's map order, and Go loads it (N-1)
+
+The journal bytes differ on 8 datadirs. Decoded, with every list sorted, all are equal (129
+diff layers, the same roots and the same account and storage sets; `$S/journal_cmp.py`). D9b's
+journal (no diff layers) is byte-equal.
+
+- Go `geth export --verbosity 4` on a copy of the Rust D2 database logs `Loaded snapshot
+  journal diskroot=be60a7..10a0c9 diffhead=fe79b6..e7638f`. It does not regenerate.
+- Go `snapshot verify-state` passes on every Rust database that has snapshots on.
+
+D6 receipts: the 10 receipts that differ are the ones with `PSReceipts`.
+
+- The values are equal after decoding with the PSI map entries sorted.
+- Rust uses a `BTreeMap` (sorted). Go uses `convertPrivateReceiptsForEncoding`
+  (`core/types/receipt.go:597`), which ranges over a map.
+- The original Go datadir and a Go re-import agree on only 8 of the 10.
+
+### R-3 Negative control: the replay rejects what Go rejects
+
+The test is whether R-1 could pass by not validating. Tool: `probes/replay/tamper`, Go,
+built with `-overlay`. It takes the W4 clique chain, changes one consensus field of block 50,
+re-seals block 50 with the signer's key (so the seal is valid), and writes blocks 1–50.
+
+| Field changed | Rust `insert_chain` | Go `import` |
+|---|---|---|
+| state root | `FIRST-DIVERGENCE 50 … invalid merkle root (remote …c2 local …c3)`; head 49 | `invalid block 50: invalid merkle root` (same values) |
+| receipt root | `invalid receipt root hash`; head 49 | same error |
+| bloom | `invalid bloom`; head 49 | same error |
+| gas used | `invalid gas used (remote: 671519 local: 671518)`; head 49 | same error, same values |
+| tx root | `transaction root hash mismatch`; head 49 | same error |
+
+### R-4 Reorg, side chain and SetHead (blockchain insert/reorg/SetHead)
+
+Tool: `probes/replay/forkgen`, Go `core.GenerateChain` plus clique sealing. From the W4
+genesis it builds three branches, each with 4 transfers per block and recipients and amounts
+that differ per branch:
+
+- a.rlp: blocks 1–30;
+- c.rlp: blocks 6–20 of a branch forked after block 5 (shorter, a side chain);
+- b.rlp: blocks 11–40 of a branch forked after block 10 (longer, a reorg).
+
+Both sides import them in the order a, c, b: Rust through `insert_chain` per file
+(`audit-replay … a.rlp,c.rlp,b.rlp`), Go with `geth --gcmode archive import a.rlp c.rlp b.rlp`.
+
+- Rust head: 30, then 30 after c, then 40 (`15b9d7…3e30b4`), the same as Go.
+- C lines equal (324). Every K class is equal, including:
+  - headers, bodies and receipts of all 76 blocks (side blocks included);
+  - 41 canonical hashes and 160 tx lookups (those of the dropped branch removed);
+  - 1,436 trie nodes, and TD.
+- The journal differs only in order (N-1).
+- The Go sweep of the Rust database equals the Rust sweep.
+
+SetHead: the same chain (a, c, b), then Rust `BlockChain::set_head(n)` (`AUDIT_SETHEAD=n`)
+against Go `debug_setHead(n)` on a running copy of Go's database:
+
+- **n = 25** (inside branch B) and **n = 7** (below both fork points): C lines equal (204 and
+  60).
+- Every K class is equal, except three keys that the Go node service writes at startup:
+  `DatabaseVersion`, `quorum155active` and `unclean-shutdown` (`eth.New`, not `BlockChain`).
+  The journal differs only in order.
+
+### R-5 A live Go 4-validator QBFT chain with a validator contract
+
+The chain: 148 blocks, 6,000 txs. QBFT with committed seals from 4 Go validators, and
+validator selection by contract from block 20. It was exported from the I-QBFT-CONTRACT smoke
+run. Rust re-executes all 148 blocks with the istanbul backend (`$S/r2-xchain/qbft-contract`).
+
+Limit of this probe: with the transition's contract address changed to 0x…dead, **both** Go
+`import` and Rust accept the chain. Block import does not depend on the contract address here,
+so R-5 shows agreement with Go but does not test contract selection. The live row
+I-QBFT-CONTRACT checks contract selection through `istanbul_getValidators` on every node.
+
+### Not covered by these probes
+
+- Tx pool acceptance rules (no node at c7f2fd7).
+- The IBFT/QBFT core state machines beyond what import checks. The worker's lockstep
+  differential (ab4f3c0) is after c7f2fd7.
+- eth/65+66 handshake and messages beyond T-1. The workers' live interop tests (71ab391,
+  1ca1660) are after c7f2fd7.
+- Ethash PoW verification on a real ethash chain (no such chain in the corpus; TestDifficulty
+  passed in audit 1).
+- Replay of PMT chains (I-PRIV's chain needs the mock PTM store, which is not persisted yet).
+
+## 4. Interop harness (brief item B)
+
+The harness is described in `interop/README.md`. CRITERIA §5.4 lists where the build differs
+from the §5 design, with the reasons. Control results and runtimes are in
+`interop/controls/README.md`.
+
+## 5. Go repository check
+
+Go repository check: see the end of `interop/controls/README.md` (manifest and `git status`
+after all runs).

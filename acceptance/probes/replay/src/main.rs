@@ -53,32 +53,46 @@ fn main() {
     let cache = CacheConfig { trie_dirty_disabled: true, preimages: true, snapshot_limit: if snapshot { 256 } else { 0 }, ..Default::default() };
     let qcc = quorum_core::config::QuorumChainConfig::new(false, false, false, false);
     let bc = BlockChain::new(db.clone(), Some(cache), config.clone(), engine, Default::default(), None, Some(2_350_000), Some(qcc)).expect("blockchain");
-    let data = std::fs::read(rlp_path).unwrap();
-    let mut buf: &[u8] = &data;
-    let mut blocks: Vec<Arc<Block>> = Vec::new();
-    while !buf.is_empty() {
-        let b: Block = quorum_rlp::Decodable::rlp_decode(&mut buf).expect("block rlp");
-        if b.number_u64() == 0 {
-            continue;
-        }
-        blocks.push(Arc::new(b));
-    }
-    let t = Instant::now();
+    // BLOCKS_RLP may be several files separated by commas, imported in order (as `geth import a b c`)
+    let mut total = 0usize;
     let mut done = 0usize;
-    for chunk in blocks.chunks(256) {
-        let (n, res) = bc.insert_chain(chunk);
-        if let Err(e) = res {
-            let b = &chunk[n.min(chunk.len() - 1)];
-            println!("FIRST-DIVERGENCE {} {} {e}", b.number_u64(), hex::encode(b.hash().as_bytes()));
-            done += n;
-            break;
+    let t = Instant::now();
+    'files: for path in rlp_path.split(',') {
+        let data = std::fs::read(path).unwrap();
+        let mut buf: &[u8] = &data;
+        let mut blocks: Vec<Arc<Block>> = Vec::new();
+        while !buf.is_empty() {
+            let b: Block = quorum_rlp::Decodable::rlp_decode(&mut buf).expect("block rlp");
+            if b.number_u64() == 0 {
+                continue;
+            }
+            blocks.push(Arc::new(b));
         }
-        done += n;
+        total += blocks.len();
+        for chunk in blocks.chunks(256) {
+            let (n, res) = bc.insert_chain(chunk);
+            if let Err(e) = res {
+                let b = &chunk[n.min(chunk.len() - 1)];
+                println!("FIRST-DIVERGENCE {} {} {e}", b.number_u64(), hex::encode(b.hash().as_bytes()));
+                done += n;
+                break 'files;
+            }
+            done += n;
+        }
+        let h = bc.current_block();
+        println!("FILE {path} blocks {} head {} {}", blocks.len(), h.number_u64(), hex::encode(h.hash().as_bytes()));
+    }
+    let blocks_len = total;
+    // optional: AUDIT_SETHEAD=n rewinds with BlockChain::set_head after the import (Go: debug_setHead)
+    if let Ok(n) = std::env::var("AUDIT_SETHEAD") {
+        let n: u64 = n.parse().expect("AUDIT_SETHEAD");
+        let r = bc.set_head(n);
+        println!("SETHEAD {n} {:?}", r.err());
     }
     let head = bc.current_block();
     println!(
         "RESULT inserted {done} of {} head {} {} root {} in {:.1}s",
-        blocks.len(),
+        blocks_len,
         head.number_u64(),
         hex::encode(head.hash().as_bytes()),
         hex::encode(head.root().as_bytes()),

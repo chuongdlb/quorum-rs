@@ -709,3 +709,76 @@ its own. It subsumes the mixed-network rows of §1.6 and F-P2P-3.
   other-implementation peers, and the sync rows use peer sets that contain only the other
   implementation.
 
+
+### 5.4 Harness as built (audit 2, 2026-12-02; fixed before any candidate result)
+
+`interop/run.py` implements §5.1–5.3. The deviations below were fixed before any Rust node ran, and each has a reason. The Go+Go controls in `interop/controls/` pass with these rules, and the negative controls fail.
+
+- **Load.** The load is the 6,000 presigned W5 txs (`txs-w5.jsonl`), paced evenly over the
+  run (10 tx/s at 600 s). It is not 20 tx/s, because the presigned set has 6,000 txs and every
+  sender's nonce sequence is fixed. Each sender uses one node, and senders are spread over all
+  nodes. If that node is stopped, the sender fails over to another node.
+- **Per-height comparison** is done field by field on the JSON, not as a sha256 digest. The
+  fields are the block (all `eth_getBlockByNumber` fields) and every receipt. This is stricter,
+  and it reports the first differing height and fields.
+  - Istanbul `extraData` is left out of the comparison (IBFT, QBFT). The committed seals in it
+    differ per node by design: each node stores the seals it collected, and they are not part
+    of the hash. The Go+Go control fails without this exclusion.
+  - Every header is instead re-hashed from its JSON by Go code (`tools/headertool`), and its
+    sealer is recovered with Go's own `Author`.
+- **Sealed-blocks guard.** At least `100·duration/600` blocks are sealed per implementation
+  (100 at 600 s) in the clique, IBFT and QBFT rows. In I-PRIV and I-MPS, which have one
+  validator per side, the minimum is 20 blocks per side. Raft blocks are attributed by the raft
+  id in the seal. The raft minter signs the header before the roots are set, and receivers do
+  not verify that signature, so `ecrecover` cannot attribute raft blocks. The raft guard is at
+  least 20 blocks minted per side, after leader kills that continue (at most 8) until both
+  sides have led.
+- **I-IBFT round change.** With proposer n0 stopped for 30 s, at least 4 blocks must be produced
+  in that window. Under round-robin, a 4-validator network must complete a round change for
+  every block that n0 would have proposed. The Go+Go control produced 8 blocks; 10 would be
+  flaky.
+- **I-QBFT** is split into two rows:
+  - I-QBFT: IBFT genesis, QBFT from block 30, blockperiod 2 s from block 60, checked through
+    block timestamps;
+  - I-QBFT-CONTRACT: validator selection by contract from block 20, checked with
+    `istanbul_getValidators` at block 10 and at head on every node.
+- **I-RAFT** has a 3-node cluster (2 + 1). Swapping `--a` and `--b` gives the 1 + 2 run. The
+  learner is added with `raft_addLearner` and promoted with `raft_promoteToPeer`. The Go API has
+  no "addPeer as learner".
+- **I-SYNC-FULL source.** The source chain is the W4 chain (3,000 blocks, 12,003 txs, clique)
+  imported into the source node, not a validator under load. The chain is fixed, the same as
+  in W4, and takes 10 s to prepare instead of 50 min.
+  - Mixed-chain sync is covered in every consensus row: one late joiner per side, whose static
+    peers are only nodes of the other side.
+  - When the syncing node is the Go oracle (the swapped run), Go `snapshot verify-state` runs
+    on a copy of its synced datadir after a clean stop (check
+    `go-syncer-snapshot-verify-state`). The replay probe (`probes/replay`) also runs it on
+    Rust-written databases.
+- **I-SYNC-SNAP.** The source keeps sealing during the sync. A Go node serves `snap/1` only
+  for roots its snapshot tree still holds, and with a frozen source the sync stalls (Go+Go,
+  observed).
+  - The check is equality of head-state reads (`eth_getProof` on contracts, balances of every
+    sender, `eth_call` on the counter) at a fixed height. It is not `geth dump`: a Rust datadir
+    need not be readable by Go while both nodes are running.
+- **I-PRIV.**
+  - The PMT phase restarts all nodes with `--privacymarker.enable`.
+  - The non-party n2 has its own PTM key. Non-party lookups of PMT inner txs may answer with
+    an error instead of null; both mean absent.
+  - PTM request logs are compared as multisets after the following are masked: keys, tx
+    hashes, and the signature, input and recipient address of the PMT's inner tx (the inner tx
+    carries the sender's own signature).
+- **I-MPS** compares blocks across all nodes, and private roots per PSI pair. Public receipts
+  are not compared across sides because their PSI-dependent parts differ.
+- **I-QLIGHT** has a server (QBFT validator plus mock PTM) and a client without a PTM. The
+  server's qlight listener is bound to 127.0.0.1 through TOML `[Node.QP2P]`; the
+  `--qlight.server.p2p.port` flag binds all interfaces. The client's private state and its
+  per-height private roots must equal the server's.
+- **Broken-peer guard (§5.3).**
+  - The mutant is a whole side built with `-overlay` (ADD costs 4 gas), not a third peer.
+    Every block it seals that contains an ADD has a different state root. A correct
+    implementation on the other side rejects it as a BAD BLOCK and cannot follow, so the row
+    fails.
+  - For a candidate, run `--a mutant --b candidate`. The row must FAIL, and the candidate's log
+    must show the rejection.
+  - The Rust `BlockChain` rejection of wrong root, receipt root, bloom, gas used and tx root is
+    also shown directly by the replay probe on re-sealed clique blocks (AUDIT-2 R-3).

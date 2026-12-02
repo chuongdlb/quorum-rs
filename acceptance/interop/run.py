@@ -9,6 +9,7 @@ Usage:
               the other the candidate; the row is run once and again with --a/--b swapped.
               ADAPTER defaults to adapters/go.py.
   ROW         I-CLIQUE I-IBFT I-QBFT I-QBFT-CONTRACT I-RAFT I-SYNC-FULL I-SYNC-SNAP I-PRIV I-MPS
+              I-QLIGHT
   --control   harness controls only: clique2-guard (only side A may seal: the sealed-blocks
               guard must fail), same-side-peer (sync row with a same-side peer: the peer-set
               guard must fail).
@@ -23,6 +24,7 @@ import json
 import os
 import random
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -126,7 +128,14 @@ def wait_mined(row, nodes, txs, timeout=900):
             if pend:
                 time.sleep(1)
         if pend:
-            raise HarnessFail(f"{n.name}: {len(pend)} senders' last txs not mined after {timeout}s")
+            heads = {}
+            for m in nodes:
+                try:
+                    hb = m.rpc().call("eth_getBlockByNumber", "latest", False)
+                    heads[m.name] = [int(hb["number"], 16), hb["hash"][:18]]
+                except Exception as e:  # a node that died is part of the evidence
+                    heads[m.name] = repr(e)[:80]
+            raise HarnessFail(f"{n.name}: {len(pend)} senders' last txs not mined after {timeout}s; heads {heads}")
 
 
 def tx_checks(row, view, txs):
@@ -458,6 +467,21 @@ def sync_row(row, mode):
         reads[n.name] = r.batch(calls)
     same = reads[src.name] == reads[syncer.name] and not any(isinstance(x, dict) and "error" in x and len(x) == 1 for x in reads[syncer.name])
     row.check("head-state-readable-and-equal(proofs,balances,calls)", same, {"n_reads": len(reads[src.name])})
+    # CRITERIA §5.2: when the syncing node is the Go oracle, Go's `snapshot verify-state` on its
+    # synced datadir (a copy, after a clean stop) must succeed
+    if os.path.realpath(syncer.s.bin) == os.path.realpath(lib.GO_GETH):
+        syncer.stop()
+        vdir = syncer.s.datadir + "-verify"
+        shutil.copytree(syncer.s.datadir, vdir)
+        t = time.time()
+        p = subprocess.run([lib.GO_GETH, "--datadir", vdir, "--nousb", "snapshot", "verify-state"],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
+        out = p.stdout.decode(errors="replace")
+        with open(os.path.join(row.workdir, "verify-state.log"), "w") as f:
+            f.write(out)
+        row.check("go-syncer-snapshot-verify-state", p.returncode == 0 and "Verified the state" in out,
+                  {"rc": p.returncode, "seconds": round(time.time() - t, 1), "tail": out.strip().splitlines()[-2:]})
+        shutil.rmtree(vdir, ignore_errors=True)
     row.result_extra = {"heights": head + 1}
 
 
@@ -649,6 +673,81 @@ def priv_row(row, mps):
     row.result_extra = {"heights": target + 1, "private_txs": len(sent), "contracts": [c["addr"] for c in contracts]}
 
 
+def qlight_row(row):
+    """Side A: a QBFT validator that is a qlight server with a mock PTM. Side B: a qlight client of
+    it (PSI "private"). Public load is sent to both (the client forwards to its server); private
+    contracts are deployed on the server. The client must follow the server's chain and hold the
+    same private state for its PSI."""
+    a = row.args
+    gen = "genesis-qbft1.json"
+    port = lib.free_port()
+    ptmdir = os.path.join(row.workdir, "ptm")
+    lib.start_aux([sys.executable, os.path.join(lib.HERE, "ptm_multi.py"), "--log-dir", ptmdir,
+                   "--node", f"srv:{port}:{PTM_KEYS[0]}"], "ptm", os.path.join(row.workdir, "ptm.log"))
+    time.sleep(1)
+    srv = row.node("A", 0, gen, "qbft", ptm_url=f"http://127.0.0.1:{port}", unlock=True, name="serverA",
+                   api_extra=",qlight")
+    srv.s.qlight_server_port = lib.free_port()
+    cli = row.node("B", 1, gen, "qbft", validator=False, name="clientB", api_extra=",qlight")
+    qenode = f"enode://{srv.s.pubkey}@127.0.0.1:{srv.s.qlight_server_port}?discport=0"
+    cli.s.qlight_client = {"server_enode": qenode, "server_rpc": f"http://127.0.0.1:{srv.s.http_port}", "psi": "private"}
+    nodes = [srv, cli]
+    for n in nodes:
+        n.init()
+    for n in nodes:
+        n.start()
+    row.check("genesis-hash-equal", True, lib.check_genesis(nodes))
+    deadline, peers = time.time() + 90, []
+    while time.time() < deadline:
+        peers = [lib.peer_pubkey(p) for p in cli.rpc().call("admin_peers")]
+        if srv.s.pubkey in peers:
+            break
+        time.sleep(1)
+    row.check("client-peers-only-server", peers == [srv.s.pubkey], peers)
+    if peers != [srv.s.pubkey]:
+        raise HarnessFail("qlight client never connected to its server")
+    # private contracts from the server (its PSI is a party), plus one call each
+    contracts = []
+    # genesis-qbft1 has no privacy enhancements: standard private (flag 0) only
+    for flag_args in ({"privateFor": [PTM_KEYS[1]]}, {"privateFor": [PTM_KEYS[2]]}):
+        base = {"from": srv.s.address, "gas": "0x40000", "gasPrice": "0x0", "data": COUNTER_INIT}
+        base.update(flag_args)
+        h = srv.rpc().call("personal_sendTransaction", base, PASSWORD)
+        rc = wait_receipt(srv.rpc(), h)
+        c = rc.get("contractAddress")
+        call = dict(base, to=c, data="0x01")
+        wait_receipt(srv.rpc(), srv.rpc().call("personal_sendTransaction", call, PASSWORD))
+        contracts.append(c)
+    txs = [json.loads(l) for l in open(os.path.join(lib.INPUTS, "txs-w5.jsonl"))]
+    threads, stats = send_load(row, nodes, txs, a.duration)
+    for t in threads:
+        t.join()
+    row.check("load-sent-without-errors", not stats["errors"], stats["errors"][:5])
+    wait_mined(row, nodes, txs)
+    target = srv.head()
+    lib.wait_heads([cli], target, 300)
+    ref, rows = compare_and_attribute(row, nodes, "qbft", target, 0)
+    sealers = {x[2].lower() for x in rows if x[0] > 0}
+    row.check("every-block-sealed-by-the-server", sealers == {srv.s.address.lower()}, sorted(sealers)[:3])
+    tx_checks(row, ref, txs)
+    detail, ok = [], True
+    for c in contracts:
+        reads = []
+        for n in nodes:
+            r = n.rpc()
+            reads.append((r.call("eth_getCode", c, "latest"),
+                          r.call("eth_call", {"to": c, "data": "0x" + srv.s.address[2:].lower().rjust(64, "0")}, "latest")))
+        good = reads[0] == reads[1] and reads[0][0] not in ("0x", None)
+        ok &= good
+        detail.append({"addr": c, "ok": good, "server": reads[0][1], "client": reads[1][1]})
+    row.check("client-private-state-equal-to-server(psi private)", ok and bool(contracts), detail)
+    ra = srv.rpc().batch([("debug_privateStateRoot", [hex(h)]) for h in range(target + 1)])
+    rb = cli.rpc().batch([("debug_privateStateRoot", [hex(h)]) for h in range(target + 1)])
+    first = next((h for h in range(target + 1) if ra[h] != rb[h] or isinstance(ra[h], dict)), None)
+    row.check("private-state-root-equal-at-every-height(server,client)", first is None,
+              {"heights": target + 1} if first is None else {"height": first, "server": ra[first], "client": rb[first]})
+
+
 # ---------------------------------------------------------------- main
 
 def _interrupt(signum, frame):
@@ -701,6 +800,8 @@ def main():
             priv_row(row, mps=False)
         elif a.row == "I-MPS":
             priv_row(row, mps=True)
+        elif a.row == "I-QLIGHT":
+            qlight_row(row)
         else:
             raise SystemExit(f"unknown row {a.row}")
     except HarnessFail as e:
