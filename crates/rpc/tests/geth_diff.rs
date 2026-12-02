@@ -41,6 +41,15 @@ impl Drop for Geth {
     }
 }
 
+/// PORTING.md rule 11: the only allowed opt-out of the Go oracle tests.
+fn no_go_oracle() -> bool {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("SKIPPED (QUORUM_NO_GO_ORACLE=1): needs the Go oracle");
+        return true;
+    }
+    false
+}
+
 fn free_port() -> u16 {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     l.local_addr().unwrap().port()
@@ -166,6 +175,9 @@ async fn subscription_checks(c: &quorum_rpc::Client, name: &str) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn geth_roundtrip() {
+    if no_go_oracle() {
+        return;
+    }
     let geth = start_geth().await;
 
     let http = quorum_rpc::dial(&format!("http://{}", geth.http)).await.unwrap();
@@ -264,6 +276,9 @@ async fn raw_ws(addr: SocketAddr, req: &str) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn geth_raw_requests_match_rust_server() {
+    if no_go_oracle() {
+        return;
+    }
     let geth = start_geth().await;
 
     // The Rust server only has the `rpc` module; compare what does not depend on modules.

@@ -7,6 +7,15 @@ use quorum_accounts::keystore::{decrypt_key, encrypt_key, KeyStore, LIGHT_SCRYPT
 use std::path::PathBuf;
 use std::process::Command;
 
+/// PORTING.md rule 11: the only allowed opt-out of the Go oracle tests.
+fn no_go_oracle() -> bool {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("SKIPPED (QUORUM_NO_GO_ORACLE=1): needs the Go oracle");
+        return true;
+    }
+    false
+}
+
 fn gobin(name: &str) -> PathBuf {
     let dir = std::env::var("QUORUM_GO_BIN").unwrap_or_else(|_| "/Users/henry/source/quorum-rs-toolchain/gobin".into());
     let p = PathBuf::from(dir).join(name);
@@ -83,6 +92,9 @@ fn check_go_to_rust(keyfile: &std::path::Path, pwfile: &std::path::Path, passwor
 
 #[test]
 fn go_geth_account_new_decrypts_in_rust() {
+    if no_go_oracle() {
+        return;
+    }
     let dir = tmp("geth");
     let pw = dir.join("pw");
     std::fs::write(&pw, "hunter2").unwrap();
@@ -124,6 +136,9 @@ fn go_geth_account_new_decrypts_in_rust() {
 
 #[test]
 fn go_ethkey_generate_decrypts_in_rust() {
+    if no_go_oracle() {
+        return;
+    }
     let dir = tmp("ethkey");
     let pw = dir.join("pw");
     std::fs::write(&pw, "correct horse").unwrap();
@@ -151,6 +166,9 @@ fn go_ethkey_generate_decrypts_in_rust() {
 
 #[test]
 fn rust_keyfiles_decrypt_in_go() {
+    if no_go_oracle() {
+        return;
+    }
     let dir = tmp("rust");
     let ksdir = dir.join("keystore");
     for (n, p, pass) in [(LIGHT_SCRYPT_N, LIGHT_SCRYPT_P, "light pw"), (STANDARD_SCRYPT_N, STANDARD_SCRYPT_P, "standard pw ☃")] {
@@ -189,6 +207,9 @@ fn rust_keyfiles_decrypt_in_go() {
 
 #[test]
 fn rust_keyfile_json_is_byte_shaped_like_go() {
+    if no_go_oracle() {
+        return;
+    }
     let dir = tmp("shape");
     let pw = dir.join("pw");
     std::fs::write(&pw, "x").unwrap();
@@ -204,5 +225,74 @@ fn rust_keyfile_json_is_byte_shaped_like_go() {
     let key = decrypt_key(rust_json.as_bytes(), "x").unwrap();
     let again = encrypt_key(&key, "x", LIGHT_SCRYPT_N, LIGHT_SCRYPT_P).unwrap();
     assert_eq!(skeleton(std::str::from_utf8(&again).unwrap()), skeleton(&go_json));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Rule 10/11: the keystore of a data directory written by a real Go node (auditor archive
+/// D10, `geth account import` of two keys, password "acceptance"). Always works on a copy.
+/// Go -> Rust: Rust lists, unlocks and decrypts both Go-written files, agreeing with
+/// `ethkey inspect`. Rust -> Go: Rust adds an account, re-encrypts and exports a Go account;
+/// `geth account list` over the modified directory and `ethkey inspect` accept the results.
+#[test]
+fn d10_keystore_written_by_real_go_node() {
+    if no_go_oracle() {
+        return;
+    }
+    let archive = std::env::var("QUORUM_D10_ARCHIVE")
+        .unwrap_or_else(|_| "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs/D10-keystore-txjournal.tar.gz".into());
+    assert!(std::path::Path::new(&archive).exists(), "D10 archive {archive} is missing");
+    let dir = tmp("d10");
+    let st = Command::new("tar").args(["-xzf", &archive, "-C"]).arg(&dir).status().unwrap();
+    assert!(st.success());
+    let ksdir = dir.join("D10-keystore-txjournal/data/keystore");
+    let go_files: Vec<PathBuf> = {
+        let mut v: Vec<_> = std::fs::read_dir(&ksdir).unwrap().map(|e| e.unwrap().path()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(go_files.len(), 2);
+    let pwfile = dir.join("pw");
+    std::fs::write(&pwfile, "acceptance").unwrap();
+
+    // Go -> Rust
+    let ks = KeyStore::new(ksdir.to_str().unwrap(), STANDARD_SCRYPT_N, STANDARD_SCRYPT_P);
+    let accs = ks.accounts();
+    assert_eq!(accs.len(), 2);
+    let mut seen = vec![];
+    for f in &go_files {
+        let name = f.file_name().unwrap().to_string_lossy().into_owned();
+        let addr_in_name = name.rsplit("--").next().unwrap().to_string();
+        check_go_to_rust(f, &pwfile, "acceptance");
+        let acc = accs.iter().find(|a| a.url.path.ends_with(&name)).unwrap_or_else(|| panic!("Rust keystore does not list {name}"));
+        assert_eq!(hex::encode(acc.address.0), addr_in_name);
+        ks.unlock(acc, "acceptance").unwrap();
+        assert!(ks.unlock(acc, "wrong").is_err());
+        seen.push(addr_in_name);
+    }
+    assert_eq!(seen, ["cbad4513dd85131c804fc2b0d494b29aa0073ac4", "856428ab8702445ee2eacb81ed6e3c8b02c13c51"]);
+
+    // Rust -> Go, on the same directory
+    let before: Vec<Vec<u8>> = go_files.iter().map(|f| std::fs::read(f).unwrap()).collect();
+    let ra = ks.new_account("rust pw").unwrap();
+    // re-encrypting a Go account under a new password (Rust rewrites the Go-created file)
+    let target = accs.iter().find(|a| a.url.path.ends_with(&seen[0])).unwrap().clone();
+    let want = ethkey_inspect(std::path::Path::new(&target.url.path), &pwfile).unwrap();
+    ks.update(&target, "acceptance", "changed").unwrap();
+    std::fs::write(&pwfile, "changed").unwrap();
+    let got = ethkey_inspect(std::path::Path::new(&target.url.path), &pwfile).expect("Go failed on a Rust re-encrypted Go keyfile");
+    assert_eq!(got.private, want.private);
+    assert_eq!(got.address, want.address);
+    // the untouched Go file is byte-identical
+    assert_eq!(std::fs::read(&go_files[1]).unwrap(), before[1]);
+    std::fs::write(&pwfile, "rust pw").unwrap();
+    let rg = ethkey_inspect(std::path::Path::new(&ra.url.path), &pwfile).unwrap();
+    assert_eq!(rg.address, format!("0x{}", hex::encode(ra.address.0)));
+    let out = Command::new(gobin("geth")).args(["account", "list", "--keystore"]).arg(&ksdir).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let listing = String::from_utf8_lossy(&out.stdout).to_lowercase();
+    for a in ks.accounts() {
+        assert!(listing.contains(&hex::encode(a.address.0)), "geth account list misses {}: {listing}", a.url);
+    }
+    assert_eq!(ks.accounts().len(), 3);
     std::fs::remove_dir_all(dir).unwrap();
 }

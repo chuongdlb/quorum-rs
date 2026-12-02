@@ -16,6 +16,15 @@ use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
+/// PORTING.md rule 11: the only allowed opt-out of the Go oracle tests.
+fn no_go_oracle() -> bool {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("SKIPPED (QUORUM_NO_GO_ORACLE=1): needs the Go oracle");
+        return true;
+    }
+    false
+}
+
 fn oracle() -> PathBuf {
     let p = PathBuf::from(std::env::var("QUORUM_PTM_ORACLE").unwrap_or_else(|_| "/Users/henry/source/quorum-rs-toolchain/scratch/chain/ptmoracle/ptmoracle".into()));
     assert!(p.exists(), "Go oracle {} is missing (build it: scratch/chain/ptmoracle, `go build`)", p.display());
@@ -250,6 +259,9 @@ fn read_log(m: &Mock) -> Vec<Value> {
 
 #[test]
 fn go_and_rust_clients_agree_against_the_mock_ptm() {
+    if no_go_oracle() {
+        return;
+    }
     let (go_mock, rust_mock) = (start_mock("go"), start_mock("rust"));
     let go = run_go(&format!("http://127.0.0.1:{}", go_mock.port));
     let rust = run_rust(&format!("http://127.0.0.1:{}", rust_mock.port));

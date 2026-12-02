@@ -152,8 +152,14 @@ async fn replay_matches_go() {
     let golden: Vec<Golden> = serde_json::from_slice(&std::fs::read(format!("{dir}/golden.json")).unwrap()).unwrap();
     assert_eq!(reqs.len(), golden.len());
 
-    if let Ok(bin) = std::env::var("QUORUM_RPC_REPLAY_ORACLE") {
-        let out = std::process::Command::new(bin).arg(format!("{dir}/requests.json")).output().expect("run oracle");
+    // PORTING.md rule 11: the Go oracle is looked up at its default location and must exist;
+    // QUORUM_NO_GO_ORACLE=1 is the only opt-out.
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("SKIPPED (QUORUM_NO_GO_ORACLE=1): golden.json not re-checked against the live Go oracle");
+    } else {
+        let bin = std::env::var("QUORUM_RPC_REPLAY_ORACLE").unwrap_or_else(|_| "/Users/henry/source/quorum-rs-toolchain/scratch/chain/rpcreplay/rpcreplay".into());
+        assert!(std::path::Path::new(&bin).exists(), "Go replay oracle {bin} is missing");
+        let out = std::process::Command::new(&bin).arg(format!("{dir}/requests.json")).output().expect("run oracle");
         assert!(out.status.success());
         let live: Vec<Golden> = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(live, golden, "golden.json is stale, rerun the oracle");

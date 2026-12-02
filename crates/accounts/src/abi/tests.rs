@@ -370,3 +370,188 @@ fn oom_malicious_input() {
         assert!(abi.unpack("method", &hex::decode(enc).unwrap()).is_err());
     }
 }
+
+/// Go `TestMultiPack`.
+#[test]
+fn multi_pack() {
+    let abi = Abi::from_json(jsondata().as_bytes()).unwrap();
+    let mut sig = keccak256(b"bar(uint32,uint16)").0[..4].to_vec();
+    sig.extend(vec![0u8; 64]);
+    sig[35] = 10;
+    sig[67] = 11;
+    let packed = abi.pack("bar", &[Value::Uint(10u32.into()), Value::Uint(11u32.into())]).unwrap();
+    assert_eq!(packed, sig);
+}
+
+/// Go `TestDefaultFunctionParsing`.
+#[test]
+fn default_function_parsing() {
+    let abi = Abi::from_json(br#"[{ "name" : "balance", "type" : "function" }]"#).unwrap();
+    assert!(abi.methods.contains_key("balance"));
+}
+
+/// Go `TestBareEvents`.
+#[test]
+fn bare_events() {
+    let definition = br#"[
+	{ "type" : "event", "name" : "balance" },
+	{ "type" : "event", "name" : "anon", "anonymous" : true},
+	{ "type" : "event", "name" : "args", "inputs" : [{ "indexed":false, "name":"arg0", "type":"uint256" }, { "indexed":true, "name":"arg1", "type":"address" }] },
+	{ "type" : "event", "name" : "tuple", "inputs" : [{ "indexed":false, "name":"t", "type":"tuple", "components":[{"name":"a", "type":"uint256"}] }, { "indexed":true, "name":"arg1", "type":"address" }] }
+	]"#;
+    let tuple = Type::new("tuple", "", &[ArgumentMarshaling { name: "a".into(), type_: "uint256".into(), ..Default::default() }]).unwrap();
+    let idx = |name: &str, ty: Type, indexed: bool| Argument { name: name.into(), type_: ty, indexed };
+    let expected: Vec<(&str, bool, Vec<Argument>)> = vec![
+        ("balance", false, vec![]),
+        ("anon", true, vec![]),
+        ("args", false, vec![idx("arg0", t("uint256"), false), idx("arg1", t("address"), true)]),
+        ("tuple", false, vec![idx("t", tuple, false), idx("arg1", t("address"), true)]),
+    ];
+    let abi = Abi::from_json(definition).unwrap();
+    assert_eq!(abi.events.len(), expected.len());
+    for (name, anonymous, args) in expected {
+        let got = abi.events.get(name).unwrap_or_else(|| panic!("could not found event {name}"));
+        assert_eq!(got.anonymous, anonymous, "{name}");
+        assert_eq!(got.inputs.len(), args.len(), "{name}");
+        for (i, a) in args.iter().enumerate() {
+            assert_eq!(a.name, got.inputs[i].name);
+            assert_eq!(a.indexed, got.inputs[i].indexed);
+            assert_eq!(a.type_.t, got.inputs[i].type_.t);
+        }
+    }
+}
+
+const METHODDATA: &str = r#"
+[
+	{"type": "function", "name": "balance", "stateMutability": "view"},
+	{"type": "function", "name": "send", "inputs": [{ "name": "amount", "type": "uint256" }]},
+	{"type": "function", "name": "transfer", "inputs": [{"name": "from", "type": "address"}, {"name": "to", "type": "address"}, {"name": "value", "type": "uint256"}], "outputs": [{"name": "success", "type": "bool"}]},
+	{"constant":false,"inputs":[{"components":[{"name":"x","type":"uint256"},{"name":"y","type":"uint256"}],"name":"a","type":"tuple"}],"name":"tuple","outputs":[],"payable":false,"stateMutability":"nonpayable","type":"function"},
+	{"constant":false,"inputs":[{"components":[{"name":"x","type":"uint256"},{"name":"y","type":"uint256"}],"name":"a","type":"tuple[]"}],"name":"tupleSlice","outputs":[],"payable":false,"stateMutability":"nonpayable","type":"function"},
+	{"constant":false,"inputs":[{"components":[{"name":"x","type":"uint256"},{"name":"y","type":"uint256"}],"name":"a","type":"tuple[5]"}],"name":"tupleArray","outputs":[],"payable":false,"stateMutability":"nonpayable","type":"function"},
+	{"constant":false,"inputs":[{"components":[{"name":"x","type":"uint256"},{"name":"y","type":"uint256"}],"name":"a","type":"tuple[5][]"}],"name":"complexTuple","outputs":[],"payable":false,"stateMutability":"nonpayable","type":"function"},
+	{"stateMutability":"nonpayable","type":"fallback"},
+	{"stateMutability":"payable","type":"receive"}
+]"#;
+
+/// Go `TestMethodString`.
+#[test]
+fn method_string() {
+    let table = [
+        ("balance", "function balance() view returns()"),
+        ("send", "function send(uint256 amount) returns()"),
+        ("transfer", "function transfer(address from, address to, uint256 value) returns(bool success)"),
+        ("tuple", "function tuple((uint256,uint256) a) returns()"),
+        ("tupleArray", "function tupleArray((uint256,uint256)[5] a) returns()"),
+        ("tupleSlice", "function tupleSlice((uint256,uint256)[] a) returns()"),
+        ("complexTuple", "function complexTuple((uint256,uint256)[5][] a) returns()"),
+        ("fallback", "fallback() returns()"),
+        ("receive", "receive() payable returns()"),
+    ];
+    let abi = Abi::from_json(METHODDATA.as_bytes()).unwrap();
+    for (method, want) in table {
+        let got = match method {
+            "fallback" => abi.fallback.to_string(),
+            "receive" => abi.receive.to_string(),
+            m => abi.methods[m].to_string(),
+        };
+        assert_eq!(got, want);
+    }
+}
+
+/// Go `TestMethodPack`.
+#[test]
+fn method_pack() {
+    let abi = Abi::from_json(jsondata().as_bytes()).unwrap();
+    let word = |b: u8| {
+        let mut w = vec![0u8; 32];
+        w[31] = b;
+        w
+    };
+    let mut sig = abi.methods["slice"].id.clone();
+    sig.extend(word(1));
+    sig.extend(word(2));
+    let uints = |v: &[u32]| Value::Slice(v.iter().map(|x| Value::Uint((*x).into())).collect());
+    assert_eq!(abi.pack("slice", &[uints(&[1, 2])]).unwrap(), sig);
+
+    let mut sig = abi.methods["sliceAddress"].id.clone();
+    sig.extend(word(32));
+    sig.extend(word(2));
+    let a = Address([1; 20]);
+    let b = Address([2; 20]);
+    sig.extend([vec![0u8; 12], a.0.to_vec()].concat());
+    sig.extend([vec![0u8; 12], b.0.to_vec()].concat());
+    assert_eq!(abi.pack("sliceAddress", &[Value::Slice(vec![Value::Address(a), Value::Address(b)])]).unwrap(), sig);
+
+    let mut sig = abi.methods["sliceMultiAddress"].id.clone();
+    sig.extend(word(64));
+    sig.extend(word(160));
+    sig.extend(word(2));
+    sig.extend([vec![0u8; 12], a.0.to_vec()].concat());
+    sig.extend([vec![0u8; 12], b.0.to_vec()].concat());
+    sig.extend(word(2));
+    sig.extend([vec![0u8; 12], vec![3u8; 20]].concat());
+    sig.extend([vec![0u8; 12], vec![4u8; 20]].concat());
+    let ab = Value::Slice(vec![Value::Address(a), Value::Address(b)]);
+    let cd = Value::Slice(vec![Value::Address(Address([3; 20])), Value::Address(Address([4; 20]))]);
+    assert_eq!(abi.pack("sliceMultiAddress", &[ab, cd]).unwrap(), sig);
+
+    // nestedArray: [2][2]uint256 then address[]
+    let c = Address([3; 20]);
+    let d = Address([4; 20]);
+    let mut sig = abi.methods["nestedArray"].id.clone();
+    for v in [1u8, 1, 2, 0, 0xa0, 2] {
+        sig.extend(word(v));
+    }
+    sig.extend([vec![0u8; 12], c.0.to_vec()].concat());
+    sig.extend([vec![0u8; 12], d.0.to_vec()].concat());
+    let u = |v: u32| Value::Uint(v.into());
+    let arr = Value::Array(vec![Value::Array(vec![u(1), u(1)]), Value::Array(vec![u(2), u(0)])]);
+    assert_eq!(abi.pack("nestedArray", &[arr, Value::Slice(vec![Value::Address(c), Value::Address(d)])]).unwrap(), sig);
+
+    // nestedArray2: [2]uint8[]
+    let mut sig = abi.methods["nestedArray2"].id.clone();
+    for v in [0x20u8, 0x40, 0x80, 1, 1, 1, 1] {
+        sig.extend(word(v));
+    }
+    let one = || Value::Slice(vec![u(1)]);
+    assert_eq!(abi.pack("nestedArray2", &[Value::Array(vec![one(), one()])]).unwrap(), sig);
+
+    // nestedSlice: uint8[][]
+    let mut sig = abi.methods["nestedSlice"].id.clone();
+    for v in [0x20u8, 2, 0x40, 0xa0, 2, 1, 2, 2, 1, 2] {
+        sig.extend(word(v));
+    }
+    let row = || Value::Slice(vec![u(1), u(2)]);
+    assert_eq!(abi.pack("nestedSlice", &[Value::Slice(vec![row(), row()])]).unwrap(), sig);
+}
+
+/// Go `TestPackNumber`: every integer corner packs to the 32 byte two's complement word
+/// (the Rust API has no `packNum`, so it goes through `uint256`/`int256` arguments).
+#[test]
+fn pack_number() {
+    let cases: Vec<(BigInt, &str)> = vec![
+        (0.into(), "0000000000000000000000000000000000000000000000000000000000000000"),
+        (1.into(), "0000000000000000000000000000000000000000000000000000000000000001"),
+        ((-1).into(), "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
+        (u8::MAX.into(), "00000000000000000000000000000000000000000000000000000000000000ff"),
+        (u16::MAX.into(), "000000000000000000000000000000000000000000000000000000000000ffff"),
+        (u32::MAX.into(), "00000000000000000000000000000000000000000000000000000000ffffffff"),
+        (u64::MAX.into(), "000000000000000000000000000000000000000000000000ffffffffffffffff"),
+        (i8::MAX.into(), "000000000000000000000000000000000000000000000000000000000000007f"),
+        (i16::MAX.into(), "0000000000000000000000000000000000000000000000000000000000007fff"),
+        (i32::MAX.into(), "000000000000000000000000000000000000000000000000000000007fffffff"),
+        (i64::MAX.into(), "0000000000000000000000000000000000000000000000007fffffffffffffff"),
+        (i8::MIN.into(), "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff80"),
+        (i16::MIN.into(), "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8000"),
+        (i32::MIN.into(), "ffffffffffffffffffffffffffffffffffffffffffffffffffffffff80000000"),
+        (i64::MIN.into(), "ffffffffffffffffffffffffffffffffffffffffffffffff8000000000000000"),
+    ];
+    let abi = Abi::from_json(br#"[{"type":"function","name":"u","inputs":[{"name":"a","type":"uint256"}]},{"type":"function","name":"i","inputs":[{"name":"a","type":"int256"}]}]"#).unwrap();
+    for (i, (v, want)) in cases.iter().enumerate() {
+        // unsigned corners go through uint256, everything signed (negative or iN::MAX) through int256
+        let signed = i == 2 || i >= 7;
+        let packed = if signed { abi.pack("i", &[Value::Int(v.clone())]) } else { abi.pack("u", &[Value::Uint(v.clone())]) }.unwrap();
+        assert_eq!(hex::encode(&packed[4..]), *want, "test {i}");
+    }
+}

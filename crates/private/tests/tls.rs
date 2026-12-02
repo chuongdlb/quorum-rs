@@ -8,6 +8,15 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 
+/// PORTING.md rule 11: the only allowed opt-out of the Go oracle tests.
+fn no_go_oracle() -> bool {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("SKIPPED (QUORUM_NO_GO_ORACLE=1): needs the Go oracle");
+        return true;
+    }
+    false
+}
+
 fn oracle() -> PathBuf {
     let p = PathBuf::from(std::env::var("QUORUM_PTM_ORACLE").unwrap_or_else(|_| "/Users/henry/source/quorum-rs-toolchain/scratch/chain/ptmoracle/ptmoracle".into()));
     assert!(p.exists(), "Go oracle {} is missing", p.display());
@@ -64,6 +73,9 @@ fn upcheck(cfg: &cfgmod::Config) -> Result<(u16, String, String), String> {
 
 #[test]
 fn strict_with_root_ca_file() {
+    if no_go_oracle() {
+        return;
+    }
     let s = start("plain");
     let mut cfg = s.cfg();
     cfg.tls_root_ca = s.file("ca.pem");
@@ -72,6 +84,9 @@ fn strict_with_root_ca_file() {
 
 #[test]
 fn strict_with_root_ca_directory_and_list() {
+    if no_go_oracle() {
+        return;
+    }
     let s = start("plain");
     let only_ca = s.dir.join("cadir");
     std::fs::create_dir_all(&only_ca).unwrap();
@@ -98,6 +113,9 @@ fn strict_with_root_ca_directory_and_list() {
 
 #[test]
 fn unknown_ca_is_rejected_and_insecure_skip_verify_accepts() {
+    if no_go_oracle() {
+        return;
+    }
     let s = start("plain");
     let cfg = s.cfg();
     let err = upcheck(&cfg).unwrap_err();
@@ -109,6 +127,9 @@ fn unknown_ca_is_rejected_and_insecure_skip_verify_accepts() {
 
 #[test]
 fn root_ca_errors_have_go_texts() {
+    if no_go_oracle() {
+        return;
+    }
     let s = start("plain");
     let mut cfg = s.cfg();
     cfg.tls_root_ca = "/nonexistent/ca.pem".into();
@@ -135,6 +156,9 @@ extern "C" {
 
 #[test]
 fn mutual_tls() {
+    if no_go_oracle() {
+        return;
+    }
     let s = start("mtls");
     let mut cfg = s.cfg();
     cfg.tls_root_ca = s.file("ca.pem");

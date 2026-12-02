@@ -21,6 +21,15 @@ impl Rng {
     }
 }
 
+/// PORTING.md rule 11: the only allowed opt-out of the Go oracle tests.
+fn no_go_oracle() -> bool {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("SKIPPED (QUORUM_NO_GO_ORACLE=1): needs the Go oracle");
+        return true;
+    }
+    false
+}
+
 fn oracle() -> String {
     let p = std::env::var("QUORUM_PTM_ORACLE").unwrap_or_else(|_| "/Users/henry/source/quorum-rs-toolchain/scratch/chain/ptmoracle/ptmoracle".into());
     assert!(std::path::Path::new(&p).exists(), "Go oracle {p} is missing");
@@ -29,6 +38,9 @@ fn oracle() -> String {
 
 #[test]
 fn go_and_rust_agree_on_url_parsing_and_authorization() {
+    if no_go_oracle() {
+        return;
+    }
     let mut r = Rng(0x9E3779B97F4A7C15);
     let schemes = ["psi", "PSI", "rpc", "http", "", "1x", "a+b", "-x", "ps i", "é"];
     let seps = ["://", ":", "//", ":/", "", "://:"];
