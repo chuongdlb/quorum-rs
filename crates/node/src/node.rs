@@ -56,7 +56,7 @@ pub struct Node {
     pub(crate) config: Config,
     rt: Mutex<Option<tokio::runtime::Runtime>>,
     handle: tokio::runtime::Handle,
-    accman: Manager,
+    accman: Arc<Manager>,
     ephem_keystore: String,
     dir_lock: Mutex<Option<std::fs::File>>,
     stop: (Mutex<bool>, Condvar),
@@ -174,7 +174,7 @@ impl Node {
             config: conf,
             rt: Mutex::new(Some(rt)),
             handle,
-            accman,
+            accman: Arc::new(accman),
             ephem_keystore: ephem,
             dir_lock: Mutex::new(dir_lock),
             stop: (Mutex::new(false), Condvar::new()),
@@ -556,6 +556,11 @@ impl Node {
     /// Go `AccountManager`.
     pub fn account_manager(&self) -> &Manager {
         &self.accman
+    }
+
+    /// `AccountManager` as a shared handle (the RPC backend keeps one).
+    pub fn account_manager_arc(&self) -> Arc<Manager> {
+        self.accman.clone()
     }
 
     /// Go `IPCEndpoint`.

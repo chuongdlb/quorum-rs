@@ -188,6 +188,22 @@ impl PublicBlockChainApi {
         Ok(psm.id.to_string())
     }
 
+    /// `eth.PublicEthereumAPI.StorageRoot` (Quorum): the storage root of an account on the given
+    /// (optional) block height; the latest block when none is given.
+    pub fn storage_root(&self, ctx: &CallContext, addr: Address, block_nr: Option<BlockNumber>) -> Result<Hash, ApiError> {
+        self.b.psmr().resolve_for_user_context(ctx.private_state_identifier()).map_err(err)?;
+        let bn = match block_nr {
+            None => LATEST_BLOCK_NUMBER,
+            Some(b) if b.0 == LATEST_BLOCK_NUMBER.0 => LATEST_BLOCK_NUMBER,
+            // Go converts the number to uint64: pending (-2) is a header that does not exist
+            Some(b) if b.0 < 0 => return Err(err("invalid block number")),
+            Some(b) => b,
+        };
+        let Some((state, _)) = self.b.state_and_header_by_number(ctx, bn)? else { return Err(err("invalid block number")) };
+        let root = if state.private_state.exist(&addr) { state.private_state.get_storage_root(&addr) } else { state.state.get_storage_root(&addr) };
+        root.map_err(err)
+    }
+
     /// `BlockNumber` returns the block number of the chain head.
     pub fn block_number(&self) -> Result<Uint64, ApiError> {
         // latest header should always be available
@@ -717,6 +733,7 @@ impl PublicBlockChainApi {
         }
         reg!("chainId", a, move |_c: CallContext| a.chain_id());
         reg!("getPSI", a, move |c: CallContext| a.get_psi(&c));
+        reg!("storageRoot", a, move |c: CallContext, ad: Address, b: Option<BlockNumber>| a.storage_root(&c, ad, b));
         reg!("blockNumber", a, move |_c: CallContext| a.block_number());
         reg!("getBalance", a, move |c: CallContext, ad: Address, b: BlockNumberOrHash| a.get_balance(&c, ad, b));
         reg!("getProof", a, move |c: CallContext, ad: Address, k: Vec<String>, b: BlockNumberOrHash| a.get_proof(&c, ad, k, b));

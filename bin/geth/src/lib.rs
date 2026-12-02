@@ -1,0 +1,8 @@
+//! `geth`: the GoQuorum command line (Rust port). The command line is a standard Rust parser
+//! with Go's flag names; the help text is free-form.
+
+pub mod cmds;
+pub mod config;
+pub mod ethereum;
+pub mod flags;
+pub mod run;

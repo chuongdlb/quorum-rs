@@ -1,0 +1,40 @@
+[package]
+name = "quorum-geth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "quorum_geth"
+path = "src/lib.rs"
+
+[[bin]]
+name = "geth"
+path = "src/main.rs"
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-accounts = { path = "../../crates/accounts" }
+quorum-clique = { path = "../../crates/clique" }
+quorum-consensus = { path = "../../crates/consensus" }
+quorum-core = { path = "../../crates/core" }
+quorum-crypto = { path = "../../crates/crypto" }
+quorum-ethapi = { path = "../../crates/ethapi" }
+quorum-ethdb = { path = "../../crates/ethdb" }
+quorum-istanbul = { path = "../../crates/istanbul" }
+quorum-node = { path = "../../crates/node" }
+quorum-p2p = { path = "../../crates/p2p" }
+quorum-params = { path = "../../crates/params" }
+quorum-private = { path = "../../crates/private" }
+quorum-rpc = { path = "../../crates/rpc" }
+quorum-state = { path = "../../crates/state" }
+quorum-types = { path = "../../crates/types" }
+quorum-vm = { path = "../../crates/vm" }
+quorum-log = { path = "../../crates/log" }
+clap = { version = "4", features = ["derive"] }
+toml = "0.8.19"
+serde_json.workspace = true
+hex.workspace = true
+libc = "0.2"
+log = "0.4"

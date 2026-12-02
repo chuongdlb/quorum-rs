@@ -1,0 +1,312 @@
+//! The sub-commands and the main command (Go `cmd/geth/chaincmd.go`, `accountcmd.go`,
+//! `consolecmd.go`/`main.go`).
+
+use crate::config::dump_config;
+use crate::ethereum::Ethereum;
+use crate::flags::{AccountCmd, Flags};
+use crate::run::{fatal, make_config_node};
+use quorum_accounts::keystore::KeyStore;
+use quorum_core::genesis::Genesis;
+use std::io::{Read, Write};
+use std::sync::Arc;
+
+/// Go `getIsQuorum`: an unspecified `config.isQuorum` defaults to true.
+fn get_is_quorum(raw: &[u8]) -> Result<bool, String> {
+    let v: serde_json::Value = serde_json::from_slice(raw).map_err(|e| format!("invalid genesis file: {e}"))?;
+    Ok(match v.get("config").and_then(|c| c.get("isQuorum")) {
+        None | Some(serde_json::Value::Null) => true,
+        Some(b) => b.as_bool().unwrap_or(true),
+    })
+}
+
+/// Go `initGenesis`.
+pub fn init_genesis(f: &Flags, path: &str) -> i32 {
+    let raw = match std::fs::read(path) {
+        Ok(r) => r,
+        Err(e) => fatal(format!("Failed to read genesis file: {e}")),
+    };
+    let mut genesis = match Genesis::from_json(&raw) {
+        Ok(g) => g,
+        Err(e) => fatal(format!("invalid genesis file: {e}")),
+    };
+    let is_quorum = get_is_quorum(&raw).unwrap_or_else(|e| fatal(e));
+    let cfg = match genesis.config.as_mut() {
+        Some(c) => c,
+        None => fatal("invalid genesis file: missing config"),
+    };
+    cfg.is_quorum = is_quorum;
+    if let Err(e) = cfg.check_max_code_config_data() {
+        fatal(format!("maxCodeSize data invalid: {e}"));
+    }
+    if cfg.is_quorum {
+        if let Err(e) = cfg.check_transitions_data() {
+            fatal(format!("transitions data invalid: {e}"));
+        }
+    }
+    let (node, _) = make_config_node(f).unwrap_or_else(|e| fatal(e));
+    for name in ["chaindata", "lightchaindata"] {
+        let db = match node.open_database(name, 0, 0, "", false) {
+            Ok(d) => d,
+            Err(e) => fatal(format!("Failed to open database: {e}")),
+        };
+        let res = quorum_core::genesis::setup_genesis_block(&db, Some(&mut genesis));
+        if let Some(e) = res.err {
+            fatal(format!("Failed to write genesis block: {e:?}"));
+        }
+        log::info!("Successfully wrote genesis state database={} hash={:?}", name, res.hash);
+        let _ = node.close_database(&db);
+    }
+    let _ = node.close();
+    0
+}
+
+fn read_passwords(f: &Flags) -> Vec<String> {
+    match &f.password {
+        None => Vec::new(),
+        Some(file) => {
+            let text = std::fs::read_to_string(file).unwrap_or_else(|e| fatal(format!("Failed to read password file '{file}': {e}")));
+            text.trim_end_matches('\n').split('\n').map(|l| l.trim_end_matches('\r').to_string()).collect()
+        }
+    }
+}
+
+fn prompt_password(prompt: &str) -> String {
+    eprint!("{prompt}: ");
+    let _ = std::io::stderr().flush();
+    let mut s = String::new();
+    let _ = std::io::stdin().read_line(&mut s);
+    s.trim_end_matches(['\r', '\n']).to_string()
+}
+
+/// A new password from the list or confirmed twice on the terminal (Go `GetPassPhraseWithList`).
+fn new_password(f: &Flags) -> String {
+    let list = read_passwords(f);
+    if let Some(p) = list.first() {
+        return p.clone();
+    }
+    let a = prompt_password("Your new account is locked with a password. Please give a password. Do not forget this password.\nPassword");
+    let b = prompt_password("Repeat password");
+    if a != b {
+        fatal("Passwords do not match");
+    }
+    a
+}
+
+/// The keystore backend of the node. Use [`ks`] to reach the `KeyStore`.
+fn keystore_of(node: &quorum_node::Node) -> Arc<dyn quorum_accounts::Backend> {
+    let backends = node.account_manager().backends_of::<KeyStore>();
+    backends.first().cloned().unwrap_or_else(|| fatal("Keystore is not available"))
+}
+
+fn ks(b: &Arc<dyn quorum_accounts::Backend>) -> &KeyStore {
+    b.as_any().downcast_ref::<KeyStore>().unwrap_or_else(|| fatal("Keystore is not available"))
+}
+
+/// `geth account ...`
+pub fn account(f: &Flags, cmd: &AccountCmd) -> i32 {
+    let (node, _) = make_config_node(f).unwrap_or_else(|e| fatal(e));
+    let code = match cmd {
+        AccountCmd::List => {
+            let mut index = 0;
+            for w in node.account_manager().wallets() {
+                for a in w.accounts() {
+                    println!("Account #{}: {{{}}} {}", index, hex::encode(a.address.as_bytes()), a.url);
+                    index += 1;
+                }
+            }
+            0
+        }
+        AccountCmd::New => {
+            let kb = keystore_of(&node);
+            let pw = new_password(f);
+            match ks(&kb).new_account(&pw) {
+                Ok(a) => {
+                    println!("\nYour new key was generated\n");
+                    println!("Public address of the key:   {}", a.address.hex());
+                    println!("Path of the secret key file: {}\n", a.url.path);
+                    println!("- You can share your public address with anyone. Others need it to interact with you.");
+                    println!("- You must NEVER share the secret key with anyone! The key controls access to your funds!");
+                    println!("- You must BACKUP your key file! Without the key, it's impossible to access account funds!");
+                    println!("- You must REMEMBER your password! Without the password, it's impossible to decrypt the key!\n");
+                    0
+                }
+                Err(e) => fatal(format!("Failed to create account: {e}")),
+            }
+        }
+        AccountCmd::Import { keyfile } => {
+            let key = quorum_crypto::load_ecdsa(keyfile).unwrap_or_else(|e| fatal(format!("Failed to load the private key: {e}")));
+            let kb = keystore_of(&node);
+            let pw = new_password(f);
+            match ks(&kb).import_ecdsa(&key, &pw) {
+                Ok(a) => {
+                    println!("Address: {{{}}}", hex::encode(a.address.as_bytes()));
+                    0
+                }
+                Err(e) => fatal(format!("Could not create the account: {e}")),
+            }
+        }
+    };
+    let _ = node.close();
+    code
+}
+
+/// Go `importChain`.
+pub fn import_chain(f: &Flags, files: &[String]) -> i32 {
+    if files.is_empty() {
+        fatal("This command requires an argument.");
+    }
+    let (node, cfg) = make_config_node(f).unwrap_or_else(|e| fatal(e));
+    let eth = Ethereum::new(&node, &cfg.eth, None).unwrap_or_else(|e| fatal(e));
+    let mut imported = 0usize;
+    for file in files {
+        let mut data = Vec::new();
+        std::fs::File::open(file).and_then(|mut x| x.read_to_end(&mut data)).unwrap_or_else(|e| fatal(format!("Import error: {e}")));
+        let mut buf: &[u8] = &data;
+        let mut batch = Vec::new();
+        while !buf.is_empty() {
+            let block: quorum_types::Block = quorum_rlp::Decodable::rlp_decode(&mut buf).unwrap_or_else(|e| fatal(format!("Import error: block {imported}: {e}")));
+            if eth.blockchain.has_block(&block.hash(), block.number_u64()) {
+                continue;
+            }
+            batch.push(Arc::new(block));
+            if batch.len() >= 2500 {
+                if let (_, Err(e)) = eth.blockchain.insert_chain(&batch) {
+                    fatal(format!("Import error: {e}"));
+                }
+                imported += batch.len();
+                batch.clear();
+            }
+        }
+        if !batch.is_empty() {
+            if let (_, Err(e)) = eth.blockchain.insert_chain(&batch) {
+                fatal(format!("Import error: {e}"));
+            }
+            imported += batch.len();
+        }
+    }
+    println!("Import done imported={imported}");
+    use quorum_node::Lifecycle;
+    let _ = eth.stop();
+    let _ = node.close();
+    0
+}
+
+/// Go `exportChain`.
+pub fn export_chain(f: &Flags, file: &str, first: Option<u64>, last: Option<u64>) -> i32 {
+    let (node, cfg) = make_config_node(f).unwrap_or_else(|e| fatal(e));
+    let eth = Ethereum::new(&node, &cfg.eth, None).unwrap_or_else(|e| fatal(e));
+    let mut out = std::fs::File::create(file).unwrap_or_else(|e| fatal(format!("Export error: {e}")));
+    let res = match (first, last) {
+        (None, None) => eth.blockchain.export(&mut out),
+        (Some(a), Some(b)) => eth.blockchain.export_n(&mut out, a, b),
+        _ => fatal("Export error: both first and last block number must be given"),
+    };
+    if let Err(e) = res {
+        fatal(format!("Export error: {e}"));
+    }
+    println!("Export done");
+    use quorum_node::Lifecycle;
+    let _ = eth.stop();
+    let _ = node.close();
+    0
+}
+
+pub fn version() -> i32 {
+    println!("Geth");
+    println!("Version: {}", quorum_params::VERSION_WITH_META);
+    println!("Quorum Version: {}", quorum_params::QUORUM_VERSION);
+    println!("Architecture: {}", std::env::consts::ARCH);
+    println!("Operating System: {}", std::env::consts::OS);
+    0
+}
+
+pub fn dumpconfig(f: &Flags) -> i32 {
+    let (node, cfg) = make_config_node(f).unwrap_or_else(|e| fatal(e));
+    print!("{}", dump_config(&cfg));
+    let _ = node.close();
+    0
+}
+
+/// The main command: builds the node and runs until interrupted (Go `geth`).
+pub fn geth(f: &Flags) -> i32 {
+    use quorum_node::Lifecycle;
+    let sigfd = install_signals();
+    let (node, cfg) = make_config_node(f).unwrap_or_else(|e| fatal(e));
+    let eth = Ethereum::new(&node, &cfg.eth, None).unwrap_or_else(|e| fatal(e));
+    node.register_apis(eth.apis());
+    node.register_lifecycle(eth.clone() as Arc<dyn Lifecycle>);
+    if let Err(e) = node.start() {
+        fatal(format!("Error starting protocol stack: {e}"));
+    }
+    // unlock the accounts given with --unlock
+    if let Some(list) = &f.unlock {
+        unlock_accounts(&node, f, list);
+    }
+    // wait for SIGINT / SIGTERM
+    wait_for_signal(sigfd);
+    log::info!("Got interrupt, shutting down...");
+    let code = match node.close() {
+        Ok(()) => 0,
+        Err(e) => {
+            log::error!("Failed to close node err={}", e);
+            1
+        }
+    };
+    code
+}
+
+static SIGNAL_PIPE_WR: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+extern "C" fn on_signal(_: libc::c_int) {
+    let fd = SIGNAL_PIPE_WR.load(std::sync::atomic::Ordering::SeqCst);
+    if fd >= 0 {
+        let b = 1u8;
+        unsafe {
+            libc::write(fd, &b as *const u8 as *const libc::c_void, 1);
+        }
+    }
+}
+
+/// Blocks until SIGINT or SIGTERM (a self-pipe: the handler only does an async-signal-safe write).
+fn install_signals() -> libc::c_int {
+    let mut fds = [0 as libc::c_int; 2];
+    unsafe {
+        if libc::pipe(fds.as_mut_ptr()) != 0 {
+            fatal("cannot create the signal pipe");
+        }
+        SIGNAL_PIPE_WR.store(fds[1], std::sync::atomic::Ordering::SeqCst);
+        libc::signal(libc::SIGINT, on_signal as *const () as usize);
+        libc::signal(libc::SIGTERM, on_signal as *const () as usize);
+    }
+    fds[0]
+}
+
+fn wait_for_signal(rfd: libc::c_int) {
+    unsafe {
+        let mut b = 0u8;
+        loop {
+            let n = libc::read(rfd, &mut b as *mut u8 as *mut libc::c_void, 1);
+            if n >= 1 {
+                break;
+            }
+            if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                break;
+            }
+        }
+    }
+}
+
+fn unlock_accounts(node: &quorum_node::Node, f: &Flags, list: &str) {
+    let kb = keystore_of(node);
+    let passwords = read_passwords(f);
+    for (i, addr) in list.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).enumerate() {
+        let a = quorum_common::hexutil::decode(addr).ok().filter(|b| b.len() == 20).unwrap_or_else(|| fatal(format!("Could not list accounts: invalid address {addr}")));
+        let account = quorum_accounts::Account { address: quorum_common::Address::from_slice(&a), url: Default::default() };
+        let pw = passwords.get(i).or(passwords.last()).cloned().unwrap_or_default();
+        if let Err(e) = ks(&kb).unlock(&account, &pw) {
+            fatal(format!("Failed to unlock account {addr} ({e})"));
+        }
+        log::info!("Unlocked account address={}", addr);
+    }
+}
+
