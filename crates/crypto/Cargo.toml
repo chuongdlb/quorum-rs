@@ -15,6 +15,8 @@ ctr = "0.9"
 hmac = "0.12"
 sha2 = "0.10"
 subtle = "2"
+blst = "0.3"
+substrate-bn = "0.6"
 thiserror.workspace = true
 
 [dev-dependencies]

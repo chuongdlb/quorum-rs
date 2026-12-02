@@ -39,6 +39,7 @@
 //! - [`signify`]: Go `crypto/signify`.
 
 mod ecdsa;
+pub mod bls12381;
 pub mod ecies;
 
 pub use ecdsa::*;
