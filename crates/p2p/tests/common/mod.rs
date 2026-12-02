@@ -430,3 +430,15 @@ impl Drop for QlightPeer {
         watch_unregister(self.pid);
     }
 }
+
+/// Runs a live-interop test body on its own runtime. A failing body must not hang the test
+/// binary: after the body ends (or panics) the runtime is shut down with a timeout, abandoning the
+/// blocking tasks of an un-stopped p2p server, and the panic is then propagated.
+pub fn run_test<F: std::future::Future<Output = ()>>(f: F) {
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(f)));
+    rt.shutdown_timeout(std::time::Duration::from_secs(2));
+    if let Err(e) = r {
+        std::panic::resume_unwind(e);
+    }
+}

@@ -26,8 +26,12 @@ async fn start_rust_node(bootnodes: Vec<Node>) -> (UdpV5, Arc<LocalNode>, u16) {
 }
 
 /// Rust calls Go: ping, talk request (known and unknown protocol), ENR request, lookup, resolve.
-#[tokio::test(flavor = "multi_thread")]
-async fn rust_calls_go_discv5_node() {
+#[test]
+fn rust_calls_go_discv5_node() {
+    common::run_test(rust_calls_go_discv5_node_body());
+}
+
+async fn rust_calls_go_discv5_node_body() {
     if common::skip_without_go_oracle("rust_calls_go_discv5_node") {
         return;
     }
@@ -56,8 +60,12 @@ async fn rust_calls_go_discv5_node() {
 }
 
 /// Go calls Rust: the Go peer runs its call sequence against the Rust node.
-#[tokio::test(flavor = "multi_thread")]
-async fn go_calls_rust_discv5_node() {
+#[test]
+fn go_calls_rust_discv5_node() {
+    common::run_test(go_calls_rust_discv5_node_body());
+}
+
+async fn go_calls_rust_discv5_node_body() {
     if common::skip_without_go_oracle("go_calls_rust_discv5_node") {
         return;
     }
@@ -99,8 +107,12 @@ async fn go_calls_rust_discv5_node() {
 }
 
 /// Both sides bootstrapped from the same Go node find each other through a lookup.
-#[tokio::test(flavor = "multi_thread")]
-async fn rust_and_go_find_each_other_through_go_bootnode() {
+#[test]
+fn rust_and_go_find_each_other_through_go_bootnode() {
+    common::run_test(rust_and_go_find_each_other_through_go_bootnode_body());
+}
+
+async fn rust_and_go_find_each_other_through_go_bootnode_body() {
     if common::skip_without_go_oracle("rust_and_go_find_each_other_through_go_bootnode") {
         return;
     }
@@ -121,8 +133,12 @@ async fn rust_and_go_find_each_other_through_go_bootnode() {
 
 /// Rust against the stock Go `bootnode -v5` (discovery v5 only): ping, talk to an unregistered
 /// protocol (empty response), the ENR request (see below) and a lookup.
-#[tokio::test(flavor = "multi_thread")]
-async fn rust_calls_go_bootnode_v5() {
+#[test]
+fn rust_calls_go_bootnode_v5() {
+    common::run_test(rust_calls_go_bootnode_v5_body());
+}
+
+async fn rust_calls_go_bootnode_v5_body() {
     if common::skip_without_go_oracle("rust_calls_go_bootnode_v5") {
         return;
     }
@@ -142,8 +158,12 @@ async fn rust_calls_go_bootnode_v5() {
 }
 
 /// `devp2p discv5 ping`: Go's own discv5 CLI pings the Rust node (by its signed ENR).
-#[tokio::test(flavor = "multi_thread")]
-async fn devp2p_discv5_ping_against_rust_node() {
+#[test]
+fn devp2p_discv5_ping_against_rust_node() {
+    common::run_test(devp2p_discv5_ping_against_rust_node_body());
+}
+
+async fn devp2p_discv5_ping_against_rust_node_body() {
     if common::skip_without_go_oracle("devp2p_discv5_ping_against_rust_node") {
         return;
     }

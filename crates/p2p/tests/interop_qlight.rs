@@ -166,32 +166,48 @@ async fn go_dials_rust(tls: bool) {
     set_qlight_tls_config(None);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn rust_qlight_client_tls_dials_go_qlight_server() {
+#[test]
+fn rust_qlight_client_tls_dials_go_qlight_server() {
+    common::run_test(rust_qlight_client_tls_dials_go_qlight_server_body());
+}
+
+async fn rust_qlight_client_tls_dials_go_qlight_server_body() {
     if common::skip_without_go_oracle("rust_qlight_client_tls_dials_go_qlight_server") {
         return;
     }
     rust_dials_go(true).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn go_qlight_client_tls_dials_rust_qlight_server() {
+#[test]
+fn go_qlight_client_tls_dials_rust_qlight_server() {
+    common::run_test(go_qlight_client_tls_dials_rust_qlight_server_body());
+}
+
+async fn go_qlight_client_tls_dials_rust_qlight_server_body() {
     if common::skip_without_go_oracle("go_qlight_client_tls_dials_rust_qlight_server") {
         return;
     }
     go_dials_rust(true).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn rust_qlight_client_plain_dials_go_qlight_server() {
+#[test]
+fn rust_qlight_client_plain_dials_go_qlight_server() {
+    common::run_test(rust_qlight_client_plain_dials_go_qlight_server_body());
+}
+
+async fn rust_qlight_client_plain_dials_go_qlight_server_body() {
     if common::skip_without_go_oracle("rust_qlight_client_plain_dials_go_qlight_server") {
         return;
     }
     rust_dials_go(false).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn go_qlight_client_plain_dials_rust_qlight_server() {
+#[test]
+fn go_qlight_client_plain_dials_rust_qlight_server() {
+    common::run_test(go_qlight_client_plain_dials_rust_qlight_server_body());
+}
+
+async fn go_qlight_client_plain_dials_rust_qlight_server_body() {
     if common::skip_without_go_oracle("go_qlight_client_plain_dials_rust_qlight_server") {
         return;
     }
@@ -200,8 +216,12 @@ async fn go_qlight_client_plain_dials_rust_qlight_server() {
 
 /// A server certificate the client does not trust fails the handshake: every transport
 /// operation then returns the TLS error (Go `tlsErrorTransport`), and no peer is added.
-#[tokio::test(flavor = "multi_thread")]
-async fn untrusted_certificate_yields_tls_error_transport() {
+#[test]
+fn untrusted_certificate_yields_tls_error_transport() {
+    common::run_test(untrusted_certificate_yields_tls_error_transport_body());
+}
+
+async fn untrusted_certificate_yields_tls_error_transport_body() {
     if common::skip_without_go_oracle("untrusted_certificate_yields_tls_error_transport") {
         return;
     }
@@ -228,8 +248,12 @@ async fn untrusted_certificate_yields_tls_error_transport() {
 }
 
 /// Go: `tls: either ServerName or InsecureSkipVerify must be specified in the tls.Config`.
-#[tokio::test(flavor = "multi_thread")]
-async fn client_without_server_name_fails_like_go() {
+#[test]
+fn client_without_server_name_fails_like_go() {
+    common::run_test(client_without_server_name_fails_like_go_body());
+}
+
+async fn client_without_server_name_fails_like_go_body() {
     if common::skip_without_go_oracle("client_without_server_name_fails_like_go") {
         return;
     }

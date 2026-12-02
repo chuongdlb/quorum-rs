@@ -79,8 +79,12 @@ async fn go_peer_count_is(geth: &Geth, want: usize) -> bool {
     false
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn rust_server_dials_go_via_add_peer() {
+#[test]
+fn rust_server_dials_go_via_add_peer() {
+    common::run_test(rust_server_dials_go_via_add_peer_body());
+}
+
+async fn rust_server_dials_go_via_add_peer_body() {
     if common::skip_without_go_oracle("rust_server_dials_go_via_add_peer") {
         return;
     }
@@ -115,8 +119,12 @@ async fn rust_server_dials_go_via_add_peer() {
     srv.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn go_dials_rust_via_admin_add_peer() {
+#[test]
+fn go_dials_rust_via_admin_add_peer() {
+    common::run_test(go_dials_rust_via_admin_add_peer_body());
+}
+
+async fn go_dials_rust_via_admin_add_peer_body() {
     if common::skip_without_go_oracle("go_dials_rust_via_admin_add_peer") {
         return;
     }
@@ -154,8 +162,12 @@ async fn go_dials_rust_via_admin_add_peer() {
     assert!(go_peer_count_is(&geth, 0).await, "Go did not drop the peer after our shutdown; log:\n{}", geth.log());
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn go_reads_static_nodes_json_and_dials_rust() {
+#[test]
+fn go_reads_static_nodes_json_and_dials_rust() {
+    common::run_test(go_reads_static_nodes_json_and_dials_rust_body());
+}
+
+async fn go_reads_static_nodes_json_and_dials_rust_body() {
     if common::skip_without_go_oracle("go_reads_static_nodes_json_and_dials_rust") {
         return;
     }
@@ -173,8 +185,12 @@ async fn go_reads_static_nodes_json_and_dials_rust() {
     srv.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn rust_static_nodes_config_dials_go_on_start() {
+#[test]
+fn rust_static_nodes_config_dials_go_on_start() {
+    common::run_test(rust_static_nodes_config_dials_go_on_start_body());
+}
+
+async fn rust_static_nodes_config_dials_go_on_start_body() {
     if common::skip_without_go_oracle("rust_static_nodes_config_dials_go_on_start") {
         return;
     }
@@ -194,8 +210,12 @@ async fn rust_static_nodes_config_dials_go_on_start() {
 
 /// (d) `devp2p rlpx ping`: Go performs the RLPx handshake against the Rust server and must
 /// receive a well-formed devp2p Hello (code 0) that Go's own decoder accepts.
-#[tokio::test(flavor = "multi_thread")]
-async fn devp2p_rlpx_ping_against_rust_server() {
+#[test]
+fn devp2p_rlpx_ping_against_rust_server() {
+    common::run_test(devp2p_rlpx_ping_against_rust_server_body());
+}
+
+async fn devp2p_rlpx_ping_against_rust_server_body() {
     if common::skip_without_go_oracle("devp2p_rlpx_ping_against_rust_server") {
         return;
     }
@@ -216,8 +236,12 @@ async fn devp2p_rlpx_ping_against_rust_server() {
 
 /// The Rust server with discovery v5 enabled shares the UDP socket between v4 and v5 and
 /// answers a Go v5 node's PING/TALKREQ/FINDNODE on the same port as v4.
-#[tokio::test(flavor = "multi_thread")]
-async fn rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode() {
+#[test]
+fn rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode() {
+    common::run_test(rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode_body());
+}
+
+async fn rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode_body() {
     if common::skip_without_go_oracle("rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode") {
         return;
     }
@@ -272,8 +296,12 @@ async fn rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode() {
 /// Rule 10: Go reads `<datadir>/geth/trusted-nodes.json`. The Rust node's ID is listed in a
 /// Go-format file; when it connects, Go flags the peer as trusted (`admin_peers`
 /// `network.trusted`). A control run without the file shows the flag is false otherwise.
-#[tokio::test(flavor = "multi_thread")]
-async fn go_reads_trusted_nodes_json() {
+#[test]
+fn go_reads_trusted_nodes_json() {
+    common::run_test(go_reads_trusted_nodes_json_body());
+}
+
+async fn go_reads_trusted_nodes_json_body() {
     if common::skip_without_go_oracle("go_reads_trusted_nodes_json") {
         return;
     }

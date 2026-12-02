@@ -36,8 +36,12 @@ fn hello(key: &quorum_crypto::PrivateKey, caps: Vec<Cap>) -> ProtoHandshake {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn rust_dials_go_no_shared_caps_gets_useless_peer() {
+#[test]
+fn rust_dials_go_no_shared_caps_gets_useless_peer() {
+    common::run_test(rust_dials_go_no_shared_caps_gets_useless_peer_body());
+}
+
+async fn rust_dials_go_no_shared_caps_gets_useless_peer_body() {
     if common::skip_without_go_oracle("rust_dials_go_no_shared_caps_gets_useless_peer") {
         return;
     }
@@ -55,8 +59,12 @@ async fn rust_dials_go_no_shared_caps_gets_useless_peer() {
     assert_eq!(msg.payload, vec![0xc1, 0x03], "expected [DiscUselessPeer]");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn rust_dials_go_ping_pong_and_clean_disconnect() {
+#[test]
+fn rust_dials_go_ping_pong_and_clean_disconnect() {
+    common::run_test(rust_dials_go_ping_pong_and_clean_disconnect_body());
+}
+
+async fn rust_dials_go_ping_pong_and_clean_disconnect_body() {
     if common::skip_without_go_oracle("rust_dials_go_ping_pong_and_clean_disconnect") {
         return;
     }
