@@ -422,14 +422,20 @@ def authors(node, frm, to):
     return out
 
 
-def timing(ref, auth=None, impl_of=None):
-    """block intervals by kind (empty / with txs) and by the author's implementation"""
+def timing(ref, auth=None, impl_of=None, catch_up=()):
+    """block intervals by kind (empty / with txs), by the author's implementation; a proposer's first
+    own block after its catch-up import (`catch_up` heights) is its own kind: its header time is
+    max(parent + period, now) with `now` at the import (Go engine.go:333-335), in both implementations"""
     rows = {}
     for x in sorted(ref)[1:]:
+        if x - 1 not in ref:
+            continue
         dt = ref[x][2] - ref[x - 1][2]
         kind = "txs" if ref[x][3] else "empty"
         if len(ref[x]) > 5 and ref[x][5]:
             kind += "-after-round-change"   # its timestamp depends on when the round changed
+        elif x in catch_up:
+            kind += "-first-after-catch-up"
         who = impl_of(auth.get(x)) if auth and impl_of else "-"
         rows.setdefault(f"{kind}/{who}", {}).setdefault(dt, 0)
         rows[f"{kind}/{who}"][dt] += 1
@@ -704,9 +710,12 @@ class Rehearsal:
         g, rr = kinds(go_only, None), kinds(mixed, "rust")
         # blocks committed in round 0 only: a round-changed block's timestamp depends on when the round
         # changed, which is not a property of the proposer (those are reported, not judged, here)
-        extra = {k: sorted(v - g.get(k, set())) for k, v in rr.items() if k in ("txs", "empty") and v - g.get(k, set())}
-        self.check(f"timestamps-rust-proposed-like-go:{label}", bool(rr) and not extra,
-                   {"go_only": go_only, "mixed": mixed, "rust_intervals_not_in_go_control": extra,
+        judged = ("txs", "empty", "txs-first-after-catch-up", "empty-first-after-catch-up")
+        # a Rust kind the Go control has no sample of is not judged: it fails as unjudged, it does not pass
+        unjudged = sorted(k for k in rr if k in judged and k not in g)
+        extra = {k: sorted(v - g.get(k, set())) for k, v in rr.items() if k in judged and k in g and v - g[k]}
+        self.check(f"timestamps-rust-proposed-like-go:{label}", bool(rr) and not extra and not unjudged,
+                   {"go_only": go_only, "mixed": mixed, "rust_intervals_not_in_go_control": extra, "unjudged_no_go_sample": unjudged,
                     "txs_interval_min_go": min(g.get("txs", {0})), "empty_interval_min_go": min(g.get("empty", {0}))})
 
     def authorship_check(self, n, heights):
@@ -777,7 +786,7 @@ class Rehearsal:
         self.res.setdefault("flag_report", {})[label] = lines[:40]
         self.save()
 
-    def kills(self, n, offsets=(0.3, 5.0, 9.6, 10.3)):
+    def kills(self, n, offsets=(0.3, 5.0, 9.6, 10.3), impl="rust"):
         """kill the Rust node at offsets after a block arrives, preferring the block before its
         turn (round-robin), restart it with the same script, measure what the other four do"""
         out = []
@@ -799,7 +808,7 @@ class Rehearsal:
             n.stop(kill=True)
             time.sleep(30)   # the other four alone, its turn passes meanwhile
             h_mid = max(m.head() or 0 for m in self.others(n))
-            n.start("rust")
+            n.start(impl)
             caught = wait(lambda: (n.head() or 0) >= max(m.head() or 0 for m in self.others(n)), 300)
             t1 = time.time() + 60
             time.sleep(60)
@@ -810,9 +819,22 @@ class Rehearsal:
             except Exception as e:
                 rc = {"error": repr(e)[:200]}
             rr = self.rounds_report(f"kill {off}s", t0, t1, trig, min(m.head() or 0 for m in self.nodes))
+            lg = n.logs()
+            def at(pat):
+                mm = re.search(r"\[\d\d-\d\d\|(\d\d:\d\d:\d\d)\.\d+\] " + pat, lg)
+                return mm.group(1) if mm else None
+            def secs(a, b):
+                if not a or not b:
+                    return None
+                f = lambda x: int(x[:2]) * 3600 + int(x[3:5]) * 60 + int(x[6:8])
+                return (f(b) - f(a)) % 86400
+            p2p, sync0 = at("Started P2P networking"), at("Block synchronisation started")
+            resync = {"head_state_missing_rewind": "Head state missing" in lg, "switch_to_fast_sync": "Switch sync mode from full sync to fast sync" in lg,
+                      "p2p_started": p2p, "sync_started": sync0, "sync_start_delay_s": secs(p2p, sync0)}
             out.append({"offset_s_after_block_before_its_turn": off, "trigger": trig, "others_advanced_while_down": h_mid - trig,
                         "outage_max_gap_s": gap, "rejoined": bool(caught), "istanbul_status": rc,
-                        "round_changes": [(b["h"], b["round"], b["dt_s"]) for b in rr["blocks_after_round_change"]], "max_round": rr["max_round"]})
+                        "round_changes": [(b["h"], b["round"], b["dt_s"]) for b in rr["blocks_after_round_change"]], "max_round": rr["max_round"],
+                        "impl": impl, "resync": resync})
             log("kill", out[-1])
         upto = min(m.head() for m in self.nodes)
         _, bad = agree(self.nodes, upto)
@@ -906,7 +928,14 @@ def stage1(r, then_rolling=False):
             return None
         return {"height": x, "dt": ref[x][2] - ref[x - 1][2], "nominal": PERIOD if ref[x][3] else EMPTY_PERIOD, "round": ref[x][5]}
     r.res["measure"]["first_block_after_rejoin"] = {"go_control": late(first_go), "rust": late(first_rs)}
-    r.res["measure"]["mixed_timing"] = timing({x: ref[x] for x in ref if x >= rec["head_before"] and x != first_rs and x - 1 != first_rs}, auth, r.impl_of)
+    # the Go control's own first-after-catch-up sample (from the Go->Go swap) joins the Go-only set
+    if first_go is not None and first_go in ref and first_go - 1 in ref:
+        for k, hist in timing({first_go - 1: ref[first_go - 1], first_go: ref[first_go]}, auth, r.impl_of, catch_up={first_go}).items():
+            for dt, c in hist.items():
+                r.res["measure"]["go_only_timing"].setdefault(k, {}).setdefault(dt, 0)
+                r.res["measure"]["go_only_timing"][k][dt] += c
+    r.res["measure"]["mixed_timing"] = timing({x: ref[x] for x in ref if x >= rec["head_before"]}, auth, r.impl_of,
+                                              catch_up={first_rs} if first_rs else set())
     r.check("mixed-1-rust-agrees", not bad, {"head": h2})
     r.timing_check(r.res["measure"]["go_only_timing"], r.res["measure"]["mixed_timing"], "mixed-1")
     # kills of the Rust node around its turns
@@ -979,7 +1008,16 @@ def main():
         return down()
     r = Rehearsal()
     try:
-        if cmd == "smoke":   # harness check: Go network, 2 min, Go->Go restart of validator-1
+        if cmd == "killctl":   # the kills of stage 1 with validator-1 on Go: the control for the Rust kills
+            r.res["stage"] = "killctl"
+            r.phase = "production-state-go-kill-control"
+            r.network_up()
+            time.sleep(HISTORY_MIN * 60)
+            r.restart_all("all Go nodes restarted once")
+            time.sleep(SETTLE_MIN * 60)
+            r.kills(r.nodes[0], impl="go")
+            r.save("killctl")
+        elif cmd == "smoke":   # harness check: Go network, 2 min, Go->Go restart of validator-1
             r.res["stage"] = "smoke"
             r.network_up()
             time.sleep(120)
