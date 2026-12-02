@@ -71,6 +71,15 @@ export CARGO_TARGET_DIR=/Users/henry/source/quorum-rs/target-<your-agent-name>  
     (so an operator can roll back). Every crate that reads or writes one of these must prove
     it with a test on real Go-produced data, in both directions.
 
+11. No test may pass by doing nothing. A test that needs a Go oracle binary or a Go data
+    directory looks for it at its default location on this machine (oracle binaries:
+    `/Users/henry/source/quorum-rs-toolchain/gobin`; Go data directory archives D1–D10 with
+    their specs and expected answers: `/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs`
+    and `acceptance/compat/`) and **fails** when it is missing. The only allowed opt-out is the
+    environment variable `QUORUM_NO_GO_ORACLE=1`, and the test must print that it was skipped.
+    Environment variables may override the locations but must not be required to run the test.
+    Always work on a copy of a data directory archive, never in place.
+
 ## Frozen foundation API
 
 - `quorum-common`: `Address`, `Hash`, `EncryptedPayloadHash`, `Bytes`, `U256` (`ruint`),
