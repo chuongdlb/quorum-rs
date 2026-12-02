@@ -365,6 +365,57 @@ impl BatchInner {
     }
 }
 
+/// Batches with at least this many records are written in key order (see [`sorted_rep`]).
+const SORT_MIN_RECORDS: u32 = 32;
+
+/// Re-serialises a batch with its records stably sorted by key.
+///
+/// The records of one batch are applied atomically, so only the order of records with the same
+/// key matters, and a stable sort keeps it. Inserting into the memtable in key order makes
+/// every skip list search start from the path of the previous insert, which stays in cache;
+/// batches of trie nodes are written in flush-list (random hash) order otherwise.
+fn sorted_rep(rep: &[u8], count: u32) -> Option<Vec<u8>> {
+    // (first 8 key bytes big endian, key start, key end, record start, record end): most
+    // comparisons are decided by the prefix, without touching the batch memory
+    let mut recs: Vec<(u64, usize, usize, usize, usize)> = Vec::with_capacity(count as usize);
+    let mut pos = 12;
+    while pos < rep.len() {
+        let start = pos;
+        let tag = rep[pos];
+        pos += 1;
+        let klen = get_varint(rep, &mut pos)?;
+        let kstart = pos;
+        pos = pos.checked_add(klen)?;
+        if pos > rep.len() {
+            return None;
+        }
+        if tag == 1 {
+            let vlen = get_varint(rep, &mut pos)?;
+            pos = pos.checked_add(vlen)?;
+            if pos > rep.len() {
+                return None;
+            }
+        } else if tag != 0 {
+            return None;
+        }
+        let mut pre = [0u8; 8];
+        let n = klen.min(8);
+        pre[..n].copy_from_slice(&rep[kstart..kstart + n]);
+        recs.push((u64::from_be_bytes(pre), kstart, kstart + klen, start, pos));
+    }
+    if recs.len() != count as usize {
+        return None;
+    }
+    // the record offset is the final tie breaker, which makes the unstable sort stable
+    recs.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| rep[a.1..a.2].cmp(&rep[b.1..b.2])).then_with(|| a.3.cmp(&b.3)));
+    let mut out = Vec::with_capacity(rep.len());
+    out.extend_from_slice(&rep[..12]);
+    for r in recs {
+        out.extend_from_slice(&rep[r.3..r.4]);
+    }
+    Some(out)
+}
+
 struct LdbBatch {
     db: LevelDb,
     inner: Mutex<BatchInner>,
@@ -404,8 +455,10 @@ impl Batch for LdbBatch {
         let mut b = self.inner.lock().unwrap();
         let count = b.count;
         b.rep[8..12].copy_from_slice(&count.to_le_bytes());
+        let sorted = if count >= SORT_MIN_RECORDS { sorted_rep(&b.rep, count) } else { None };
+        let rep: &[u8] = sorted.as_deref().unwrap_or(&b.rep);
         let mut msg = ptr::null_mut();
-        let code = self.db.with_db(|db| unsafe { ffi::qldb_write(db, b.rep.as_ptr(), b.rep.len(), &mut msg) })?;
+        let code = self.db.with_db(|db| unsafe { ffi::qldb_write(db, rep.as_ptr(), rep.len(), &mut msg) })?;
         status(code, msg)
     }
 
@@ -578,6 +631,50 @@ mod tests {
             Box::new(LevelDb::new(base.join(format!("db{i}")), 16, 16, "", false).unwrap())
         });
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Memtable insertion of one batch of random 32 byte keys, written as submitted and in key
+    /// order (run with `--ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn bench_sorted_batch_write() {
+        let mut x = 0x2545f4914f6cdd1du64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let n = 100_000;
+        let mut rep = vec![0u8; 12];
+        for _ in 0..n {
+            let mut k = [0u8; 32];
+            for c in k.chunks_mut(8) {
+                c.copy_from_slice(&next().to_le_bytes());
+            }
+            rep.push(1);
+            put_varint(&mut rep, 32);
+            rep.extend_from_slice(&k);
+            put_varint(&mut rep, 100);
+            rep.extend_from_slice(&[7u8; 100]);
+        }
+        rep[8..12].copy_from_slice(&(n as u32).to_le_bytes());
+        let t = std::time::Instant::now();
+        let sorted = sorted_rep(&rep, n as u32).unwrap();
+        let sort_time = t.elapsed();
+        for round in 0..4 {
+            for (name, r) in [("as submitted", &rep), ("sorted", &sorted)] {
+                let d = tempdir(&format!("bench{round}{}", name.len()));
+                let db = LevelDb::new(&d, 512, 16, "", false).unwrap();
+                let t = std::time::Instant::now();
+                let mut msg = ptr::null_mut();
+                let code = db.with_db(|h| unsafe { ffi::qldb_write(h, r.as_ptr(), r.len(), &mut msg) }).unwrap();
+                status(code, msg).unwrap();
+                println!("round {round} {name}: {:?} (sorting itself {:?})", t.elapsed(), sort_time);
+                drop(db);
+                let _ = std::fs::remove_dir_all(&d);
+            }
+        }
     }
 
     #[test]

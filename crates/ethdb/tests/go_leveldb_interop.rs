@@ -266,3 +266,43 @@ fn geth_init_chaindata() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("9450e35809e4938640f32866bcf8d64d41ccc07e7eb7af4881d2a217f3755f25"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Batches of 32 or more records are written in key order; the result must equal applying the
+/// records in submission order, also when keys repeat inside a batch (put, delete, put again).
+#[test]
+fn large_batches_with_repeated_keys_apply_in_order() {
+    let dir = tempdir("ldb-sorted-batch");
+    let db = LevelDb::new(&dir, 16, 16, "", false).unwrap();
+    let mut model: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+    let mut x = 0x9e3779b97f4a7c15u64;
+    let mut next = || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    let mut sizes = Vec::new();
+    for round in 0..40 {
+        let b = db.new_batch();
+        let n = if round % 5 == 0 { 10 + (next() % 20) as usize } else { 40 + (next() % 400) as usize }; // every fifth batch is below the sorting threshold
+        sizes.push(n);
+        for i in 0..n {
+            // few distinct keys so that they repeat within the batch; lengths differ
+            let k = format!("k{:03}", next() % 60).into_bytes();
+            match next() % 3 {
+                0 => {
+                    b.delete(&k).unwrap();
+                    model.remove(&k);
+                }
+                _ => {
+                    let v = value("v", round * 1000 + i, (next() % 40) as usize);
+                    b.put(&k, &v).unwrap();
+                    model.insert(k, v);
+                }
+            }
+        }
+        b.write().unwrap();
+        assert_eq!(load_model(&db), model, "round {round}");
+    }
+    assert!(sizes.iter().any(|n| *n >= 32) && sizes.iter().any(|n| *n < 32));
+}
