@@ -20,3 +20,7 @@ log = "0.4"
 [dev-dependencies]
 quorum-clique = { path = "../clique" }
 quorum-crypto = { path = "../crypto" }
+quorum-private = { path = "../private" }
+quorum-rlp.workspace = true
+hex.workspace = true
+base64 = "0.22"

@@ -494,6 +494,11 @@ impl Worker {
         &self.shared.unconfirmed
     }
 
+    /// `w.resubmitAdjustCh <- &intervalAdjust{...}`, only use it for testing.
+    pub fn post_resubmit_adjust(&self, ratio: f64, inc: bool) {
+        let _ = self.nw_tx.send(NwMsg::Adjust { ratio, inc });
+    }
+
     /// `postSideBlock` fires a side chain event, only use it for testing.
     pub fn post_side_block(&self, ev: ChainSideEvent) {
         let _ = self.msg_tx.send(Msg::ChainSide(ev));

@@ -99,3 +99,72 @@ pub fn short(h: &Hash) -> String {
 fn hex_of(h: &Hash) -> String {
     h.0.iter().map(|b| format!("{:02x}", b)).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// noopChainRetriever is an implementation of headerRetriever that always returns nil for
+    /// any requested headers.
+    struct NoopChainRetriever;
+
+    impl ChainRetriever for NoopChainRetriever {
+        fn get_header_by_number(&self, _number: u64) -> Option<Arc<Header>> {
+            None
+        }
+        fn get_block_by_number(&self, _number: u64) -> Option<Arc<Block>> {
+            None
+        }
+    }
+
+    fn hash2(a: u8, b: u8) -> Hash {
+        let mut h = [0u8; 32];
+        h[0] = a;
+        h[1] = b;
+        Hash::from_slice(&h)
+    }
+
+    /// Tests that inserting blocks into the unconfirmed set accumulates them until the desired
+    /// depth is reached, after which they begin to be dropped.
+    #[test]
+    fn unconfirmed_insert_bounds() {
+        let limit = 10u64;
+
+        let pool = UnconfirmedBlocks::new(Arc::new(NoopChainRetriever), limit);
+        for depth in 0..2 * limit {
+            // Insert multiple blocks for the same level just to stress it
+            for i in 0..depth {
+                pool.insert(depth, hash2(depth as u8, i as u8));
+            }
+            // Validate that no blocks below the depth allowance are left in
+            for block in pool.snapshot() {
+                assert!(block.index + limit > depth, "depth {}: block {:x} not dropped", depth, block.hash);
+            }
+        }
+    }
+
+    /// Tests that shifting blocks out of the unconfirmed set works both for normal cases as
+    /// well as for corner cases such as empty sets, empty shifts or full shifts.
+    #[test]
+    fn unconfirmed_shifts() {
+        // Create a pool with a few blocks on various depths
+        let (limit, start) = (10u64, 25u64);
+
+        let pool = UnconfirmedBlocks::new(Arc::new(NoopChainRetriever), limit);
+        for depth in start..start + limit {
+            pool.insert(depth, hash2(depth as u8, 0));
+        }
+        // Try to shift below the limit and ensure no blocks are dropped
+        pool.shift(start + limit - 1);
+        assert_eq!(pool.snapshot().len() as u64, limit, "unconfirmed count mismatch");
+        // Try to shift half the blocks out and verify remainder
+        pool.shift(start + limit - 1 + limit / 2);
+        assert_eq!(pool.snapshot().len() as u64, limit / 2, "unconfirmed count mismatch");
+        // Try to shift all the remaining blocks out and verify emptyness
+        pool.shift(start + 2 * limit);
+        assert_eq!(pool.snapshot().len(), 0, "unconfirmed count mismatch");
+        // Try to shift out from the empty set and make sure it doesn't break
+        pool.shift(start + 3 * limit);
+        assert_eq!(pool.snapshot().len(), 0, "unconfirmed count mismatch");
+    }
+}

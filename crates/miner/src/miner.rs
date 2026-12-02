@@ -138,6 +138,11 @@ impl Miner {
         self.worker.mined_block_feed().subscribe()
     }
 
+    /// The address mining rewards go to (`miner.coinbase`).
+    pub fn coinbase(&self) -> Address {
+        *self.coinbase.lock().unwrap()
+    }
+
     pub fn worker(&self) -> &Arc<Worker> {
         &self.worker
     }
