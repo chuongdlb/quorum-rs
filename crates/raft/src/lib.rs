@@ -5,6 +5,7 @@ pub mod crc32c;
 pub mod fileutil;
 pub mod pb;
 pub mod raft;
+pub mod rafthttp;
 pub mod snap;
 pub mod state;
 pub mod wal;

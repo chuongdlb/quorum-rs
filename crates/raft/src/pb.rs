@@ -707,7 +707,7 @@ impl HardState {
         let mut h = HardState::default();
         let mut r = Reader::new(buf);
         while !r.done() {
-            let start = r.pos();
+            let _start = r.pos();
             let (f, wt) = r.tag("HardState")?;
             match f {
                 1 | 2 | 3 => {
@@ -885,7 +885,7 @@ impl WalSnapshot {
         let mut s = WalSnapshot::default();
         let mut r = Reader::new(buf);
         while !r.done() {
-            let start = r.pos();
+            let _start = r.pos();
             let (f, wt) = r.tag("Snapshot")?;
             match f {
                 1 | 2 => {
