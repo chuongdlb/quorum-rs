@@ -1,0 +1,393 @@
+// chainoracle drives Go's core/rawdb for the quorum-rs ethdb interop tests.
+//
+//	chainoracle gen <dir>      create a leveldb chain database and print its dump
+//	chainoracle dump <dir>     print the dump of an existing database
+//	chainoracle kv <dir>       print every key/value (hex) except the unclean shutdown marker
+//	chainoracle unclean <dir>  PushUncleanShutdownMarker and print what it returned
+package main
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core"
+	"github.com/ethereum/go-ethereum/core/rawdb"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/ethdb"
+	"github.com/ethereum/go-ethereum/params"
+	"github.com/ethereum/go-ethereum/rlp"
+	"github.com/ethereum/go-ethereum/trie"
+)
+
+const genesisJSON = `{
+  "config": {"chainId": 1337, "homesteadBlock": 0, "eip150Block": 0, "eip155Block": 0, "eip158Block": 0,
+             "byzantiumBlock": 0, "constantinopleBlock": 0, "petersburgBlock": 0, "istanbulBlock": 0, "berlinBlock": 0,
+             "isQuorum": true, "txnSizeLimit": 64, "maxCodeSizeConfig": [{"block": 0, "size": 35}],
+             "istanbul": {"epoch": 30000, "policy": 0, "ceil2Nby3Block": 0}},
+  "nonce": "0x0", "timestamp": "0x0", "gasLimit": "0x47b760", "difficulty": "0x1",
+  "mixHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "coinbase": "0x0000000000000000000000000000000000000000",
+  "alloc": {"0x0000000000000000000000000000000000000001": {"balance": "0x1"}}
+}`
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func openDB(dir string) ethdb.Database {
+	db, err := rawdb.NewLevelDBDatabase(dir, 16, 16, "", false)
+	must(err)
+	return db
+}
+
+func newHasher() types.TrieHasher { return trie.NewStackTrie(nil) }
+
+func main() {
+	if len(os.Args) < 3 {
+		fmt.Fprintln(os.Stderr, "usage: chainoracle gen|dump|kv|unclean <dir>")
+		os.Exit(2)
+	}
+	cmd, dir := os.Args[1], os.Args[2]
+	db := openDB(dir)
+	defer db.Close()
+	switch cmd {
+	case "gen":
+		gen(db)
+		fmt.Print(dump(db))
+	case "dump":
+		fmt.Print(dump(db))
+	case "kv":
+		it := db.NewIterator(nil, nil)
+		defer it.Release()
+		for it.Next() {
+			if string(it.Key()) == "unclean-shutdown" {
+				continue
+			}
+			fmt.Printf("%x %x\n", it.Key(), it.Value())
+		}
+	case "unclean":
+		prev, disc, err := rawdb.PushUncleanShutdownMarker(db)
+		fmt.Printf("previous=%v discarded=%d err=%v\n", prev, disc, err)
+	default:
+		panic("unknown command " + cmd)
+	}
+}
+
+var (
+	key1, _ = crypto.HexToECDSA("b71c71a67e1177ad4e901695e1b4b9ee17ae16c6668d313eac2f96dbcd3f8e44")
+	psi1    = types.PrivateStateIdentifier("psi1")
+)
+
+func sign(tx *types.Transaction, s types.Signer, k *ecdsa.PrivateKey) *types.Transaction {
+	t, err := types.SignTx(tx, s, k)
+	must(err)
+	return t
+}
+
+func mkTxs(n int) []*types.Transaction {
+	signer := types.NewEIP155Signer(big.NewInt(1337))
+	acl := types.NewEIP2930Signer(big.NewInt(1337))
+	to := common.HexToAddress("0xdeadbeef00000000000000000000000000000001")
+	switch n {
+	case 2:
+		return []*types.Transaction{
+			sign(types.NewTransaction(0, to, big.NewInt(10), 21000, big.NewInt(1), nil), signer, key1),
+			sign(types.NewTransaction(1, to, big.NewInt(11), 22000, big.NewInt(2), []byte{1, 2, 3}), signer, key1),
+		}
+	case 3:
+		return []*types.Transaction{sign(types.NewTx(&types.AccessListTx{ChainID: big.NewInt(1337), Nonce: 2, GasPrice: big.NewInt(5), Gas: 30000, To: &to, Value: big.NewInt(1), Data: []byte{9}, AccessList: types.AccessList{{Address: to, StorageKeys: []common.Hash{{1}}}}}), acl, key1)}
+	case 4:
+		priv := types.NewTransaction(3, to, big.NewInt(0), 100000, big.NewInt(0), []byte{0xaa, 0xbb})
+		priv.SetPrivate()
+		return []*types.Transaction{
+			sign(priv, types.QuorumPrivateTxSigner{}, key1),
+			sign(types.NewTransaction(4, to, big.NewInt(7), 21000, big.NewInt(1), nil), signer, key1),
+		}
+	case 5:
+		return []*types.Transaction{sign(types.NewContractCreation(5, big.NewInt(0), 200000, big.NewInt(1), bytes.Repeat([]byte{0x60}, 300)), signer, key1)}
+	case 6:
+		return []*types.Transaction{sign(types.NewTransaction(6, to, big.NewInt(1), 90000, big.NewInt(1), bytes.Repeat([]byte{0xcd}, 2000)), signer, key1)}
+	case 7:
+		var txs []*types.Transaction
+		for i := 0; i < 3; i++ {
+			txs = append(txs, sign(types.NewTransaction(uint64(7+i), to, big.NewInt(int64(i)), 21000, big.NewInt(1), nil), signer, key1))
+		}
+		return txs
+	}
+	return nil
+}
+
+func mkReceipts(txs []*types.Transaction, n int) types.Receipts {
+	var rs types.Receipts
+	cum := uint64(0)
+	for i, tx := range txs {
+		cum += 21000 + uint64(i)
+		r := &types.Receipt{
+			Type:              tx.Type(),
+			CumulativeGasUsed: cum,
+			TxHash:            tx.Hash(),
+			GasUsed:           21000 + uint64(i),
+			Logs: []*types.Log{
+				{Address: common.BytesToAddress([]byte{byte(n), byte(i), 1}), Topics: []common.Hash{{byte(n)}, {byte(i), 2}}, Data: []byte{byte(n), byte(i)}},
+				{Address: common.BytesToAddress([]byte{byte(n), byte(i), 2}), Topics: nil, Data: nil},
+			},
+		}
+		if (n+i)%2 == 0 {
+			r.Status = types.ReceiptStatusSuccessful
+		} else {
+			r.PostState = common.Hash{byte(n), byte(i)}.Bytes()
+		}
+		if tx.To() == nil {
+			r.ContractAddress = common.BytesToAddress([]byte{0xc0, byte(n)})
+		}
+		r.Bloom = types.CreateBloom(types.Receipts{r})
+		if tx.IsPrivate() {
+			// a private transaction carries its per-PSI receipt and a revert reason
+			ps := &types.Receipt{
+				Type:              tx.Type(),
+				Status:            types.ReceiptStatusFailed,
+				CumulativeGasUsed: cum,
+				TxHash:            tx.Hash(),
+				GasUsed:           21000 + uint64(i),
+				Logs:              []*types.Log{{Address: common.BytesToAddress([]byte{0x77, byte(n)}), Topics: []common.Hash{{0x77}}, Data: []byte("private")}},
+			}
+			ps.Bloom = types.CreateBloom(types.Receipts{ps})
+			ps.RevertReason = []byte("reverted: boom")
+			r.PSReceipts = map[types.PrivateStateIdentifier]*types.Receipt{psi1: ps}
+			r.RevertReason = []byte("outer reason")
+		}
+		rs = append(rs, r)
+	}
+	return rs
+}
+
+func gen(db ethdb.Database) {
+	var g core.Genesis
+	must(json.Unmarshal([]byte(genesisJSON), &g))
+	genesis, err := g.Commit(db)
+	must(err)
+	cfg := g.Config
+	rawdb.WriteDatabaseVersion(db, 8)
+	must(rawdb.WriteQuorumEIP155Activation(db))
+	td := new(big.Int).Set(genesis.Difficulty())
+	parent := genesis
+	var blocks []*types.Block
+	for n := 1; n <= 8; n++ {
+		txs := mkTxs(n)
+		receipts := mkReceipts(txs, n)
+		var uncles []*types.Header
+		if n == 6 {
+			uncles = []*types.Header{{Number: big.NewInt(5), Extra: []byte("uncle"), Difficulty: big.NewInt(1), UncleHash: types.EmptyUncleHash, TxHash: types.EmptyRootHash, ReceiptHash: types.EmptyRootHash}}
+		}
+		header := &types.Header{ParentHash: parent.Hash(), Number: big.NewInt(int64(n)), GasLimit: 0x47b760, GasUsed: 21000 * uint64(len(txs)), Time: uint64(1000 + n), Difficulty: big.NewInt(1), Extra: []byte(fmt.Sprintf("block %d", n)), Coinbase: common.BytesToAddress([]byte{byte(n)})}
+		block := types.NewBlock(header, txs, uncles, receipts, newHasher())
+		td = new(big.Int).Add(td, block.Difficulty())
+		rawdb.WriteTd(db, block.Hash(), block.NumberU64(), td)
+		rawdb.WriteBlock(db, block)
+		rawdb.WriteReceipts(db, block.Hash(), block.NumberU64(), receipts)
+		rawdb.WriteTxLookupEntriesByBlock(db, block)
+		rawdb.WriteCanonicalHash(db, block.Hash(), block.NumberU64())
+		must(rawdb.WritePrivateBlockBloom(db, block.NumberU64(), receipts))
+		parent = block
+		blocks = append(blocks, block)
+	}
+	rawdb.WriteHeadBlockHash(db, parent.Hash())
+	rawdb.WriteHeadHeaderHash(db, parent.Hash())
+	rawdb.WriteHeadFastBlockHash(db, blocks[5].Hash())
+	// a non-canonical sibling of block 5 (block + td only)
+	side := types.NewBlock(&types.Header{ParentHash: blocks[3].Hash(), Number: big.NewInt(5), Difficulty: big.NewInt(1), Extra: []byte("side")}, nil, nil, nil, newHasher())
+	rawdb.WriteBlock(db, side)
+	rawdb.WriteTd(db, side.Hash(), 5, big.NewInt(77))
+	// bad blocks
+	for i := 0; i < 3; i++ {
+		rawdb.WriteBadBlock(db, types.NewBlock(&types.Header{Number: big.NewInt(int64(40 + i)), Extra: []byte("bad")}, mkTxs(2), nil, nil, newHasher()))
+	}
+	// misc metadata
+	rawdb.WriteTxIndexTail(db, 0)
+	rawdb.WriteFastTxLookupLimit(db, 12345)
+	rawdb.WriteLastPivotNumber(db, 99)
+	rawdb.WriteFastTrieProgress(db, 0x0102030405)
+	rawdb.WriteBloomBits(db, 3, 1, genesis.Hash(), []byte{1, 2, 3, 4})
+	rawdb.WriteSnapshotRoot(db, common.Hash{0x51})
+	rawdb.WriteAccountSnapshot(db, common.Hash{1}, []byte("account"))
+	rawdb.WriteStorageSnapshot(db, common.Hash{1}, common.Hash{2}, []byte("storage"))
+	rawdb.WriteStorageSnapshot(db, common.Hash{1}, common.Hash{3}, []byte("storage3"))
+	rawdb.WriteSnapshotRecoveryNumber(db, 6)
+	rawdb.WriteSnapshotDisabled(db)
+	rawdb.WriteSnapshotJournal(db, []byte("journal"))
+	rawdb.WriteSnapshotGenerator(db, []byte("generator"))
+	rawdb.WriteSnapshotSyncStatus(db, []byte("sync"))
+	_, _, err = rawdb.PushUncleanShutdownMarker(db)
+	must(err)
+	_ = cfg
+}
+
+func rlpHex(v interface{}) string {
+	b, err := rlp.EncodeToBytes(v)
+	if err != nil {
+		return "err:" + err.Error()
+	}
+	return fmt.Sprintf("%x", b)
+}
+
+func dumpLog(l *types.Log) string {
+	var ts []string
+	for _, t := range l.Topics {
+		ts = append(ts, fmt.Sprintf("%x", t))
+	}
+	return fmt.Sprintf("{%x [%s] %x bn=%d tx=%x ti=%d bh=%x idx=%d rm=%v psi=%s}", l.Address, strings.Join(ts, ","), l.Data, l.BlockNumber, l.TxHash, l.TxIndex, l.BlockHash, l.Index, l.Removed, l.PSI)
+}
+
+func dumpReceipt(r *types.Receipt) string {
+	var logs []string
+	for _, l := range r.Logs {
+		logs = append(logs, dumpLog(l))
+	}
+	bn := "nil"
+	if r.BlockNumber != nil {
+		bn = r.BlockNumber.String()
+	}
+	s := fmt.Sprintf("type=%d status=%d post=%x cum=%d bloom=%x logs=[%s] tx=%x ca=%x gu=%d bh=%x bn=%s ti=%d rr=%x", r.Type, r.Status, r.PostState, r.CumulativeGasUsed, r.Bloom, strings.Join(logs, " "), r.TxHash, r.ContractAddress, r.GasUsed, r.BlockHash, bn, r.TransactionIndex, r.RevertReason)
+	var keys []string
+	for k := range r.PSReceipts {
+		keys = append(keys, string(k))
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		s += fmt.Sprintf(" ps[%s]={%s}", k, dumpReceipt(r.PSReceipts[types.PrivateStateIdentifier(k)]))
+	}
+	return s
+}
+
+func dumpReceipts(prefix string, n int, rs types.Receipts) string {
+	if rs == nil {
+		return fmt.Sprintf("%s.%d=nil\n", prefix, n)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s.%d.len=%d\n", prefix, n, len(rs))
+	for i, r := range rs {
+		fmt.Fprintf(&b, "%s.%d.%d=%s\n", prefix, n, i, dumpReceipt(r))
+		fmt.Fprintf(&b, "%s.%d.%d.storage=%s extra=%s\n", prefix, n, i, rlpHex((*types.ReceiptForStorage)(r)), rlpHex(&r.QuorumReceiptExtraData))
+	}
+	return b.String()
+}
+
+func dump(db ethdb.Database) string {
+	var b strings.Builder
+	p := func(f string, a ...interface{}) { fmt.Fprintf(&b, f+"\n", a...) }
+	if v := rawdb.ReadDatabaseVersion(db); v == nil {
+		p("version=nil")
+	} else {
+		p("version=%d", *v)
+	}
+	p("heads header=%x block=%x fast=%x", rawdb.ReadHeadHeaderHash(db), rawdb.ReadHeadBlockHash(db), rawdb.ReadHeadFastBlockHash(db))
+	if h := rawdb.ReadHeadHeader(db); h != nil {
+		p("headheader=%x", h.Hash())
+	} else {
+		p("headheader=nil")
+	}
+	if hb := rawdb.ReadHeadBlock(db); hb != nil {
+		p("headblock=%x number=%d txs=%d uncles=%d", hb.Hash(), hb.NumberU64(), len(hb.Transactions()), len(hb.Uncles()))
+	} else {
+		p("headblock=nil")
+	}
+	genesis := rawdb.ReadCanonicalHash(db, 0)
+	cfg := rawdb.ReadChainConfig(db, genesis)
+	cj, _ := json.Marshal(cfg)
+	p("config=%s", cj)
+	p("eip155=%v", rawdb.GetIsQuorumEIP155Activated(db))
+	tail := rawdb.ReadTxIndexTail(db)
+	lim := rawdb.ReadFastTxLookupLimit(db)
+	piv := rawdb.ReadLastPivotNumber(db)
+	f := func(u *uint64) string {
+		if u == nil {
+			return "nil"
+		}
+		return fmt.Sprint(*u)
+	}
+	p("tail=%s fastlimit=%s pivot=%s trieprogress=%d", f(tail), f(lim), f(piv), rawdb.ReadFastTrieProgress(db))
+	if cfg == nil {
+		cfg = params.AllEthashProtocolChanges
+	}
+	for n := uint64(0); n <= 10; n++ {
+		h := rawdb.ReadCanonicalHash(db, n)
+		p("canon.%d=%x", n, h)
+		all := rawdb.ReadAllHashes(db, n)
+		var as []string
+		for _, x := range all {
+			as = append(as, fmt.Sprintf("%x", x))
+		}
+		sort.Strings(as)
+		p("all.%d=%s", n, strings.Join(as, ","))
+		if h == (common.Hash{}) {
+			continue
+		}
+		hdr := rawdb.ReadHeader(db, h, n)
+		p("header.%d=%s", n, rlpHex(hdr))
+		p("headerrlp.%d=%x has=%v number=%v", n, rawdb.ReadHeaderRLP(db, h, n), rawdb.HasHeader(db, h, n), f(rawdb.ReadHeaderNumber(db, h)))
+		body := rawdb.ReadBody(db, h, n)
+		p("body.%d=%s has=%v", n, rlpHex(body), rawdb.HasBody(db, h, n))
+		p("bodyrlp.%d=%x canonbodyrlp=%x", n, rawdb.ReadBodyRLP(db, h, n), rawdb.ReadCanonicalBodyRLP(db, n))
+		if td := rawdb.ReadTd(db, h, n); td != nil {
+			p("td.%d=%s rlp=%x", n, td, rawdb.ReadTdRLP(db, h, n))
+		} else {
+			p("td.%d=nil", n)
+		}
+		if blk := rawdb.ReadBlock(db, h, n); blk != nil {
+			p("block.%d=%x txs=%d uncles=%d size=%.0f", n, blk.Hash(), len(blk.Transactions()), len(blk.Uncles()), float64(blk.Size()))
+		} else {
+			p("block.%d=nil", n)
+		}
+		p("hasreceipts.%d=%v receiptsrlp=%x", n, rawdb.HasReceipts(db, h, n), rawdb.ReadReceiptsRLP(db, h, n))
+		b.WriteString(dumpReceipts("raw", int(n), rawdb.ReadRawReceipts(db, h, n)))
+		b.WriteString(dumpReceipts("rec", int(n), rawdb.ReadReceipts(db, h, n, cfg)))
+		if body != nil {
+			for _, tx := range body.Transactions {
+				t, bh, bn, idx := rawdb.ReadTransaction(db, tx.Hash())
+				if t == nil {
+					p("tx.%x=nil", tx.Hash())
+				} else {
+					p("tx.%x=%x/%d/%d rlp=%s lookup=%s", tx.Hash(), bh, bn, idx, rlpHex(t), f(rawdb.ReadTxLookupEntry(db, tx.Hash())))
+				}
+				r, rbh, rbn, ridx := rawdb.ReadReceipt(db, tx.Hash(), cfg)
+				if r == nil {
+					p("receipt.%x=nil", tx.Hash())
+				} else {
+					p("receipt.%x=%x/%d/%d %s", tx.Hash(), rbh, rbn, ridx, dumpReceipt(r))
+				}
+			}
+		}
+		p("pbloom.%d=%x", n, rawdb.GetPrivateBlockBloom(db, n))
+	}
+	// bad blocks
+	var bad []string
+	for _, bb := range rawdb.ReadAllBadBlocks(db) {
+		bad = append(bad, fmt.Sprintf("%d:%x:%v", bb.NumberU64(), bb.Hash(), rawdb.HasBadBlock(db, bb.Hash())))
+	}
+	p("badblocks=%s", strings.Join(bad, ","))
+	p("hasbad(genesis)=%v", rawdb.HasBadBlock(db, genesis))
+	bits, err := rawdb.ReadBloomBits(db, 3, 1, genesis)
+	p("bloombits=%x err=%v", bits, err != nil)
+	p("snapshot disabled=%v root=%x account=%q storage=%q storage3=%q recovery=%s journal=%q generator=%q sync=%q",
+		rawdb.ReadSnapshotDisabled(db), rawdb.ReadSnapshotRoot(db), rawdb.ReadAccountSnapshot(db, common.Hash{1}),
+		rawdb.ReadStorageSnapshot(db, common.Hash{1}, common.Hash{2}), rawdb.ReadStorageSnapshot(db, common.Hash{1}, common.Hash{3}),
+		f(rawdb.ReadSnapshotRecoveryNumber(db)), rawdb.ReadSnapshotJournal(db), rawdb.ReadSnapshotGenerator(db), rawdb.ReadSnapshotSyncStatus(db))
+	it := rawdb.IterateStorageSnapshots(db, common.Hash{1})
+	cnt := 0
+	for it.Next() {
+		cnt++
+	}
+	it.Release()
+	p("storagesnapshots=%d", cnt)
+	return b.String()
+}

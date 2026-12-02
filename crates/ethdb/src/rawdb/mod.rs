@@ -5,6 +5,12 @@
 //! added once `quorum-types` exists.
 
 mod accessors_chain;
+mod accessors_chain_blocks;
+mod accessors_indexes;
+mod accessors_metadata;
+mod accessors_snapshot;
+mod chain_iterator;
+mod database_blocks_quorum;
 mod accessors_state;
 mod database;
 mod freezer;
@@ -14,7 +20,24 @@ mod schema;
 mod table;
 mod tablewriter;
 
+#[cfg(test)]
+mod accessors_chain_blocks_tests;
+#[cfg(test)]
+mod accessors_indexes_tests;
+#[cfg(test)]
+mod chain_iterator_tests;
+#[cfg(test)]
+mod chain_test_util;
+#[cfg(test)]
+mod interop_tests;
+
 pub use accessors_chain::*;
+pub use accessors_chain_blocks::*;
+pub use accessors_indexes::*;
+pub use accessors_metadata::*;
+pub use accessors_snapshot::*;
+pub use chain_iterator::*;
+pub use database_blocks_quorum::*;
 pub use accessors_state::*;
 pub use database::*;
 pub use freezer::*;

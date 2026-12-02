@@ -14,6 +14,8 @@ snap = "1"
 libc = "0.2"
 quorum-rlp.workspace = true
 quorum-params = { path = "../params" }
+quorum-types = { path = "../types" }
+serde_json.workspace = true
 
 [build-dependencies]
 cc = "1"

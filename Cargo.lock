@@ -1411,6 +1411,8 @@ dependencies = [
  "quorum-common",
  "quorum-params",
  "quorum-rlp",
+ "quorum-types",
+ "serde_json",
  "snap",
  "thiserror",
  "tiny-keccak",
