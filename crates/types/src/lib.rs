@@ -8,6 +8,7 @@ pub mod jsonutil;
 mod log;
 mod mps;
 mod privacy;
+mod receipt;
 mod signing;
 mod transaction;
 mod transaction_json;
@@ -19,8 +20,11 @@ pub use hashing::*;
 pub use log::{Log, LogForStorage};
 pub use mps::{to_private_state_identifier, PrivateStateIdentifier};
 pub use privacy::*;
+pub use receipt::*;
 pub use signing::*;
 pub use transaction::*;
 
 #[cfg(test)]
 mod transaction_tests;
+#[cfg(test)]
+mod receipt_tests;
