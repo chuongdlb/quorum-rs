@@ -2,15 +2,24 @@
 //! `PublicFilterAPI` (`eth_newFilter`, `eth_getLogs`, `eth_subscribe` of `newHeads`, `logs` and
 //! `newPendingTransactions`, ...).
 //!
-//! Differences from Go that do not change results: there is no bloom bit index (the filter
-//! scans every block of the range, Go does the same for the blocks that are not indexed, and
-//! `BloomStatus` reports no indexed sections); the event system dispatches to the subscribers
-//! from the pump threads directly instead of through an install/uninstall channel.
+//! The range filter uses the bloom bit index (`quorum_core::bloombits::Matcher`, built by
+//! `quorum_core::bloom_indexer`) for the sections that `Backend::bloom_status` reports as
+//! indexed and scans the headers above them, as `eth/filters/filter.go` does. The matcher's
+//! retrieval requests are served from the chain database by [`service_filter`] (Go
+//! `EthAPIBackend.ServiceFilter` plus `eth/bloombits.go` `startBloomHandlers`).
+//!
+//! Differences from Go that do not change results: the retrieval servicing threads belong to
+//! the filter (Go shares 16 threads of the node); the event system dispatches to the
+//! subscribers from the pump threads directly instead of through an install/uninstall
+//! channel.
 
 use crate::backend::Backend;
 use crate::eth_api::err;
+use quorum_common::bitutil::decompress_bytes;
 use quorum_common::hexutil;
 use quorum_common::{Address, Hash};
+use quorum_core::bloombits::{Matcher, MatcherSession, Retrieval};
+use quorum_ethdb::Database;
 use quorum_rpc::json::{object_members, skip_ws, unquote};
 use quorum_rpc::types::{LATEST_BLOCK_NUMBER, PENDING_BLOCK_NUMBER};
 use quorum_rpc::{BlockNumber, CallContext, Error, RpcArg, Service};
@@ -18,6 +27,7 @@ use quorum_types::{bloom_lookup, Bloom, Header, Log, PrivateStateIdentifier};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -209,6 +219,60 @@ pub fn bloom_filter(bloom: &Bloom, addresses: &[Address], topics: &[Vec<Hash>]) 
     true
 }
 
+/// Closes a matcher session when the filter is done with it (Go `defer session.Close()`).
+struct CloseSession(Arc<MatcherSession>);
+
+impl Drop for CloseSession {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
+/// `bloomFilterThreads`: the threads per filter multiplexing requests onto the servicing threads.
+const BLOOM_FILTER_THREADS: usize = 3;
+/// The servicing threads per filter (Go: `bloomServiceThreads` = 16 shared by the node).
+const BLOOM_SERVICE_THREADS: usize = 4;
+/// `bloomRetrievalBatch`: the maximum number of bloom bit retrievals to service in a single batch.
+const BLOOM_RETRIEVAL_BATCH: usize = 16;
+/// `bloomRetrievalWait`: the maximum time to wait for enough bloom bit requests to accumulate
+/// a batch.
+const BLOOM_RETRIEVAL_WAIT: Duration = Duration::ZERO;
+
+/// Go `EthAPIBackend.ServiceFilter` with `eth/bloombits.go` `startBloomHandlers`: starts the
+/// threads that multiplex the session's retrieval requests and serve them from the chain
+/// database. The threads end with the session.
+fn service_filter(db: Arc<dyn Database>, session: &Arc<MatcherSession>, section_size: u64) {
+    let (mux, requests) = channel::<(Retrieval, Sender<Retrieval>)>();
+    let requests = Arc::new(Mutex::new(requests));
+    for _ in 0..BLOOM_FILTER_THREADS {
+        let (s, m) = (session.clone(), mux.clone());
+        std::thread::spawn(move || s.multiplex(BLOOM_RETRIEVAL_BATCH, BLOOM_RETRIEVAL_WAIT, &m));
+    }
+    drop(mux);
+    for _ in 0..BLOOM_SERVICE_THREADS {
+        let (db, requests) = (db.clone(), requests.clone());
+        std::thread::spawn(move || loop {
+            let got = requests.lock().unwrap().recv();
+            let (mut task, reply) = match got {
+                Ok(r) => r,
+                Err(_) => return,
+            };
+            task.bitsets = vec![Vec::new(); task.sections.len()];
+            for (i, section) in task.sections.clone().into_iter().enumerate() {
+                let head = quorum_ethdb::rawdb::read_canonical_hash(&*db, (section + 1) * section_size - 1);
+                match quorum_ethdb::rawdb::read_bloom_bits(&*db, task.bit as u32, section, &head) {
+                    Ok(comp) => match decompress_bytes(&comp, (section_size / 8) as usize) {
+                        Ok(blob) => task.bitsets[i] = blob,
+                        Err(e) => task.error = Some(e.to_string()),
+                    },
+                    Err(e) => task.error = Some(e.to_string()),
+                }
+            }
+            let _ = reply.send(task);
+        });
+    }
+}
+
 /// `Filter` can be used to retrieve and filter logs.
 pub struct Filter<'a> {
     backend: &'a dyn Backend,
@@ -220,19 +284,33 @@ pub struct Filter<'a> {
     /// Range interval if filtering multiple blocks
     begin: i64,
     end: i64,
+    /// The bloom bit matcher of a range filter
+    matcher: Option<Arc<Matcher>>,
 }
 
 impl<'a> Filter<'a> {
     /// `NewRangeFilter` creates a new filter which uses a bloom filter on blocks to figure out
     /// whether a particular block is interesting or not.
     pub fn new_range(backend: &'a dyn Backend, begin: i64, end: i64, addresses: Vec<Address>, topics: Vec<Vec<Hash>>, psi: PrivateStateIdentifier) -> Filter<'a> {
-        Filter { backend, addresses, topics, psi, block: Hash::default(), begin, end }
+        // Flatten the address and topic filter clauses into a single bloombits filter system.
+        // Since the bloombits are not positional, empty topic lists are permitted, which the
+        // matcher skips.
+        let mut filters: Vec<Vec<Option<Vec<u8>>>> = Vec::new();
+        if !addresses.is_empty() {
+            filters.push(addresses.iter().map(|a| Some(a.0.to_vec())).collect());
+        }
+        for topic_list in &topics {
+            filters.push(topic_list.iter().map(|t| Some(t.0.to_vec())).collect());
+        }
+        let (size, _) = backend.bloom_status();
+        let matcher = Matcher::new(size, &filters);
+        Filter { backend, addresses, topics, psi, block: Hash::default(), begin, end, matcher: Some(matcher) }
     }
 
     /// `NewBlockFilter` creates a new filter which directly inspects the contents of a block
     /// to figure out whether it is interesting or not.
     pub fn new_block(backend: &'a dyn Backend, block: Hash, addresses: Vec<Address>, topics: Vec<Vec<Hash>>, psi: PrivateStateIdentifier) -> Filter<'a> {
-        Filter { backend, addresses, topics, psi, block, begin: 0, end: 0 }
+        Filter { backend, addresses, topics, psi, block, begin: 0, end: 0, matcher: None }
     }
 
     /// `Logs` searches the blockchain for matching log entries, returning all from the first
@@ -255,8 +333,59 @@ impl<'a> Filter<'a> {
         }
         let end = if self.end == -1 { head } else { self.end as u64 };
 
-        // Gather all indexed logs, and finish with non indexed ones (nothing is indexed)
-        self.unindexed_logs(ctx, end)
+        // Gather all indexed logs, and finish with non indexed ones
+        let mut logs = Vec::new();
+        let (size, sections) = self.backend.bloom_status();
+        let indexed = sections * size;
+        if indexed > self.begin as u64 {
+            logs = if indexed > end { self.indexed_logs(ctx, end)? } else { self.indexed_logs(ctx, indexed - 1)? };
+        }
+        let rest = self.unindexed_logs(ctx, end)?;
+        logs.extend(rest);
+        Ok(logs)
+    }
+
+    /// `indexedLogs` returns the logs matching the filter criteria based on the bloom bits of
+    /// the indexed available chain.
+    fn indexed_logs(&mut self, ctx: &CallContext, end: u64) -> Result<Vec<Log>, Error> {
+        // Create a matcher session and request servicing from the backend
+        let (tx, matches): (_, Receiver<u64>) = sync_channel(64);
+        let matcher = self.matcher.clone().expect("a range filter has a matcher");
+        let session = matcher.start(None, self.begin as u64, end, tx, 64).map_err(err)?;
+        let _close = CloseSession(session.clone());
+
+        service_filter(self.backend.chain_db(), &session, self.backend.bloom_status().0);
+
+        // Iterate over the matches until exhausted
+        let mut logs = Vec::new();
+        loop {
+            match matches.recv() {
+                // Abort if all matches have been fulfilled
+                Err(_) => {
+                    return match session.error() {
+                        None => {
+                            self.begin = end as i64 + 1;
+                            Ok(logs)
+                        }
+                        Some(e) => Err(err(e)),
+                    };
+                }
+                Ok(number) => {
+                    self.begin = number as i64 + 1;
+
+                    // Retrieve the suggested block and pull any truly matching logs
+                    let header = match self.backend.header_by_number(ctx, BlockNumber(number as i64)) {
+                        Ok(Some(h)) => h,
+                        Ok(None) => return Ok(logs),
+                        Err(e) => return Err(e),
+                    };
+                    match self.check_matches(ctx, &header) {
+                        Ok(found) => logs.extend(found),
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+        }
     }
 
     /// `unindexedLogs` returns the logs matching the filter criteria based on raw block

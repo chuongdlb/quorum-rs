@@ -140,6 +140,8 @@ pub struct ChainBackend {
     send_tx_check: Option<SendTxCheck>,
     /// Quorum QLight client: the RPC client of the server node (`EthAPIBackend.proxyClient`)
     proxy: Option<Arc<dyn crate::tx_api::ProxyClient>>,
+    /// `eth.bloomIndexer`: the number of sections it has indexed is `BloomStatus`
+    bloom_indexer: Option<Arc<quorum_core::chain_indexer::ChainIndexer>>,
 }
 
 /// The check of `SendTx`: whether the sender of a transaction may send from this node.
@@ -152,11 +154,19 @@ impl ChainBackend {
             gpo.default = Some(cfg.miner_gas_price);
         }
         let gpo = Oracle::new(Arc::new(OracleAdapter(chain.clone())), gpo);
-        ChainBackend { chain, db, am, cfg, pool: None, pending: None, downloader: Arc::new(NoDownloader), gpo, send_tx_check: None, proxy: None }
+        ChainBackend { chain, db, am, cfg, pool: None, pending: None, downloader: Arc::new(NoDownloader), gpo, send_tx_check: None, proxy: None, bloom_indexer: None }
     }
 
     pub fn with_tx_pool(mut self, pool: Arc<dyn TxPool>) -> Self {
         self.pool = Some(pool);
+        self
+    }
+
+    /// The bloom indexer behind `BloomStatus` (Go `eth.bloomIndexer`, created at
+    /// `eth/backend.go:191` and started at `:280`; see `quorum_core::bloom_indexer::start_bloom_indexer`).
+    /// Without it no section is reported as indexed and the logs filter scans the headers.
+    pub fn with_bloom_indexer(mut self, indexer: Arc<quorum_core::chain_indexer::ChainIndexer>) -> Self {
+        self.bloom_indexer = Some(indexer);
         self
     }
 
@@ -477,10 +487,11 @@ impl Backend for ChainBackend {
         self.pool.as_ref().and_then(|p| p.subscribe_new_txs_event())
     }
 
-    /// `BloomStatus`: (`params.BloomBitsBlocks`, sections indexed). The bloom indexer is not
-    /// part of the port, so no section is indexed.
+    /// `BloomStatus`: (`params.BloomBitsBlocks`, sections indexed by the bloom indexer; none
+    /// without one).
     fn bloom_status(&self) -> (u64, u64) {
-        (4096, 0)
+        let sections = self.bloom_indexer.as_ref().map_or(0, |i| i.sections().0);
+        (quorum_params::BLOOM_BITS_BLOCKS, sections)
     }
 
     /// `GetLogs`

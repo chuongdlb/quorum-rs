@@ -38,6 +38,19 @@ pub fn new_bloom_indexer(db: Arc<dyn Database>, size: u64, confirms: u64) -> Arc
     ChainIndexer::new(db, table, Box::new(backend), size, confirms, BLOOM_THROTTLING, "bloombits")
 }
 
+/// Creates and starts the bloom indexer of a node: Go builds it with
+/// `core.NewBloomIndexer(chainDb, params.BloomBitsBlocks, params.BloomConfirms)` in
+/// `eth/backend.go:191` and starts it with `eth.bloomIndexer.Start(eth.blockchain)` at `:280`
+/// (after the genesis setup and the rewind of an incompatible config, before the transaction
+/// pool), closes it first in `Ethereum.Stop` (`eth/backend.go:842`, `bloomIndexer.Close()`) and
+/// reports its section count through `EthAPIBackend.BloomStatus`. The catch-up of the sections
+/// that are missing runs in the background threads of the indexer; nothing waits for it.
+pub fn start_bloom_indexer(db: Arc<dyn Database>, chain: &dyn crate::chain_indexer::ChainIndexerChain) -> Arc<ChainIndexer> {
+    let indexer = new_bloom_indexer(db, quorum_params::BLOOM_BITS_BLOCKS, quorum_params::BLOOM_CONFIRMS);
+    indexer.start(chain);
+    indexer
+}
+
 impl ChainIndexerBackend for BloomIndexer {
     /// Reset implements core.ChainIndexerBackend, starting a new bloombits index section.
     fn reset(&mut self, _ctx: &Context, section: u64, _last_section_head: Hash) -> Result<(), String> {
@@ -87,3 +100,7 @@ impl ChainIndexerBackend for BloomIndexer {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "bloom_indexer_tests.rs"]
+mod tests;
