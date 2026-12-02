@@ -28,3 +28,6 @@ pub use stacktrie::{CommitDisabled, StackDb, StackTrie};
 pub use proof::{verify_proof, verify_range_proof, ProofError};
 pub use sync::{new_sync_path, SyncCallback, SyncError, SyncPath, SyncResult, TrieSync};
 pub use sync_bloom::SyncBloom;
+
+#[cfg(test)]
+mod tests;
