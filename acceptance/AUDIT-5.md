@@ -155,3 +155,12 @@ Verdict: both are sound for what they claim. Rust takes the same proposer order 
 ## F. Findings this round
 
 **F-1, the Rust geth refused a repeated flag** (found 2026-12-03, fixed in f5eb7df and f375cd9). clap rejected `--allow-insecure-unlock` given twice (`cannot be used multiple times`) and exited before opening anything; Go accepts repeats and the last one wins. The same held for every flag (`--nodiscover`, `--mine`, `--verbosity 3 --verbosity 4`). The chart in Quorum-Infras renders the flag twice when `account.unlock` is set (lines 279 and 297), so a helm-rendered validator would have crash-looped. The live StatefulSets (Lead, 2026-12-03) carry 31 flags with none repeated and no `--unlock` or `--password`, so production's own line would not have hit it. Stage 1 therefore uses the live line for its verdict (`LINE=live`, the default) and the chart line as a second variant (`LINE=chart`).
+
+F-1 re-verified on `quorum-rs:9a39c8f` (`profile/flagclass.sh`; outputs in `profile/flagclass-c2d8513.txt` and `profile/flagclass-9a39c8f.txt`). There are 16 cases, each `geth <flags> dumpconfig` in the release images, comparing exit codes and config lines:
+- Repeated bool flags, repeated value flags with the last value winning (`--networkid 5 --networkid 7` gives 7; `--http.port`, `--http.api`, `--txpool.lifetime`, `--miner.gasprice`, `--verbosity`).
+- The `=false` forms (`--nodiscover=false` disables discovery, as Go's IsSet does).
+- Parse errors exit 1 as in Go (`--no-such-flag`, a missing value, `--networkid abc`).
+- On c2d8513, all 16 fail, which shows the check is not vacuous. On 9a39c8f, 15 pass.
+- The one remaining difference is a printing gap, not a behaviour difference. Rust `dumpconfig` does not print `InsecureUnlockAllowed = true`. At runtime, `personal_unlockAccount` over HTTP gives the same answers in Go and Rust for the flag absent ("account unlock with HTTP access is forbidden"), single, repeated ("unknown wallet", so allowed) and `=false` (forbidden).
+
+**F-2, `dumpconfig` omits fields** (minor, not a deploy item). The Rust `dumpconfig` leaves out `[Eth.TxPool] Locals, Rejournal, Lifetime` and `[Node] InsecureUnlockAllowed`, which Go prints. The flags behind them are applied: `--txpool.lifetime` is parsed into the pool config at `bin/geth/src/config.rs:349`, and insecure unlock behaves as shown above. A config file written with the Rust `dumpconfig` and fed back with `--config` would therefore lose these settings.

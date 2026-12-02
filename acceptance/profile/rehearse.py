@@ -337,6 +337,11 @@ class Watch(threading.Thread):
 
 
 # ---------------------------------------------------------------- tx stream
+# the live line unlocks nothing (no --unlock / --password): the stream signs with the keystore
+# password per call (personal_sendTransaction over HTTP, allowed by --allow-insecure-unlock)
+PASSWORD = open(os.path.join(KEYS, "password.txt")).read().strip()
+
+
 class Stream(threading.Thread):
     """steady light stream with idle phases, so both block periods occur: ACTIVE s at one tx per
     INTERVAL s (transfers, a contract creation, contract calls), then IDLE s without txs. A tx is
@@ -354,13 +359,13 @@ class Stream(threading.Thread):
         to = addr(random.randrange(N))
         try:
             if self.sent % 10 == 3:   # contract creation: runtime stores calldata word 0 at slot 0
-                h = n.rpc("eth_sendTransaction", {"from": frm, "gas": "0x30000", "gasPrice": "0x0",
-                                                   "data": "0x600780600b6000396000f360003560005500"})
+                h = n.rpc("personal_sendTransaction", {"from": frm, "gas": "0x30000", "gasPrice": "0x0",
+                                                   "data": "0x600780600b6000396000f360003560005500"}, PASSWORD)
             elif self.contract and self.sent % 3 == 0:
-                h = n.rpc("eth_sendTransaction", {"from": frm, "to": self.contract, "gas": "0x10000", "gasPrice": "0x0",
-                                                   "data": "0x" + hex(self.sent)[2:].rjust(64, "0")})
+                h = n.rpc("personal_sendTransaction", {"from": frm, "to": self.contract, "gas": "0x10000", "gasPrice": "0x0",
+                                                   "data": "0x" + hex(self.sent)[2:].rjust(64, "0")}, PASSWORD)
             else:
-                h = n.rpc("eth_sendTransaction", {"from": frm, "to": to, "value": hex(1000 + self.sent), "gas": "0x5208", "gasPrice": "0x0"})
+                h = n.rpc("personal_sendTransaction", {"from": frm, "to": to, "value": hex(1000 + self.sent), "gas": "0x5208", "gasPrice": "0x0"}, PASSWORD)
             self.hashes.append(h)
         except Exception as e:
             self.errors += 1
