@@ -840,6 +840,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
+
+[[package]]
 name = "fsevent-sys"
 version = "4.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1822,6 +1828,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "quorum-multitenancy"
+version = "24.4.1"
+dependencies = [
+ "log",
+ "quorum-common",
+ "quorum-rpc",
+ "quorum-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "quorum-p2p"
 version = "24.4.1"
 dependencies = [
@@ -1835,6 +1853,7 @@ dependencies = [
  "quorum-crypto",
  "quorum-ethdb",
  "quorum-rlp",
+ "secp256k1",
  "serde",
  "serde_json",
  "sha2",
@@ -1853,6 +1872,26 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "quorum-private"
+version = "24.4.1"
+dependencies = [
+ "hex",
+ "httparse",
+ "libc",
+ "log",
+ "quorum-common",
+ "quorum-params",
+ "quorum-rpc",
+ "quorum-types",
+ "quorum-vm",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1907,9 +1946,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "quorum-snapshot"
+version = "24.4.1"
+dependencies = [
+ "flate2",
+ "getrandom 0.3.4",
+ "hex",
+ "log",
+ "quorum-common",
+ "quorum-ethdb",
+ "quorum-rlp",
+ "quorum-trie",
+ "quorum-types",
+ "sha2",
+ "tiny-keccak",
+]
+
+[[package]]
 name = "quorum-state"
 version = "24.4.1"
 dependencies = [
+ "foldhash",
  "hex",
  "quorum-common",
  "quorum-ethdb",
@@ -1977,6 +2034,7 @@ version = "24.4.1"
 dependencies = [
  "flate2",
  "hex",
+ "keccak-asm",
  "num-bigint",
  "num-integer",
  "num-traits",
