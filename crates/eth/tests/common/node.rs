@@ -108,7 +108,11 @@ async fn start_node_with_db(genesis_file: &str, network: u64, name: &str, key: O
     let mut genesis = Genesis::from_json(&raw).expect("genesis");
     let is_quorum = serde_json::from_slice::<serde_json::Value>(&raw).unwrap()["config"].get("isQuorum").and_then(|b| b.as_bool()).unwrap_or(true);
     genesis.config.as_mut().unwrap().is_quorum = is_quorum;
-    let r = setup_genesis_block(&db, Some(&mut genesis));
+    // Go's `makeFullNode` passes no genesis for an existing non-mainnet chain: the stored
+    // chain config is used (and the head header need not have a number yet, as in the database
+    // of an interrupted snap sync)
+    let existing = quorum_ethdb::rawdb::read_canonical_hash_kv(&*db, 0) != Hash::ZERO;
+    let r = setup_genesis_block(&db, if existing { None } else { Some(&mut genesis) });
     assert!(r.err.is_none(), "genesis: {:?}", r.err);
     let mut config = r.config;
 
