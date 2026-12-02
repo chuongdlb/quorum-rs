@@ -20,6 +20,7 @@ extern "C" {
         write_buffer_bytes: usize,
         max_open_files: c_int,
         bloom_bits: c_int,
+        external_lock: c_int,
         out: *mut *mut qldb,
         msg: *mut *mut c_char,
     ) -> c_int;

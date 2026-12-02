@@ -94,8 +94,10 @@ pub struct LevelDb {
 
 /// goleveldb locks `<dir>/LOCK` with `flock(2)` (`LOCK_EX`, `LOCK_SH` for read only databases),
 /// LevelDB's own env with `fcntl(F_SETLK)`. On Linux the two do not exclude each other, so a
-/// Go node and a Rust node could open the same chaindata concurrently; take the Go lock as
-/// well. (On BSD/macOS both kinds of locks conflict, so LevelDB's own lock already excludes
+/// Go node and a Rust node could open the same chaindata concurrently; take the Go lock, and
+/// only that one: the shim's `ExternalLockEnv` replaces LevelDB's fcntl lock, because on CIFS
+/// without `nobrl` (Azure Files) an fcntl lock on a file this process holds flock on is refused
+/// with EACCES and the database could not be opened. (On BSD/macOS both kinds of locks conflict, so LevelDB's own lock already excludes
 /// goleveldb and taking `flock` in the same process would collide with it.)
 #[cfg(target_os = "linux")]
 fn lock_dir(dir: &Path, read_only: bool) -> Result<Option<std::fs::File>> {
@@ -195,6 +197,8 @@ impl LevelDb {
                     o.write_buffer,
                     o.open_files_cache_capacity as c_int,
                     o.filter_bits_per_key,
+                    // the directory is already flocked: LevelDB must not lock it a second time
+                    dir_lock.is_some() as c_int,
                     &mut db,
                     &mut msg,
                 )

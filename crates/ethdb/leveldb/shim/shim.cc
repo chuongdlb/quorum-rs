@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <mutex>
+#include <set>
 #include <string>
 
 #include "db/write_batch_internal.h"
@@ -47,12 +48,60 @@ class GoBloomFilterPolicy : public leveldb::FilterPolicy {
   const leveldb::FilterPolicy* inner_;
 };
 
+// The database directory is locked by the caller with flock(2), as goleveldb does (so a Go
+// and a Rust process exclude each other). LevelDB's own lock is fcntl(F_SETLK) on the same
+// LOCK file: on a local file system the two are independent, but on CIFS without `nobrl`
+// (Azure Files) both become server-side byte-range locks and the whole-file fcntl lock
+// conflicts with the flock held on another descriptor (EACCES), so the database cannot be
+// opened at all. This Env therefore does not lock the file again: it only keeps a process
+// wide table of the locked names, which keeps two opens of one directory inside this
+// process refused (the flock already does on Linux, this holds on every platform).
+class ExternalLockEnv : public leveldb::EnvWrapper {
+ public:
+  ExternalLockEnv() : leveldb::EnvWrapper(leveldb::Env::Default()) {}
+
+  leveldb::Status LockFile(const std::string& fname, leveldb::FileLock** lock) override {
+    *lock = nullptr;
+    std::lock_guard<std::mutex> g(mu());
+    if (!held().insert(fname).second) {
+      return leveldb::Status::IOError("lock " + fname, "already held by process");
+    }
+    *lock = new Held(fname);
+    return leveldb::Status::OK();
+  }
+
+  leveldb::Status UnlockFile(leveldb::FileLock* lock) override {
+    Held* h = static_cast<Held*>(lock);
+    {
+      std::lock_guard<std::mutex> g(mu());
+      held().erase(h->name);
+    }
+    delete h;
+    return leveldb::Status::OK();
+  }
+
+ private:
+  struct Held : public leveldb::FileLock {
+    explicit Held(const std::string& n) : name(n) {}
+    std::string name;
+  };
+  static std::mutex& mu() {
+    static std::mutex m;
+    return m;
+  }
+  static std::set<std::string>& held() {
+    static std::set<std::string> s;
+    return s;
+  }
+};
+
 }  // namespace
 
 struct qldb {
   leveldb::DB* db = nullptr;
   leveldb::Cache* cache = nullptr;
   leveldb::FilterPolicy* policy = nullptr;
+  leveldb::Env* env = nullptr;  // owned, outlives the db
   leveldb::ReadOptions ro;
 };
 
@@ -85,7 +134,7 @@ extern "C" {
 void qldb_free(void* p) { free(p); }
 
 int qldb_open(const char* path, size_t block_cache_bytes, size_t write_buffer_bytes,
-              int max_open_files, int bloom_bits, qldb** out, char** msg) {
+              int max_open_files, int bloom_bits, int external_lock, qldb** out, char** msg) {
   static std::once_flag once;
   std::call_once(once, [] { leveldb::EnvPosixTest::DisableMmap(); });
 
@@ -96,6 +145,10 @@ int qldb_open(const char* path, size_t block_cache_bytes, size_t write_buffer_by
   o.compression = leveldb::kSnappyCompression;
   h->cache = leveldb::NewLRUCache(block_cache_bytes);
   h->policy = new GoBloomFilterPolicy(bloom_bits);
+  if (external_lock) {
+    h->env = new ExternalLockEnv();
+    o.env = h->env;
+  }
   o.block_cache = h->cache;
   o.filter_policy = h->policy;
   o.write_buffer_size = write_buffer_bytes;
@@ -108,6 +161,7 @@ int qldb_open(const char* path, size_t block_cache_bytes, size_t write_buffer_by
   if (code != 0) {
     delete h->cache;
     delete h->policy;
+    delete h->env;
     delete h;
     *out = nullptr;
     return code;
@@ -126,6 +180,7 @@ void qldb_close(qldb* h) {
   delete h->db;
   delete h->cache;
   delete h->policy;
+  delete h->env;
   delete h;
 }
 

@@ -19,6 +19,11 @@ pub fn go_env(cmd: &mut Command) -> &mut Command {
 pub fn oracle_bin() -> &'static Path {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
+        // a prebuilt oracle (for instance cross built for linux, to run these tests in a
+        // container whose data directory is on another file system)
+        if let Ok(p) = std::env::var("QUORUM_GO_ORACLE_BIN") {
+            return PathBuf::from(p);
+        }
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/oracle");
         let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ethdb-go-oracle");
         // The Go freezer table implementation is unexported: copy it verbatim (package renamed)
