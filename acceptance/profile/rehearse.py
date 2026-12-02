@@ -1,0 +1,722 @@
+#!/usr/bin/env python3
+"""Rehearsal of the owner's rolling replacement (STATUS "Deploy readiness", row "owner's network
+profile"), in Linux containers on the local Docker engine. Stdlib only. Never touches a cluster.
+
+The network is the owner's profile (Quorum-Infras azure/genesis.json and the goquorum-node Helm
+chart, read 2026-12-02):
+  - genesis shape: chainId 1337, isQuorum, forks at 0 up to constantinople, maxCodeSizeConfig
+    [{0, 64}], txnSizeLimit 64, qbft {policy 0, epoch 30000 (EPOCH), ceil2Nby3Block 0,
+    testQBFTBlock 0, blockperiodseconds 10, emptyblockperiodseconds 60}, gasLimit 0x47b760, two
+    alloc entries; here the five validators are in extraData from block 0.
+  - one container per validator ("validator-1".."validator-5", resolvable by name, static peers
+    by DNS name), limits 1 CPU / 2 GiB, data on a volume at /data/quorum, an init step that
+    `chown -R 1000:1000 /data/quorum` as root before every start (the chart's init container),
+    and the chart's start script, unchanged, run by `/bin/sh -c` in the node image:
+    `geth init` on every start, copy nodekey / static-nodes / keystore, then geth with his flags
+    (--istanbul.blockperiod 5, --mine, --emitcheckpoints, --metrics --pprof, --nat extip:$POD_IP,
+    http/ws on 0.0.0.0 inside the container, api admin,db,eth,debug,miner,net,shh,txpool,
+    personal,web3,quorum,istanbul, --unlock of the node's account).
+  - Go image: quorumengineering/quorum:24.4 (GO_IMAGE); Rust image: RUST_IMAGE.
+RPC is reached through ports published on 127.0.0.1 only.
+
+  rehearse.py stage1      history, light tx stream, Go->Go restart control, Go->Rust swap of
+                          validator-1, kills of the Rust node around its turns, rollbacks to Go
+                          (after the Rust node sealed, and after it only followed)
+  rehearse.py rolling     stage1, then validators 2..5 one at a time, rollback at each stage,
+                          all-Rust restart together, a Go node syncing and rejoining
+  rehearse.py down        remove this rehearsal's containers, network and volumes
+
+Environment: WORK (output dir), GO_IMAGE, RUST_IMAGE, HISTORY_MIN (default 40), EPOCH
+(default 30000), PERIOD/EMPTY_PERIOD (genesis, default 10/60), KEYS (igen output dir with
+keys.json, nodekey-i, keystore/node<i>.json, password.txt), HELPER_IMAGE (root image for the
+chown step), PREFIX (container/volume prefix, default qprof).
+Writes WORK/<stage>.json with every check and measurement and WORK/events.log.
+"""
+import json
+import os
+import random
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+WORK = os.environ.get("WORK", os.path.abspath("rehearsal"))
+GO_IMAGE = os.environ.get("GO_IMAGE", "quorumengineering/quorum:24.4")
+RUST_IMAGE = os.environ.get("RUST_IMAGE", "")
+HELPER = os.environ.get("HELPER_IMAGE", "alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc")
+KEYS = os.environ["KEYS"]
+PREFIX = os.environ.get("PREFIX", "qprof")
+HISTORY_MIN = float(os.environ.get("HISTORY_MIN", "40"))
+EPOCH = int(os.environ.get("EPOCH", "30000"))
+PERIOD = int(os.environ.get("PERIOD", "10"))
+EMPTY_PERIOD = int(os.environ.get("EMPTY_PERIOD", "60"))
+N = 5
+# the live network (read-only checks by the Lead, 2026-12-02): 4 validators in the QBFT set,
+# nodes 1, 3, 4, 5; node 2 runs with --mine but is not a validator (a follower). Static peers:
+# one static-nodes.json with 3 entries (nodes 2, 3, 4), so nodes 1 and 5 have 3 peers and are
+# not connected to each other, nodes 2, 3, 4 have 4.
+VALIDATORS = [0, 2, 3, 4]
+STATIC = [1, 2, 3]
+EXPECTED_PEERS = [3, 4, 4, 4, 3]
+# Azure Files (the owner's StorageClass) mounts the share uid=0,gid=0,dir_mode=0755,file_mode=0755:
+# the chart's chown has no effect there and only root can write. Emulated on the local volume by
+# giving it back to root with those modes after the chown (AZURE_FILES_PERMS=0 keeps the chown).
+AZURE_PERMS = "" if os.environ.get("AZURE_FILES_PERMS", "1") == "0" else \
+    " ; chown -R 0:0 /data/quorum ; find /data/quorum -type d -exec chmod 0755 {} + ; find /data/quorum -type f -exec chmod 0755 {} +"
+SUBNET = os.environ.get("SUBNET", "172.30.77")
+NET = f"{PREFIX}-net"
+API = "admin,db,eth,debug,miner,net,shh,txpool,personal,web3,quorum,istanbul"
+os.makedirs(WORK, exist_ok=True)
+EVLOG = open(os.path.join(WORK, "events.log"), "a")
+
+
+def log(*a):
+    line = time.strftime("%H:%M:%S ") + " ".join(str(x) for x in a)
+    print(line, flush=True)
+    EVLOG.write(line + "\n")
+    EVLOG.flush()
+
+
+def sh(args, check=True, timeout=600, inp=None):
+    p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, input=inp)
+    out = p.stdout.decode(errors="replace")
+    if check and p.returncode != 0:
+        raise RuntimeError(f"{' '.join(args)[:200]} -> rc {p.returncode}: {out[-1500:]}")
+    return p.returncode, out
+
+
+# ---------------------------------------------------------------- inputs
+def rlp(x):
+    def ln(n, off):
+        if n < 56:
+            return bytes([off + n])
+        b = n.to_bytes((n.bit_length() + 7) // 8, "big")
+        return bytes([off + 55 + len(b)]) + b
+    if isinstance(x, (bytes, bytearray)):
+        if len(x) == 1 and x[0] < 0x80:
+            return bytes(x)
+        return ln(len(x), 0x80) + bytes(x)
+    payload = b"".join(rlp(i) for i in x)
+    return ln(len(payload), 0xc0) + payload
+
+
+def keys():
+    return json.load(open(os.path.join(KEYS, "keys.json")))
+
+
+def addr(i):   # validator-(i+1)
+    return keys()["nodes"][i]["address"].lower()
+
+
+def write_inputs():
+    k = keys()
+    inp = os.path.join(WORK, "in")
+    os.makedirs(os.path.join(inp, "genesis"), exist_ok=True)
+    os.makedirs(os.path.join(inp, "static"), exist_ok=True)
+    vals = [bytes.fromhex(k["nodes"][i]["address"][2:]) for i in VALIDATORS]
+    extra = "0x" + rlp([bytes(32), vals, [], b"", []]).hex()
+    g = {
+        "nonce": "0x0", "timestamp": hex(int(time.time()) - 60), "extraData": extra, "gasLimit": "0x47b760", "gasUsed": "0x0",
+        "number": "0x0", "difficulty": "0x1", "coinbase": "0x0000000000000000000000000000000000000000",
+        "mixHash": "0x63746963616c2062797a616e74696e65206661756c7420746f6c6572616e6365",
+        "parentHash": "0x" + "00" * 32,
+        "config": {"chainId": 1337, "homesteadBlock": 0, "eip150Block": 0, "eip150Hash": "0x" + "00" * 32, "eip155Block": 0,
+                   "eip158Block": 0, "byzantiumBlock": 0, "constantinopleBlock": 0, "isQuorum": True,
+                   "maxCodeSizeConfig": [{"block": 0, "size": 64}], "txnSizeLimit": 64,
+                   "qbft": {"policy": 0, "epoch": EPOCH, "ceil2Nby3Block": 0, "testQBFTBlock": 0,
+                            "blockperiodseconds": PERIOD, "emptyblockperiodseconds": EMPTY_PERIOD}},
+        # two alloc entries, as the owner's: the accounts of validator-1 and validator-2 (the tx stream)
+        "alloc": {addr(0): {"balance": "0x" + "f" * 40}, addr(1): {"balance": "0x" + "f" * 40}},
+    }
+    gp = os.path.join(inp, "genesis", "genesis.json")
+    if not os.path.exists(gp):   # the genesis timestamp is fixed once per WORK
+        json.dump(g, open(gp, "w"), indent=1)
+    static = [f"enode://{k['nodes'][i]['pubkey']}@goquorum-node-validator-{i + 1}:30303?discport=0" for i in STATIC]
+    json.dump(static, open(os.path.join(inp, "static", "static-nodes.json"), "w"), indent=1)
+    pw = open(os.path.join(KEYS, "password.txt")).read().strip()
+    for i in range(N):
+        d = os.path.join(inp, f"goquorum-node-validator-{i + 1}")
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, "nodekey"), "w").write(open(os.path.join(KEYS, f"nodekey-{i}")).read().strip())
+        open(os.path.join(d, "accountKeystore"), "w").write(open(os.path.join(KEYS, "keystore", f"node{i}.json")).read())
+        open(os.path.join(d, "accountAddress"), "w").write(k["nodes"][i]["address"])
+        open(os.path.join(d, "accountPassword"), "w").write(pw)
+    return inp
+
+
+# the chart's start script (goquorum-node/templates/node-statefulset.yaml, validator values,
+# quorumFlags.privacy false, reader false, account.unlock present), values substituted
+START = r"""exec
+geth --datadir=/data/quorum init /etc/genesis/genesis.json
+cp /keys/nodekey /data/quorum/geth/nodekey
+cp /config/static/static-nodes.json /data/quorum/geth/static-nodes.json
+mkdir -p /data/quorum/keystore/
+cp /keys/accountKeystore /data/quorum/keystore/key;
+rm /data/quorum/keystore/UTC-*;
+UNLOCK_ADDR=$(cat /keys/accountAddress) ;
+REMOVEDB
+geth \
+--datadir /data/quorum \
+--nodiscover --ipcdisable \
+--allow-insecure-unlock \
+--nat extip:$POD_IP \
+--verbosity 3 \
+--istanbul.blockperiod 5 --mine --miner.threads 1 --miner.gasprice 0 --emitcheckpoints \
+--syncmode full --nousb \
+--metrics --pprof --pprof.addr "0.0.0.0" --pprof.port 9545 \
+--networkid 10 \
+--port 30303 \
+--http --http.addr 0.0.0.0 --http.port 8545 --http.corsdomain "*" --http.vhosts "*" --http.api "API" \
+--ws --ws.addr 0.0.0.0 --ws.port 8546 --ws.origins "*" --ws.api "API" \
+--unlock $UNLOCK_ADDR --allow-insecure-unlock --password /keys/accountPassword \
+"""
+
+
+class Node:
+    def __init__(self, i, inp, ports):
+        # object names as in the owner's cluster: StatefulSet/service goquorum-node-validator-N
+        self.i, self.name, self.inp = i, f"goquorum-node-validator-{i + 1}", inp
+        self.ctr, self.vol, self.port = f"{PREFIX}-goquorum-node-validator-{i + 1}", f"{PREFIX}-data-{i + 1}", ports[i]
+        self.mem = []
+        self.ip = f"{SUBNET}.{11 + i}"
+        self.impl = None
+        self.starts = []
+
+    def start(self, impl, removedb=False):
+        img = GO_IMAGE if impl == "go" else RUST_IMAGE
+        sh(["docker", "rm", "-f", self.ctr], check=False)
+        # the chart's init container, as root, before every start
+        sh(["docker", "run", "--rm", "--platform", "linux/amd64", "--user", "0", "-v", f"{self.vol}:/data/quorum", HELPER,
+            "sh", "-c", "chown -R 1000:1000 /data/quorum" + AZURE_PERMS])
+        script = START.replace("API", API).replace("REMOVEDB", "geth removedb --datadir /data/quorum;" if removedb else "")
+        sh(["docker", "run", "-d", "--platform", "linux/amd64", "--name", self.ctr, "--hostname", self.name,
+            "--network", NET, "--network-alias", self.name, "--ip", self.ip,
+            "--cpus", "1", "--memory", "2g", "--memory-swap", "2g",
+            "-p", f"127.0.0.1:{self.port}:8545",
+            "-e", f"POD_IP={self.ip}", "-e", "PRIVATE_CONFIG=ignore", "-e", "QUORUM_CONSENSUS=istanbul", "-e", "QUORUM_NETWORK_ID=10",
+            "-v", f"{self.vol}:/data/quorum",
+            "-v", f"{os.path.join(self.inp, 'genesis')}:/etc/genesis:ro",
+            "-v", f"{os.path.join(self.inp, 'static')}:/config/static:ro",
+            "-v", f"{os.path.join(self.inp, self.name)}:/keys:ro",
+            "--entrypoint", "/bin/sh", img, "-c", script])
+        self.impl = impl
+        self.starts.append({"impl": impl, "t": time.time(), "image": img})
+        log(f"start {self.name} {impl} ({img})")
+
+    def memory(self):
+        """cgroup v2 of the container: lifetime peak (memory.peak), anon now, oom kills"""
+        _, out = sh(["docker", "exec", self.ctr, "cat", "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory.events"], check=False, timeout=30)
+        lines = out.split()
+        rec = {"impl": self.impl}
+        try:
+            rec["peak_bytes"] = int(lines[0])
+            ev = dict(zip(lines[1::2], lines[2::2]))
+            rec["oom_kill"] = int(ev.get("oom_kill", "0"))
+        except Exception:
+            rec["raw"] = out[:200]
+        return rec
+
+    def stop(self, kill=False):
+        m = self.memory()
+        m["since_start_s"] = round(time.time() - self.starts[-1]["t"], 1) if self.starts else None
+        self.mem.append(m)
+        if kill:
+            sh(["docker", "kill", "--signal", "KILL", self.ctr], check=False)
+        else:
+            sh(["docker", "stop", "-t", "60", self.ctr], check=False)
+        _, out = sh(["docker", "logs", self.ctr], check=False, timeout=120)
+        n = len([s for s in self.starts])
+        open(os.path.join(WORK, f"{self.name}-{n}-{self.impl}.log"), "w").write(out)
+        sh(["docker", "rm", "-f", self.ctr], check=False)
+        log(f"{'kill' if kill else 'stop'} {self.name} {self.impl}")
+        return out
+
+    def logs(self):
+        return sh(["docker", "logs", self.ctr], check=False, timeout=120)[1]
+
+    def rpc(self, method, *params, timeout=20):
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": list(params)}).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}", data=body, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            x = json.loads(r.read())
+        if "error" in x:
+            raise RuntimeError(f"{self.name} {method}: {x['error']}")
+        return x["result"]
+
+    def head(self):
+        try:
+            return int(self.rpc("eth_blockNumber", timeout=5), 16)
+        except Exception:
+            return None
+
+
+# ---------------------------------------------------------------- watcher: block arrivals
+class Watch(threading.Thread):
+    """polls the heads of every node every 0.25 s; records when each new height is first seen"""
+
+    def __init__(self, nodes):
+        super().__init__(daemon=True)
+        self.nodes, self.first_seen, self.stop_ev = nodes, {}, threading.Event()
+
+    def run(self):
+        while not self.stop_ev.is_set():
+            for n in self.nodes:
+                h = n.head()
+                if h is not None:
+                    for x in range(max(self.first_seen, default=-1) + 1, h + 1):
+                        self.first_seen.setdefault(x, time.time())
+            time.sleep(0.25)
+
+    def max_gap(self, t0, t1):
+        """longest time without a new block in [t0, t1]"""
+        ts = sorted([t for t in self.first_seen.values() if t0 <= t <= t1] + [t0, t1])
+        return round(max(b - a for a, b in zip(ts, ts[1:])), 2)
+
+
+# ---------------------------------------------------------------- tx stream
+class Stream(threading.Thread):
+    """steady light stream with idle phases, so both block periods occur: ACTIVE s at one tx per
+    INTERVAL s (transfers, a contract creation, contract calls), then IDLE s without txs. A tx is
+    always pending while active (INTERVAL < block period), so a block with txs comes exactly one
+    block period after its parent, and an empty one exactly one empty-block period after."""
+
+    def __init__(self, senders, active=120, idle=200, interval=3):
+        super().__init__(daemon=True)
+        self.senders, self.active, self.idle, self.interval = senders, active, idle, interval
+        self.stop_ev, self.sent, self.errors, self.hashes, self.contract = threading.Event(), 0, 0, [], None
+
+    def one(self):
+        n = self.senders[self.sent % len(self.senders)]
+        frm = addr(n.i)
+        to = addr(random.randrange(N))
+        try:
+            if self.sent % 10 == 3:   # contract creation: runtime stores calldata word 0 at slot 0
+                h = n.rpc("eth_sendTransaction", {"from": frm, "gas": "0x30000", "gasPrice": "0x0",
+                                                   "data": "0x600780600b6000396000f360003560005500"})
+            elif self.contract and self.sent % 3 == 0:
+                h = n.rpc("eth_sendTransaction", {"from": frm, "to": self.contract, "gas": "0x10000", "gasPrice": "0x0",
+                                                   "data": "0x" + hex(self.sent)[2:].rjust(64, "0")})
+            else:
+                h = n.rpc("eth_sendTransaction", {"from": frm, "to": to, "value": hex(1000 + self.sent), "gas": "0x5208", "gasPrice": "0x0"})
+            self.hashes.append(h)
+        except Exception as e:
+            self.errors += 1
+            log("tx error", repr(e)[:200])
+        self.sent += 1
+
+    def run(self):
+        while not self.stop_ev.is_set():
+            end = time.time() + self.active
+            while time.time() < end and not self.stop_ev.is_set():
+                self.one()
+                self.stop_ev.wait(self.interval)
+            self.stop_ev.wait(self.idle)
+
+    def find_contract(self, node):
+        for h in self.hashes:
+            try:
+                r = node.rpc("eth_getTransactionReceipt", h)
+            except Exception:
+                continue
+            if r and r.get("contractAddress"):
+                self.contract = r["contractAddress"]
+                return
+
+
+# ---------------------------------------------------------------- checks
+def chain(node, upto, start=0):
+    out = {}
+    for x in range(start, upto + 1):
+        b = node.rpc("eth_getBlockByNumber", hex(x), False, timeout=30)
+        out[x] = (b["hash"], b["stateRoot"], int(b["timestamp"], 16), len(b["transactions"]), b["miner"].lower())
+    return out
+
+
+def agree(nodes, upto, start=0):
+    """every node has every block 0..upto with the same hash and state root"""
+    ref = chain(nodes[0], upto, start)
+    bad = []
+    for n in nodes[1:]:
+        c = chain(n, upto, start)
+        bad += [(n.name, x) for x in ref if ref[x][:2] != c[x][:2]]
+    return ref, bad
+
+
+def authors(node, frm, to):
+    """QBFT proposer by height: the `miner` field (on the live Go nodes istanbul_getSignersFromBlock
+    answers author null, 0 committers for QBFT blocks), asked of another node"""
+    out = {}
+    for x in range(frm, to + 1):
+        try:
+            out[x] = node.rpc("eth_getBlockByNumber", hex(x), False)["miner"].lower()
+        except Exception as e:
+            out[x] = f"error {e}"[:80]
+    return out
+
+
+def timing(ref, auth=None, impl_of=None):
+    """block intervals by kind (empty / with txs) and by the author's implementation"""
+    rows = {}
+    for x in sorted(ref)[1:]:
+        dt = ref[x][2] - ref[x - 1][2]
+        kind = "txs" if ref[x][3] else "empty"
+        who = impl_of(auth.get(x)) if auth and impl_of else "-"
+        rows.setdefault(f"{kind}/{who}", {}).setdefault(dt, 0)
+        rows[f"{kind}/{who}"][dt] += 1
+    return {k: dict(sorted(v.items())) for k, v in rows.items()}
+
+
+def wait(cond, timeout, step=1.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            v = cond()
+            if v:
+                return v
+        except Exception:
+            pass
+        time.sleep(step)
+    return None
+
+
+class Rehearsal:
+    def __init__(self):
+        self.inp = write_inputs()
+        base = int(os.environ.get("PORT_BASE", str(random.randrange(42000, 52000))))
+        self.nodes = [Node(i, self.inp, [base + j for j in range(N)]) for i in range(N)]
+        self.res = {"go_image": GO_IMAGE, "rust_image": RUST_IMAGE, "checks": {}, "measure": {}, "events": [],
+                    "genesis": {"period": PERIOD, "empty_period": EMPTY_PERIOD, "epoch": EPOCH}}
+        for img in (GO_IMAGE, RUST_IMAGE):
+            _, out = sh(["docker", "image", "inspect", "-f", "{{.Id}} {{index .Config.Labels \"org.opencontainers.image.revision\"}}", img], check=False)
+            self.res.setdefault("image_ids", {})[img] = out.strip()
+        self.watch = None
+        self.stream = None
+
+    def check(self, name, ok, detail=None):
+        self.res["checks"][name] = {"pass": bool(ok), "detail": detail}
+        log(f"check {name}: {'PASS' if ok else 'FAIL'} {json.dumps(detail, default=str)[:400] if detail is not None else ''}")
+        self.save()
+
+    def save(self, name=None):
+        json.dump(self.res, open(os.path.join(WORK, (name or self.res.get("stage", "rehearsal")) + ".json"), "w"), indent=1, default=str)
+
+    def impl_of(self, a):
+        for n in self.nodes:
+            if addr(n.i) == a:
+                return n.impl
+        return "?"
+
+    def network_up(self):
+        sh(["docker", "network", "rm", NET], check=False)
+        sh(["docker", "network", "create", "--subnet", f"{SUBNET}.0/24", NET])
+        for n in self.nodes:
+            sh(["docker", "volume", "rm", n.vol], check=False)
+            sh(["docker", "volume", "create", n.vol])
+        for n in self.nodes:
+            n.start("go")
+        ok = wait(lambda: all(n.head() is not None for n in self.nodes), 180)
+        self.check("go-network-rpc-up", ok)
+        ok = wait(lambda: [len(n.rpc("admin_peers")) for n in self.nodes] == EXPECTED_PEERS, 180)
+        self.check("go-network-topology(peers-3-4-4-4-3)", ok, [len(n.rpc("admin_peers")) for n in self.nodes])
+        self.watch = Watch(self.nodes)
+        self.watch.start()
+        self.stream = Stream([self.nodes[0], self.nodes[1]])
+        self.stream.start()
+
+    def others(self, n):
+        return [m for m in self.nodes if m is not n]
+
+    def heads(self):
+        return [m.head() or 0 for m in self.nodes]
+
+    def sealed_by(self, n, frm, to):
+        a = authors(self.go_reader(n), frm, to)
+        return [x for x, w in a.items() if w == addr(n.i)]
+
+    def go_reader(self, exclude=None):
+        for m in self.nodes:
+            if m.impl == "go" and m is not exclude:
+                return m
+        return [m for m in self.nodes if m is not exclude][0]
+
+    def swap(self, n, impl, label, expect_seal=True, removedb=False):
+        """stop n, start `impl` on the same volume and key with the unchanged script; measure the
+        outage, catch-up, its own sealed blocks, agreement of every node on every block"""
+        h_before = max(x for x in self.heads() if x is not None)
+        t0 = time.time()
+        n.stop()
+        n.start(impl, removedb=removedb)
+        up = wait(lambda: n.head() is not None, 180)
+        target = max(m.head() or 0 for m in self.others(n))
+        caught = wait(lambda: (n.head() or 0) >= target, 300)
+        t_caught = time.time()
+        peers = wait(lambda: len(n.rpc("admin_peers")) >= EXPECTED_PEERS[n.i], 120)
+        sealed = []
+        if expect_seal:
+            # its turn comes every 4 blocks; with the tx stream blocks are 10 s apart, idle 60 s
+            def mine():
+                h = max(m.head() or 0 for m in self.nodes)
+                s = self.sealed_by(n, h_before + 1, h)
+                return s or None
+            sealed = wait(mine, 900, step=5) or []
+        t1 = time.time()
+        gap = self.watch.max_gap(t0, t1)
+        upto = min(m.head() for m in self.nodes)
+        _, bad = agree(self.nodes, upto)
+        rec = {"label": label, "node": n.name, "impl": impl, "rpc_up": bool(up), "caught_up_s": round(t_caught - t0, 1) if caught else None,
+               "memory_of_stopped_container": n.mem[-1] if n.mem else None, "memory_now": n.memory(),
+               "peers_as_before": bool(peers), "sealed_heights": sealed[:5], "outage_max_gap_s": gap, "agree_upto": upto, "disagreements": bad[:10],
+               "head_before": h_before}
+        self.res["events"].append(rec)
+        ok = up and caught and peers and (sealed or not expect_seal) and not bad
+        self.check(f"swap:{label}", ok, rec)
+        return rec
+
+    def timing_check(self, go_only, mixed, label):
+        """emptyblockperiodseconds / blockperiodseconds: every interval before a Rust-proposed
+        block must be one the Go-only control shows for the same kind of block (with txs /
+        empty); the expected values are PERIOD and EMPTY_PERIOD; which block period applies with
+        --istanbul.blockperiod 5 against the genesis value is read off the txs intervals"""
+        def kinds(t, who):
+            out = {}
+            for k, hist in t.items():
+                kind, impl = k.split("/")
+                if who is None or impl == who:
+                    out.setdefault(kind, set()).update(int(x) for x in hist)
+            return out
+        g, rr = kinds(go_only, None), kinds(mixed, "rust")
+        extra = {k: sorted(v - g.get(k, set())) for k, v in rr.items() if v - g.get(k, set())}
+        self.check(f"timestamps-rust-proposed-like-go:{label}", bool(rr) and not extra,
+                   {"go_only": go_only, "mixed": mixed, "rust_intervals_not_in_go_control": extra,
+                    "txs_interval_min_go": min(g.get("txs", {0})), "empty_interval_min_go": min(g.get("empty", {0}))})
+
+    def authorship_check(self, n, heights):
+        """which validator proposed a QBFT block, over JSON-RPC: eth_getBlockByNumber.miner and
+        istanbul_getSignersFromBlock (author, committers), asked of a Go node and of n"""
+        g = self.go_reader(n)
+        rows, same = [], True
+        for x in heights:
+            a = {}
+            for who, node in (("go", g), (n.impl, n)):
+                try:
+                    b = node.rpc("eth_getBlockByNumber", hex(x), False)
+                    sg = node.rpc("istanbul_getSignersFromBlock", hex(x))
+                    # Go answers {Number, Hash, Author, Committers}
+                    a[who] = {"keys": sorted(sg), "miner": b["miner"].lower(), "author": (sg.get("Author") or sg.get("author") or "null").lower(),
+                              "committers": sorted(c.lower() for c in (sg.get("Committers") or sg.get("committers") or []))}
+                except Exception as e:
+                    a[who] = {"error": repr(e)[:160]}
+            same = same and len({json.dumps(v, sort_keys=True) for v in a.values()}) == 1
+            rows.append({"height": x, **a})
+        self.res["measure"]["authorship"] = rows
+        self.check(f"authorship-rpc-same-on-go-and-{n.impl}", same, rows[:3])
+
+    def removedb_probe(self):
+        """`geth removedb --datadir /data/quorum` as his start script runs it (no terminal, stdin
+        closed): Go 24.4 and Rust on copies of the follower's volume (node 2, the pod that runs
+        it); exit code, output and what is left of the datadir must match"""
+        n = self.nodes[1]
+        n.stop()
+        res = {}
+        for impl, img in (("go", GO_IMAGE), ("rust", RUST_IMAGE)):
+            vol = f"{PREFIX}-removedb-{impl}"
+            sh(["docker", "volume", "rm", vol], check=False)
+            sh(["docker", "volume", "create", vol])
+            sh(["docker", "run", "--rm", "--platform", "linux/amd64", "--user", "0", "-v", f"{n.vol}:/src:ro", "-v", f"{vol}:/data/quorum",
+                HELPER, "sh", "-c", "cp -a /src/. /data/quorum/"])
+            rc, out = sh(["docker", "run", "--rm", "--platform", "linux/amd64", "-v", f"{vol}:/data/quorum", "--entrypoint", "/bin/sh", img,
+                          "-c", "geth removedb --datadir /data/quorum < /dev/null; echo \"rc=$?\"; ls /data/quorum/geth | sort | tr '\\n' ' '; "
+                                "echo; du -s /data/quorum/geth/chaindata 2>/dev/null | cut -f1"], check=False)
+            lines = out.strip().splitlines()
+            res[impl] = {"rc": next((l for l in lines if l.startswith("rc=")), None), "left": lines[-2:] if len(lines) >= 2 else lines,
+                         "output_tail": lines[-8:]}
+            sh(["docker", "volume", "rm", vol], check=False)
+        n.start("go")
+        same = res["go"]["rc"] == res["rust"]["rc"] and res["go"]["left"][0] == res["rust"]["left"][0]
+        self.res["measure"]["removedb"] = res
+        self.check("removedb-no-terminal-same-as-go", same, res)
+
+    def init_log_check(self, n, label):
+        """the start script's `geth init` on the existing datadir: exit is not checked by the
+        script, so read its output in the container log"""
+        out = n.logs()
+        head = out.split("geth \\")[0] if "geth \\" in out else out[:4000]
+        fatal = [l for l in out.splitlines()[:80] if "Fatal" in l or "panic" in l.lower()]
+        wrote = "Successfully wrote genesis state" in out
+        self.check(f"init-on-existing-datadir:{label}", wrote and not fatal, {"wrote_genesis_state": wrote, "fatal_lines": fatal[:3]})
+
+    def flag_report(self, n, label):
+        out = n.logs()
+        lines = [l for l in out.splitlines() if any(w in l for w in ("Ignoring", "not supported", "unknown", "deprecated", "Fatal", "WARN"))]
+        self.res.setdefault("flag_report", {})[label] = lines[:40]
+        self.save()
+
+    def kills(self, n, offsets=(0.3, 5.0, 9.6, 10.3)):
+        """kill the Rust node at offsets after a block arrives, preferring the block before its
+        turn (round-robin), restart it with the same script, measure what the other four do"""
+        out = []
+        for off in offsets:
+            h = max(m.head() or 0 for m in self.nodes)
+            a = authors(self.go_reader(n), max(1, h - 9), h)
+            mine = [x for x, w in a.items() if w == addr(n.i)]
+            # round robin over the 4 validators: next turn = last own block + 4; the block before it
+            # is the trigger (a round change shifts the rotation; the record keeps what happened)
+            trig = (mine[-1] + 3) if mine else h + 1
+            while trig <= h:
+                trig += 4
+            seen = wait(lambda: (self.watch.first_seen.get(trig)), 900, step=0.05)
+            if not seen:
+                out.append({"offset": off, "error": "trigger block not seen"})
+                continue
+            time.sleep(max(0, seen + off - time.time()))
+            t0 = time.time()
+            n.stop(kill=True)
+            time.sleep(30)   # the other four alone, its turn passes meanwhile
+            h_mid = max(m.head() or 0 for m in self.others(n))
+            n.start("rust")
+            caught = wait(lambda: (n.head() or 0) >= max(m.head() or 0 for m in self.others(n)), 300)
+            t1 = time.time() + 60
+            time.sleep(60)
+            gap = self.watch.max_gap(t0, t1)
+            rc = {}
+            try:
+                rc = self.go_reader(n).rpc("istanbul_status", hex(max(1, trig - 5)), hex(h_mid))
+            except Exception as e:
+                rc = {"error": repr(e)[:200]}
+            out.append({"offset_s_after_block_before_its_turn": off, "trigger": trig, "others_advanced_while_down": h_mid - trig,
+                        "outage_max_gap_s": gap, "rejoined": bool(caught), "istanbul_status": rc})
+            log("kill", out[-1])
+        upto = min(m.head() for m in self.nodes)
+        _, bad = agree(self.nodes, upto)
+        ok = all(o.get("rejoined") and o.get("others_advanced_while_down", -1) >= 0 for o in out) and not bad
+        self.res["measure"]["kills"] = out
+        self.check(f"kills:{n.name}", ok, {"kills": out, "disagreements": bad[:5]})
+
+
+def stage1(r, then_rolling=False):
+    r.res["stage"] = "stage1"
+    r.network_up()
+    log(f"history {HISTORY_MIN} min with the light stream")
+    time.sleep(HISTORY_MIN * 60)
+    r.stream.find_contract(r.nodes[0])
+    h = min(r.heads())
+    r.check("history-built", h and h > 0, {"head": h, "txs_sent": r.stream.sent, "tx_errors": r.stream.errors, "contract": r.stream.contract})
+    ref, bad = agree(r.nodes, h)
+    auth = authors(r.nodes[0], 1, h)
+    r.res["measure"]["go_only_timing"] = timing(ref, auth, r.impl_of)
+    r.check("go-only-history-agrees", not bad, {"head": h})
+    v1 = r.nodes[0]
+    r.flag_report(v1, "go-validator-1")
+    # control: Go -> Go restart of validator-1
+    r.res["measure"]["control_go_go"] = r.swap(v1, "go", "validator-1 go->go (control)")
+    # Go -> Rust
+    rec = r.swap(v1, "rust", "validator-1 go->rust")
+    r.init_log_check(v1, "rust-on-go-datadir")
+    r.authorship_check(v1, (rec["sealed_heights"] or [])[:2] + [rec["head_before"]])
+    r.flag_report(v1, "rust-validator-1")
+    r.res["measure"]["go_rust"] = rec
+    # run mixed for a while: both periods with a Rust proposer
+    time.sleep(600)
+    h2 = min(r.heads())
+    ref, bad = agree(r.nodes, h2)
+    auth = authors(r.go_reader(v1), 1, h2)
+    r.res["measure"]["mixed_timing"] = timing({x: ref[x] for x in ref if x >= rec["head_before"]}, auth, r.impl_of)
+    r.check("mixed-1-rust-agrees", not bad, {"head": h2})
+    r.timing_check(r.res["measure"]["go_only_timing"], r.res["measure"]["mixed_timing"], "mixed-1")
+    # kills of the Rust node around its turns
+    r.kills(v1)
+    # rollback after the Rust node sealed: Go on the volume Rust wrote, no removedb
+    r.swap(v1, "go", "validator-1 rust->go rollback after sealing")
+    r.init_log_check(v1, "go-on-rust-datadir")
+    # Rust again, then rollback after it only followed (stopped right after catching up)
+    r.swap(v1, "rust", "validator-1 go->rust again", expect_seal=False)
+    r.swap(v1, "go", "validator-1 rust->go rollback after following only")
+    r.removedb_probe()
+    wait(lambda: r.nodes[1].head() is not None and r.nodes[1].head() >= max(r.heads()) - 1, 300)
+    h3 = min(r.heads())
+    ref, bad = agree(r.nodes, h3)
+    r.check("stage1-final-agreement", not bad, {"head": h3})
+    r.res["tx"] = {"sent": r.stream.sent, "errors": r.stream.errors}
+    r.save("stage1")
+    if not then_rolling:
+        return
+    r.res["stage"] = "rolling"
+    # stages 2..5: replace one validator at a time, rollback at each stage then forward again
+    for k in range(1, N):
+        n = r.nodes[k]
+        # validator-1 is Go after the stage-1 rollbacks: put the earlier ones back on Rust first
+        for j in range(k):
+            if r.nodes[j].impl != "rust":
+                r.swap(r.nodes[j], "rust", f"validator-{j + 1} go->rust (stage {k + 1} setup)")
+        r.swap(n, "rust", f"validator-{k + 1} go->rust (stage {k + 1})")
+        r.swap(n, "go", f"validator-{k + 1} rust->go rollback (stage {k + 1})")
+        r.swap(n, "rust", f"validator-{k + 1} go->rust again (stage {k + 1})")
+        time.sleep(300)
+        h = min(r.heads())
+        _, bad = agree(r.nodes, h)
+        r.check(f"stage{k + 1}-{k + 1}-rust-agrees", not bad, {"head": h, "impls": [m.impl for m in r.nodes]})
+    # all Rust: keep running, then all five stopped and started together (the W-4 situation)
+    time.sleep(300)
+    hA = min(r.heads())
+    for m in r.nodes:
+        m.stop()
+    for m in r.nodes:
+        m.start("rust")
+    t0 = time.time()
+    adv = wait(lambda: min(m.head() or 0 for m in r.nodes) > hA + 2, 900, step=2)
+    r.check("all-rust-restart-together-advances", adv, {"head_before": hA, "seconds": round(time.time() - t0, 1)})
+    # a Go node syncs and rejoins as a validator: validator-5 wiped and started on Go
+    v5 = r.nodes[4]
+    v5.stop()
+    sh(["docker", "volume", "rm", v5.vol], check=False)
+    sh(["docker", "volume", "create", v5.vol])
+    r.swap(v5, "go", "validator-5 fresh Go syncs from the all-Rust network and seals")
+    h = min(r.heads())
+    _, bad = agree(r.nodes, h)
+    r.check("rolling-final-agreement", not bad, {"head": h, "impls": [m.impl for m in r.nodes]})
+    r.save("rolling")
+
+
+def down():
+    for i in range(N):
+        sh(["docker", "rm", "-f", f"{PREFIX}-validator-{i + 1}"], check=False)
+        sh(["docker", "volume", "rm", f"{PREFIX}-data-{i + 1}"], check=False)
+    sh(["docker", "network", "rm", NET], check=False)
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "stage1"
+    if cmd == "down":
+        return down()
+    r = Rehearsal()
+    try:
+        if cmd == "smoke":   # harness check: Go network, 2 min, Go->Go restart of validator-1
+            r.res["stage"] = "smoke"
+            r.network_up()
+            time.sleep(120)
+            r.swap(r.nodes[0], "go", "smoke go->go")
+        else:
+            stage1(r, then_rolling=(cmd == "rolling"))
+    except Exception:
+        import traceback
+        r.check("harness-step", False, traceback.format_exc()[-2500:])
+    finally:
+        if r.stream:
+            r.stream.stop_ev.set()
+        if r.watch:
+            r.watch.stop_ev.set()
+        r.save()
+        if os.environ.get("KEEP", "0") != "1":
+            for n in r.nodes:
+                try:
+                    n.stop()
+                except Exception:
+                    pass
+    ok = all(c["pass"] for c in r.res["checks"].values())
+    log("RESULT", "PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

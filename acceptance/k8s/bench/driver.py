@@ -46,7 +46,8 @@ RPC_SECONDS = float(os.environ.get("RPC_SECONDS", "120"))
 SESSION = os.environ.get("SESSION") or time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
 METER_PORT, RPC_PORT, P2P_PORT = 9100, 8545, 30303
 NETWORK_ID = 2026
-API = "eth,net,web3,admin,debug,txpool,clique,istanbul,miner,personal"
+API = "eth,net,web3,admin,debug,txpool,clique,istanbul,miner,personal,raft"
+RAFT_PORT = 50400
 
 
 def log(*a):
@@ -128,7 +129,7 @@ def inputs_json(rel):
 
 
 # ---------------------------------------------------------------- node command lines
-def geth_args(validator=None, unlock=None, syncmode="full"):
+def geth_args(validator=None, unlock=None, syncmode="full", raft=False):
     """same flags for both implementations (interop/adapters/go.py), container-local addresses"""
     a = ("geth --datadir /work/dd --nodiscover --nat none --ipcdisable --nousb"
          f" --networkid {NETWORK_ID} --syncmode {syncmode} --gcmode archive --port {P2P_PORT}"
@@ -136,9 +137,16 @@ def geth_args(validator=None, unlock=None, syncmode="full"):
          " --nodekey /work/nodekey --verbosity 3 --allow-insecure-unlock")
     if unlock:
         a += f" --keystore /work/inputs/net/keystore --unlock {unlock} --password /work/inputs/net/password.txt"
-    if validator:
+    if raft:
+        # interop/adapters/go.py raft flags; raft ids are positions in static-nodes.json + 1
+        a += f" --raft --raftport {RAFT_PORT} --raftblocktime 50"
+    elif validator:
         a += f" --mine --miner.threads 1 --miner.etherbase {validator}"
     return a
+
+
+def node_args(engine, addr):
+    return geth_args(validator=addr, unlock=addr if engine == "clique" else None, raft=engine == "raft")
 
 
 PRELUDE = "set -eu\nexport PRIVATE_CONFIG=ignore\ncd /work\n"
@@ -289,24 +297,27 @@ def k_net(nodes, rec, engine, restart=None):
     bkeys = inputs_json("bench/keys.json")
     with urllib.request.urlopen(f"{HUB}/inputs/bench/txs-w5.jsonl", timeout=600) as r:
         txs = [json.loads(l) for l in r.read().decode().splitlines() if l.strip()]
+    extra = txs[TX_LIMIT:TX_LIMIT + 40] if TX_LIMIT else []   # sent while a member is down (restart check)
     if TX_LIMIT:
         txs = txs[:TX_LIMIT]
     ms = [Meter(h) for h in nodes]
-    gen = f"net/genesis-{engine}4.json"
+    gen = "net/genesis-raft.json" if engine == "raft" else f"net/genesis-{engine}4.json"
     for i, m in enumerate(ms):
         m.post("/fetch", {"files": [gen, f"net/nodekey-{i}", f"net/keystore/node{i}.json", "net/password.txt"]})
         prep(m, gen, f"net/nodekey-{i}")
-        peers = [{"pubkey": keys["nodes"][j]["pubkey"], "host": nodes[j], "port": P2P_PORT} for j in range(4) if j != i]
+        if engine == "raft":   # the ordered cluster list, self included (Go raft reads it at start)
+            peers = [{"pubkey": keys["nodes"][j]["pubkey"], "host": nodes[j], "port": P2P_PORT, "raftport": RAFT_PORT} for j in range(4)]
+        else:
+            peers = [{"pubkey": keys["nodes"][j]["pubkey"], "host": nodes[j], "port": P2P_PORT} for j in range(4) if j != i]
         m.post("/static", {"path": "dd/static-nodes.json", "peers": peers})
     for i, m in enumerate(ms):
-        addr = keys["nodes"][i]["address"]
-        start_node(m, "node", geth_args(validator=addr, unlock=addr if engine == "clique" else None))
+        start_node(m, "node", node_args(engine, keys["nodes"][i]["address"]))
     for h in nodes:
         wait_rpc(h)
     end = time.time() + 180
     while time.time() < end:
         try:
-            if min(len(RPC(h).call("admin_peers")) for h in nodes) >= 3 and int(RPC(nodes[0]).call("eth_blockNumber"), 16) >= 1:
+            if min(len(RPC(h).call("admin_peers")) for h in nodes) >= 3 and (engine == "raft" or int(RPC(nodes[0]).call("eth_blockNumber"), 16) >= 1):
                 break
         except Exception:
             pass
@@ -328,25 +339,28 @@ def k_net(nodes, rec, engine, restart=None):
     rec["functional"] = {"all_mined": mined, "send_errors": stats["send_errors"], "digest": fds[0],
                          "same_on_all_nodes": all(f == fds[0] for f in fds), "height_hash_mismatches": mism}
     if restart is not None:
-        rec["restart"] = restart_check(ms, nodes, restart, keys, engine)
+        rec["restart"] = restart_check(ms, nodes, restart, keys, engine, extra)
     for m in ms:
         m.post("/stop", {"timeout": 60})
 
 
-def restart_check(ms, nodes, i, keys, engine):
+def restart_check(ms, nodes, i, keys, engine, extra):
     """deploy readiness (5): node i is stopped and restarted on its own datadir while the other
     three go on sealing; it must come back at or above its old head (its data kept) and then
     follow the network, with the same block hashes as the others"""
     h0 = int(RPC(nodes[i]).call("eth_blockNumber"), 16)
     ms[i].post("/stop", {"timeout": 60})
-    time.sleep(10)
     others = [h for j, h in enumerate(nodes) if j != i]
-    during = int(RPC(others[0]).call("eth_blockNumber"), 16)
-    addr = keys["nodes"][i]["address"]
-    start_node(ms[i], "node", geth_args(validator=addr, unlock=addr if engine == "clique" else None))
+    r = RPC(others[0])
+    for t in extra:   # blocks while the member is down (raft makes no empty blocks)
+        r.raw("eth_sendRawTransaction", [t["raw"]])
+    mined_while_down = wait_mined(others[0], extra, timeout=120) if extra else None
+    time.sleep(10)
+    during = int(r.call("eth_blockNumber"), 16)
+    start_node(ms[i], "node", node_args(engine, keys["nodes"][i]["address"]))
     wait_rpc(nodes[i])
     back = int(RPC(nodes[i]).call("eth_blockNumber"), 16)
-    target = int(RPC(others[0]).call("eth_blockNumber"), 16) + 5
+    target = int(r.call("eth_blockNumber"), 16) + (0 if engine == "raft" else 5)
     end, cur = time.time() + 300, back
     while time.time() < end:
         cur = int(RPC(nodes[i]).call("eth_blockNumber"), 16)
@@ -357,8 +371,10 @@ def restart_check(ms, nodes, i, keys, engine):
     mism = sum(1 for hgt in range(max(0, h0 - 20), lo + 1)
                if len({RPC(h).call("eth_getBlockByNumber", hex(hgt), False)["hash"] for h in nodes}) != 1)
     out = {"node": nodes[i], "head_before_stop": h0, "network_head_while_down": during, "head_after_restart": back,
-           "caught_up_to": cur, "target": target, "hash_mismatches_after": mism}
-    out["pass"] = back >= h0 and cur >= target and mism == 0 and during > h0
+           "caught_up_to": cur, "target": target, "hash_mismatches_after": mism, "txs_while_down": len(extra),
+           "mined_while_down": mined_while_down}
+    moved = during > h0 or (engine == "raft" and not extra)
+    out["pass"] = back >= h0 and cur >= target and mism == 0 and moved and mined_while_down is not False
     return out
 
 

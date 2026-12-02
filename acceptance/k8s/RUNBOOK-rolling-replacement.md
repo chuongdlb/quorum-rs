@@ -1,0 +1,115 @@
+# Runbook: replace GoQuorum validators with quorum-rs, one at a time
+
+Owner's plan, in his words: "when deploy you should replace validator-1 with quorum-rs", "that the first test", "then we rolling to validator2,3,4,5".
+
+This runbook is written for the Lead, who runs every command. No agent touches the cluster.
+
+Sources, read on 2026-12-02 and not modified:
+- `Quorum-Infras/helm/charts/goquorum-node` and `helm/values/validator.yml`;
+- `azure/genesis.json`, `azure/upgradeQuorumNodes.yml`;
+- the Lead's description of the live objects.
+
+The live StatefulSets differ from every chart in the repository. The change is therefore **one field of one live StatefulSet**, not a Helm re-render.
+
+Local rehearsal of every step: `acceptance/profile/rehearse.py`, with results in STATUS "Deploy readiness", row "owner's network profile".
+
+## 0. Facts this runbook relies on
+
+**Network**
+- 5 QBFT validators from block 0, each a single-replica StatefulSet `goquorum-node-validator-N` in namespace `quorum`.
+- One container per pod, `goquorum-node-validator-N-quorum`, image `quorumengineering/quorum:24.4`.
+- podManagementPolicy OrderedReady, updateStrategy RollingUpdate, no probes, no imagePullSecrets.
+- The QBFT quorum for 5 validators is 4. While one validator is down or wrong, the other four must all be healthy: there is no spare.
+
+**Pod start**
+- The pod starts with `/bin/sh -c` and the chart's script: `geth init` on every start, copy nodekey, static-nodes and keystore, then geth with his flags.
+- An init container runs `chown -R 1000:1000 /data/quorum` as root.
+- A second init container, `remove-chain-data`, deletes `geth/chaindata` **only when `quorumFlags.clearDb` is true**.
+
+**Storage**
+- The data volume is a PVC `data-goquorum-node-validator-N-0` on the chart's Azure Files StorageClass, with mountOptions `uid=0,gid=0,dir_mode=0755,file_mode=0755`. Only root can write to it.
+- The Go image runs as root.
+- The Rust image therefore also runs as root by default (`k8s/Dockerfile.rust`). It is debian slim, so it has `/bin/sh`, `cp`, `mkdir`, `rm` and `cat`, as his script needs.
+
+**Hooks**
+- The chart's hooks are pre-install, pre-delete and post-delete. Changing the image of the live StatefulSet with `kubectl` triggers none of them.
+- It does not trigger `remove-chain-data` either, unless the live spec already has `clearDb` behaviour baked in. Check this in step 1 for each validator. The Lead reports that one validator wipes and restores its data on every start.
+
+## 1. Pre-checks, before validator-1
+
+```
+kubectl -n quorum get sts goquorum-node-validator-1 -o yaml > validator-1.before.yaml   # keep: this is the rollback
+kubectl -n quorum get sts goquorum-node-validator-1 -o jsonpath='{.spec.template.spec.containers[*].name}{"\n"}{.spec.template.spec.containers[*].image}{"\n"}'
+kubectl -n quorum get sts goquorum-node-validator-1 -o jsonpath='{range .spec.template.spec.initContainers[*]}{.name}: {.args}{"\n"}{end}'   # no `rm -rf .../chaindata`
+```
+
+- **Image pull.** The image `<registry>/quorum-rs:<commit>` has been pushed, and the cluster can pull it. The StatefulSets have no imagePullSecrets, so the repository must be public or attached to the cluster. A private repository needs a pull secret added, which is a second field.
+- **Network healthy.** Every validator's head advances. Peer count is 4 on every validator. Note the Go baseline of round changes and block gaps over 30 min; the round changes come from `istanbul_status` over the last 1,000 blocks.
+- **Resources.** The node has room for validator-1's memory limit. The Rust node's peak memory in the rehearsal is listed in STATUS.
+- **Backup of validator-1's data share** while it is stopped. On Azure Files, take a share snapshot (`az storage share snapshot` on the PV's share). Or, for a clean copy, stop it first:
+
+  ```
+  kubectl -n quorum scale sts goquorum-node-validator-1 --replicas=0     # outage starts: quorum = the other 4
+  # snapshot the Azure Files share behind pvc/data-goquorum-node-validator-1-0
+  ```
+
+## 2. The change: validator-1 to quorum-rs
+
+```
+kubectl -n quorum set image sts/goquorum-node-validator-1 goquorum-node-validator-1-quorum=<registry>/quorum-rs:<commit>
+kubectl -n quorum scale sts goquorum-node-validator-1 --replicas=1     # if it was scaled to 0 for the backup
+kubectl -n quorum rollout status sts/goquorum-node-validator-1 --timeout=10m
+```
+
+What happens next, in order:
+1. The RollingUpdate deletes pod `-0`.
+2. The init containers run.
+3. His script runs in the Rust image: `geth init` on the existing datadir, then the Rust geth with the same flags, node key, static-nodes and volume.
+
+The node then catches up and takes its proposer turns. In the rehearsal the outage window and the catch-up time are recorded in STATUS.
+
+## 3. Health checks after the swap
+
+All checks go through the services `goquorum-node-validator-N:8545`.
+- **Height advancing on all five.** Compare `eth_blockNumber` on N = 1..5. With the tx stream, blocks come every 10 s; idle, every 60 s (genesis periods).
+- **Same block on all five.** Compare `eth_getBlockByNumber(h).hash` at a common height.
+- **Peers.** `admin_peers` length is 4 on validator-1, and the other four each list it.
+- **The Rust validator proposed blocks.** `istanbul_getSignersFromBlock(h).author` equals validator-1's address for some h after the swap. `committers` lists the validators that committed. Whether the `miner` field of `eth_getBlockByNumber` also carries the proposer for QBFT is checked by the rehearsal; see STATUS for the result. The rehearsal checks that a Go node and the Rust node give the same answer for the same blocks.
+- **Round changes.** Compare `istanbul_status(from, to)` (sealer activity and round-change counts) with the Go baseline.
+- **Logs.** Check `kubectl -n quorum logs goquorum-node-validator-1-0 -c goquorum-node-validator-1-quorum` for errors, `Fatal` and panics. The start shows the `geth init` result ("Successfully wrote genesis state") before the node starts.
+
+## 4. Abort criteria: roll back at once
+
+Roll back on any one of these:
+- no new block on the network for more than 3 × 60 s;
+- validator-1 not caught up within 10 min;
+- a block hash that differs on any node;
+- validator-1 has proposed no block within 30 min of catching up (5 turns at the idle period);
+- repeated round changes above the baseline;
+- the container restarting;
+- memory near the limit;
+- any panic in the log.
+
+## 5. Rollback
+
+Go reads the datadir that the Rust node wrote. The rehearsal does this both after the Rust node sealed blocks and after it only followed, without `removedb`.
+
+```
+kubectl -n quorum set image sts/goquorum-node-validator-1 goquorum-node-validator-1-quorum=quorumengineering/quorum:24.4
+kubectl -n quorum rollout status sts/goquorum-node-validator-1 --timeout=10m
+```
+
+Then run the checks of section 3 for Go.
+
+Last resort: restore the share snapshot from section 1 and restart with the Go image. The node then re-syncs the blocks after the snapshot from its peers.
+
+## 6. Validators 2..5
+
+Repeat sections 1–5 for one validator at a time, only after the previous one has run clean for the agreed observation period:
+- with 4 of 5 validators Rust, one Go validator remains;
+- after the last swap, all five are Rust.
+
+Watch for:
+- **Majority.** From 3 Rust validators on, the Rust nodes alone form a quorum of 4 only together with one Go node, so both implementations must keep agreeing.
+- **The validator whose pod wipes and restores its data on start.** Its first Rust start replays a restore. Treat it as its own case: plan it last, with an explicit catch-up window.
+- **Full restart.** An all-Rust network restarted together (all five pods at once) is rehearsed: STATUS row, stage "rolling".

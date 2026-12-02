@@ -42,13 +42,13 @@ Columns 1–5 give the latest evidence. "mac" means run natively on macOS, which
 | IBFT | D3 / I-IBFT | pending | mac PASS both at c9ce3cd; Linux pending | none known | pending | pending | not yet |
 | QBFT (block-header validators) | D2, D7, D8, D9, D9b / I-QBFT | pending | mac PASS both at 70119e5; Linux pending | W-4 class (QBFT from block 1, Rust as first proposers) open | pending | pending | not yet |
 | QBFT, validators from contract | / I-QBFT-CONTRACT | n/a (no datadir) | W-4 open: swapped arrangement fails | W-4 | pending | pending | not ready: W-4 |
-| Raft | D4 / I-RAFT | mac PASS D4 at ff2a4ac (raft wired at ae75a39); Linux pending | pending at ff2a4ac (chain agent saw both fail) | I-RAFT failures reported by the Lead | n/a until a raft K-MIX exists | pending | not ready |
+| Raft | D4 / I-RAFT | mac PASS D4 at ff2a4ac (raft wired at ae75a39); Linux pending | mac PASS both at ff2a4ac (22:06, load 15–41; ctl-I-RAFT PASS); Linux pending | none open from the auditor (the chain agent's I-RAFT failures did not reproduce at ff2a4ac) | n/a until a raft K-MIX exists | pending | not yet: Linux, mixed net |
 | Private transactions (Tessera) | D5 / I-PRIV | PASS D5 at f6a92aa | mac PASS both at c9ce3cd (L-1 fixed) | none known | | | feature: Linux row pending |
 | Multiple private states | D6 / I-MPS | PASS D6 at f6a92aa | mac PASS both at c9ce3cd | none known | | | feature: Linux row pending |
 | Permissioning | | | | `--permissioned` refused at start (bin/geth/src/cmds.rs:470) | | | not wired |
 | Contract extension | | | | not judged yet | | | not judged |
 | qlight | | | | `--qlight.*` not parsed (clap rejects) | | | not wired |
-| Snap sync (Rust as syncer) | / I-SYNC-SNAP | | pending at ff2a4ac | Rust fast sync never finished at c9ce3cd (pivot moved every ~66 s for 15 min; Go control finished in 185 s) | | | not yet |
+| Snap sync (Rust as syncer) | / I-SYNC-SNAP | | FAIL at ff2a4ac: `--syncmode snap` refused at start (bin/geth/src/ethereum.rs:528), snap syncer a1594d1 not reachable | refusal | | | not wired |
 
 ## Function
 

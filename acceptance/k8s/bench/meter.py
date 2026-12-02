@@ -207,7 +207,8 @@ def write_static(path, peers):
     enodes = []
     for p in peers:
         ip = socket.gethostbyname(p["host"])
-        enodes.append(f"enode://{p['pubkey'].removeprefix('0x')}@{ip}:{p['port']}?discport=0")
+        q = "?discport=0" + (f"&raftport={p['raftport']}" if p.get("raftport") else "")
+        enodes.append(f"enode://{p['pubkey'].removeprefix('0x')}@{ip}:{p['port']}{q}")
     dst = os.path.join(WORK, path)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     with open(dst, "w") as f:

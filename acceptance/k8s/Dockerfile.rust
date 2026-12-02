@@ -6,7 +6,7 @@
 # prepares it. Builds the workspace's release profile with `--locked`: `geth`, and `bootnode`
 # when the workspace has bin/bootnode.
 # Runtime stage: debian slim, CA certificates, the stripped binaries (debug info removed, symbols
-# kept for backtraces), a non-root user (uid 10001). There is no source, build cache, test data or
+# kept for backtraces), root by default like the Go image the owner runs (see the runtime stage). There is no source, build cache, test data or
 # key in it; keys, genesis and config are mounted at run time.
 # Platform: the stages build for the target platform (`docker build --platform linux/arm64`
 # builds natively on an arm64 builder, or under emulation, which is slow). For a platform other
@@ -32,13 +32,23 @@ RUN set -eux; pkgs="-p quorum-geth"; bins="geth"; \
     sha256sum /out/*; strip --strip-debug /out/*; echo "stripped:"; sha256sum /out/*; ls -l /out
 
 FROM ${RUNTIME_IMAGE}
+# Runtime user, default root, the same user as the quorumengineering/quorum image. Reason: the
+# owner's Helm chart (goquorum-node) sets no runAsUser for the node container, and its Azure
+# Files StorageClass mounts the data share with uid=0,gid=0,dir_mode=0755,file_mode=0755, so on
+# that share only root can write, whatever the chart's `chown -R 1000:1000` init container does.
+# A plain image swap must therefore run as root to keep working. RUNTIME_USER=1000 (or another
+# uid) builds a non-root variant for a cluster whose volumes allow it; the acceptance test network
+# sets its own user (10001) explicitly. debian slim keeps /bin/sh, cp, mkdir, rm, cat: his start
+# script runs in the image's shell.
+ARG RUNTIME_USER=root
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libpcsclite1 \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/* \
-    && useradd --uid 10001 --create-home --home-dir /home/node --shell /usr/sbin/nologin node \
-    && mkdir -p /work && chown 10001:10001 /work
+    && if [ "${RUNTIME_USER}" != root ]; then \
+         groupadd --gid ${RUNTIME_USER} quorum && useradd --uid ${RUNTIME_USER} --gid ${RUNTIME_USER} --create-home --home-dir /home/quorum --shell /bin/sh quorum; fi \
+    && mkdir -p /data/quorum /work && chown 10001:10001 /work
 COPY --from=builder /out/ /usr/local/bin/
-USER 10001:10001
-WORKDIR /home/node
+USER ${RUNTIME_USER}
+WORKDIR /
 EXPOSE 8545 8546 30303 30303/udp 50400
 ENTRYPOINT ["geth"]
 ARG COMMIT=""
