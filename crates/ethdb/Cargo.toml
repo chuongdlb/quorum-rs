@@ -11,6 +11,9 @@ include = ["src/**", "leveldb/**", "build.rs", "Cargo.toml", "tests/**"]
 quorum-common.workspace = true
 thiserror.workspace = true
 snap = "1"
+libc = "0.2"
+quorum-rlp.workspace = true
+quorum-params = { path = "../params" }
 
 [build-dependencies]
 cc = "1"

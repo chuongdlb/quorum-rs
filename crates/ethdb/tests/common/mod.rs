@@ -21,6 +21,15 @@ pub fn oracle_bin() -> &'static Path {
     BIN.get_or_init(|| {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/oracle");
         let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ethdb-go-oracle");
+        // The Go freezer table implementation is unexported: copy it verbatim (package renamed)
+        // from the Go repository into the oracle module.
+        let go_src = std::fs::read_to_string("/Users/henry/source/quorum/core/rawdb/freezer_table.go")
+            .expect("Go source tree not found");
+        std::fs::write(
+            src.join("freezertable/freezer_table.go"),
+            go_src.replacen("package rawdb", "package freezertable", 1),
+        )
+        .unwrap();
         let st = go_env(Command::new("go").args(["build", "-o"]).arg(&out).arg(".").current_dir(&src))
             .output()
             .expect("go toolchain not found");
@@ -47,4 +56,81 @@ pub fn count_files(dir: &Path, ext: &str) -> usize {
         .unwrap()
         .filter(|e| e.as_ref().unwrap().path().extension().map_or(false, |x| x == ext))
         .count()
+}
+
+use quorum_common::keccak256;
+use tiny_keccak::{Hasher, Keccak};
+
+/// Length-prefixed key/value stream hashing shared with the Go oracle (`writeKV`).
+pub fn write_kv(h: &mut Keccak, k: &[u8], v: &[u8]) {
+    h.update(&(k.len() as u32).to_be_bytes());
+    h.update(k);
+    h.update(&(v.len() as u32).to_be_bytes());
+    h.update(v);
+}
+
+pub fn finish(h: Keccak) -> String {
+    let mut out = [0u8; 32];
+    h.finalize(&mut out);
+    hex::encode(out)
+}
+
+/// The deterministic test item of the Go oracle (`blob`).
+pub fn blob(kind: &str, i: usize, seed: usize) -> Vec<u8> {
+    let h = keccak256(format!("{kind}/{i}/{seed}").as_bytes()).0;
+    if kind == "hashes" {
+        return h.to_vec();
+    }
+    let size = 1 + (h[0] as usize) % 200 + (h[1] as usize) % 3 * 400;
+    let mut out = Vec::with_capacity(size + 32);
+    match h[2] % 3 {
+        0 => {
+            while out.len() < size {
+                out.extend_from_slice(&h[..8]);
+            }
+        }
+        1 => {
+            let mut cur = h;
+            while out.len() < size {
+                cur = keccak256(&cur).0;
+                out.extend_from_slice(&cur);
+            }
+        }
+        _ => out = vec![0u8; size],
+    }
+    out.truncate(size);
+    out
+}
+
+/// Asserts that two directories hold exactly the same files with identical contents.
+pub fn assert_dirs_identical(a: &Path, b: &Path) {
+    let list = |d: &Path| {
+        let mut v: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n != "FLOCK")
+            .collect();
+        v.sort();
+        v
+    };
+    let (la, lb) = (list(a), list(b));
+    assert_eq!(la, lb, "file sets differ between {a:?} and {b:?}");
+    for f in la {
+        let (x, y) = (std::fs::read(a.join(&f)).unwrap(), std::fs::read(b.join(&f)).unwrap());
+        assert!(x == y, "file {f} differs: {} vs {} bytes", x.len(), y.len());
+    }
+}
+
+/// Recursively copies a directory (used to run Go and Rust on identical starting data).
+pub fn copy_dir(src: &Path, dst: &Path) {
+    std::fs::create_dir_all(dst).unwrap();
+    for e in std::fs::read_dir(src).unwrap() {
+        let e = e.unwrap();
+        let to = dst.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &to);
+        } else {
+            std::fs::copy(e.path(), to).unwrap();
+        }
+    }
 }

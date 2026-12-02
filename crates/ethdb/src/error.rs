@@ -9,6 +9,8 @@ pub enum Error {
     NotFound(&'static str),
     /// Database used after close. The payload is the Go error text.
     Closed(&'static str),
+    /// A fixed Go error value (`errOutOfBounds`, `errNotSupported`, ...) identified by its text.
+    Static(&'static str),
     /// Any other error, carrying the Go-compatible message.
     Other(String),
     /// I/O failure.
@@ -22,6 +24,11 @@ impl Error {
         Error::Other(msg.into())
     }
 
+    /// True if this is the fixed Go error value with the given text.
+    pub fn is_static(&self, text: &str) -> bool {
+        matches!(self, Error::Static(s) if *s == text)
+    }
+
     /// True for the "key not found" family of errors.
     pub fn is_not_found(&self) -> bool {
         matches!(self, Error::NotFound(_))
@@ -31,7 +38,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::NotFound(s) | Error::Closed(s) => f.write_str(s),
+            Error::NotFound(s) | Error::Closed(s) | Error::Static(s) => f.write_str(s),
             Error::Other(s) => f.write_str(s),
             Error::Io(e) => e.fmt(f),
         }

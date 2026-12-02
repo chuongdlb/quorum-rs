@@ -3,6 +3,8 @@
 //! chains and compactions, alternating Go -> Rust -> Go -> Rust over the same directory.
 
 mod common;
+#[allow(unused_imports)]
+use common::{blob as _blob};
 
 use std::collections::BTreeMap;
 use std::process::Command;
