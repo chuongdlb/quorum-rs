@@ -13,6 +13,7 @@
 use quorum_common::{Address, Hash, U256};
 use quorum_core::forkid;
 use quorum_eth::protocols::eth::*;
+use quorum_eth::protocols::snap as snap;
 use quorum_rlp::{Decodable, Encodable};
 use quorum_types::{Block, Body, Bloom, Header, Log, Receipt, Transaction};
 use std::collections::BTreeMap;
@@ -152,6 +153,44 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
     both(&mut add, "GetPooledTransactions", 1111, GetPooledTransactionsPacket(hashes.clone()));
     both(&mut add, "PooledTransactions", 1111, TransactionsPacket(txs));
     both(&mut add, "PooledTransactionsRLP", 1111, RawList(tx_rlps));
+
+    // snap/1 messages
+    use snap::*;
+    let rv = |s: &str| quorum_rlp::RawValue(from_hex(s));
+    add("snap/GetAccountRange", &GetAccountRangePacket { id: 1 << 40, root: hash(1), origin: hash(2), limit: hash(3), bytes: 2 << 20 });
+    add(
+        "snap/AccountRange",
+        &AccountRangePacket {
+            id: 7,
+            accounts: vec![AccountData { hash: hash(1), body: rv("c3010203") }, AccountData { hash: hash(2), body: rv("80") }],
+            proof: vec![vec![1, 2, 3], vec![], vec![0; 40]],
+        },
+    );
+    add("snap/AccountRange/empty", &AccountRangePacket { id: 8, ..Default::default() });
+    add(
+        "snap/GetStorageRanges",
+        &GetStorageRangesPacket { id: 9, root: hash(1), accounts: vec![hash(2), hash(3)], origin: hash(4).0.to_vec(), limit: vec![0xff, 0xee], bytes: 1000 },
+    );
+    add("snap/GetStorageRanges/empty", &GetStorageRangesPacket { id: 10, root: hash(1), ..Default::default() });
+    add(
+        "snap/StorageRanges",
+        &StorageRangesPacket {
+            id: 11,
+            slots: vec![
+                SlotList(vec![StorageData { hash: hash(1), body: vec![1] }, StorageData { hash: hash(2), body: vec![2, 3] }]),
+                SlotList(vec![]),
+                SlotList(vec![StorageData { hash: hash(9), body: vec![] }]),
+            ],
+            proof: vec![vec![9, 9], vec![8]],
+        },
+    );
+    add("snap/GetByteCodes", &GetByteCodesPacket { id: 12, hashes: vec![hash(1), hash(2)], bytes: 5000 });
+    add("snap/ByteCodes", &ByteCodesPacket { id: 13, codes: vec![vec![0x60, 0x00], vec![], vec![0; 300]] });
+    add(
+        "snap/GetTrieNodes",
+        &GetTrieNodesPacket { id: 14, root: hash(5), paths: vec![ByteList(vec![vec![1, 2]]), ByteList(vec![vec![3], vec![4, 5], vec![]])], bytes: 4096 },
+    );
+    add("snap/TrieNodes", &TrieNodesPacket { id: 15, nodes: vec![vec![1], vec![], vec![0; 70]] });
     out
 }
 
@@ -174,6 +213,20 @@ fn rust_roundtrip(name: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
     }
     fn rt66<T: Decodable + Encodable>(b: &[u8]) -> Result<Vec<u8>, String> {
         rt::<Packet66<T>>(b)
+    }
+    if let Some(rest) = name.strip_prefix("snap/") {
+        use snap::*;
+        return match rest.split('/').next().unwrap() {
+            "GetAccountRange" => rt::<GetAccountRangePacket>(bytes),
+            "AccountRange" => rt::<AccountRangePacket>(bytes),
+            "GetStorageRanges" => rt::<GetStorageRangesPacket>(bytes),
+            "StorageRanges" => rt::<StorageRangesPacket>(bytes),
+            "GetByteCodes" => rt::<GetByteCodesPacket>(bytes),
+            "ByteCodes" => rt::<ByteCodesPacket>(bytes),
+            "GetTrieNodes" => rt::<GetTrieNodesPacket>(bytes),
+            "TrieNodes" => rt::<TrieNodesPacket>(bytes),
+            _ => panic!("unknown snap message {name}"),
+        };
     }
     let is66 = name.ends_with("/66");
     let base = name.split('/').next().unwrap();
