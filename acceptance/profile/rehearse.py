@@ -896,7 +896,17 @@ def stage1(r, then_rolling=False):
     h2 = min(r.heads())
     ref, bad = agree(r.nodes, h2)
     auth = authors(r.go_reader(v1), 1, h2)
-    r.res["measure"]["mixed_timing"] = timing({x: ref[x] for x in ref if x >= rec["head_before"]}, auth, r.impl_of)
+    # the first own block after a rejoin is proposed a few seconds late in both implementations (seen
+    # 2026-12-03: Go control block 98 at +13 s instead of 10, Rust block 125 at +62 s instead of 60): it is
+    # reported per implementation and left out of the steady-state comparison
+    first_rs = (rec["sealed_heights"] or [None])[0]
+    first_go = (ctl["sealed_heights"] or [None])[0]
+    def late(x):
+        if x is None or x not in ref or x - 1 not in ref:
+            return None
+        return {"height": x, "dt": ref[x][2] - ref[x - 1][2], "nominal": PERIOD if ref[x][3] else EMPTY_PERIOD, "round": ref[x][5]}
+    r.res["measure"]["first_block_after_rejoin"] = {"go_control": late(first_go), "rust": late(first_rs)}
+    r.res["measure"]["mixed_timing"] = timing({x: ref[x] for x in ref if x >= rec["head_before"] and x != first_rs and x - 1 != first_rs}, auth, r.impl_of)
     r.check("mixed-1-rust-agrees", not bad, {"head": h2})
     r.timing_check(r.res["measure"]["go_only_timing"], r.res["measure"]["mixed_timing"], "mixed-1")
     # kills of the Rust node around its turns
