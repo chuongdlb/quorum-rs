@@ -50,6 +50,7 @@ import (
 	"github.com/ethereum/go-ethereum/node"
 	"github.com/ethereum/go-ethereum/p2p"
 	"github.com/ethereum/go-ethereum/rlp"
+	"github.com/ethereum/go-ethereum/trie"
 	"github.com/ethereum/go-ethereum/rpc"
 )
 
@@ -58,6 +59,9 @@ type netReq struct {
 	ID      int      `json:"id"`
 	Genesis json.RawMessage `json:"genesis"`
 	Keys    []string `json:"keys"`
+	NoMine  bool     `json:"nomine"`
+	Time    uint64   `json:"time"`
+	Empty   bool     `json:"empty"`
 	Node    int      `json:"node"`
 	Op      string   `json:"op"`
 	From    string   `json:"from"`
@@ -263,8 +267,10 @@ func netServer(a []string) {
 				must(sb.Start(chain, chain.CurrentBlock, rawdb.HasBadBlock))
 				nodes = append(nodes, n)
 			}
-			for _, n := range nodes {
-				go n.mine()
+			if !req.NoMine {
+				for _, n := range nodes {
+					go n.mine()
+				}
 			}
 			out.emit(map[string]interface{}{"ev": "ready"})
 		case "op":
@@ -303,6 +309,29 @@ func netServer(a []string) {
 				cur := n.chain.CurrentBlock()
 				reply["number"] = cur.NumberU64()
 				reply["hash"] = cur.Hash().Hex()
+			case "verify":
+				// VerifyHeader and Verify (VerifyBlockProposal) of an unsealed child of block
+				// req.Number whose time is req.Time: the decisions depend on the clock
+				parent := n.chain.GetBlockByNumber(req.Number)
+				header := &types.Header{
+					ParentHash: parent.Hash(), Number: new(big.Int).Add(parent.Number(), common.Big1), GasLimit: parent.GasLimit(),
+					Difficulty: istanbulcommon.DefaultDifficulty, Time: parent.Time() + 1,
+				}
+				must(n.sb.Prepare(n.chain, header))
+				header.Time = req.Time
+				reply["now"] = time.Now().UnixNano()
+				if err := n.sb.VerifyHeader(n.chain, header, false); err != nil {
+					reply["header_err"] = err.Error()
+				}
+				st, _, err := n.chain.StateAt(parent.Root())
+				must(err)
+				_ = st
+				block := types.NewBlock(header, nil, nil, nil, new(trie.Trie))
+				d, err := n.sb.Verify(block)
+				reply["proposal_ns"] = int64(d)
+				if err != nil {
+					reply["proposal_err"] = err.Error()
+				}
 			case "insert":
 				raw, err := hex.DecodeString(req.Payload)
 				must(err)

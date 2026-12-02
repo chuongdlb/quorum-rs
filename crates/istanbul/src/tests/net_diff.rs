@@ -279,6 +279,10 @@ const BASE: &str = r#""chainId":10,"homesteadBlock":0,"eip150Block":0,"eip155Blo
 /// `kinds`: the implementation of every node; the first `nvals` nodes are the genesis
 /// validators. `cc`: the chain config JSON body after the base fields.
 fn start_net(kinds: &[Kind], nvals: usize, genesis_qbft: bool, cc: &str, seed: u64) -> Net {
+    start_net_opts(kinds, nvals, genesis_qbft, cc, seed, true)
+}
+
+fn start_net_opts(kinds: &[Kind], nvals: usize, genesis_qbft: bool, cc: &str, seed: u64, mine: bool) -> Net {
     let keys: Vec<PrivateKey> = (0..kinds.len()).map(|i| test_key(7000 + seed * 100 + i as u64)).collect();
     let addrs: Vec<Address> = keys.iter().map(key_address).collect();
     let g = genesis(&addrs[..nvals], genesis_qbft);
@@ -373,7 +377,7 @@ fn start_net(kinds: &[Kind], nvals: usize, genesis_qbft: bool, cc: &str, seed: u
             }
         });
         let gkeys: Vec<String> = (0..kinds.len()).filter(|i| kinds[*i] == Kind::Go).map(|i| key_hex(&keys[i])).collect();
-        let init = serde_json::json!({"cmd": "init", "genesis": serde_json::from_str::<serde_json::Value>(&genesis_json).unwrap(), "keys": gkeys});
+        let init = serde_json::json!({"cmd": "init", "genesis": serde_json::from_str::<serde_json::Value>(&genesis_json).unwrap(), "keys": gkeys, "nomine": !mine});
         let go = hub.go.as_ref().unwrap();
         go.tx.lock().unwrap().send(init.to_string()).unwrap();
         ready_rx.recv_timeout(Duration::from_secs(120)).expect("Go nodes ready");
@@ -391,9 +395,11 @@ fn start_net(kinds: &[Kind], nvals: usize, genesis_qbft: bool, cc: &str, seed: u
         backend.set_broadcaster(Arc::new(RBc { node: Arc::downgrade(&node), hub: hub.clone() }));
         hub.rust.lock().unwrap()[sub_idx[i]] = Some(node);
     }
-    for n in hub.rust.lock().unwrap().iter().flatten() {
-        let n = n.clone();
-        std::thread::spawn(move || n.mine());
+    if mine {
+        for n in hub.rust.lock().unwrap().iter().flatten() {
+            let n = n.clone();
+            std::thread::spawn(move || n.mine());
+        }
     }
     Net { hub, keys, observers: Vec::new() }
 }
@@ -688,5 +694,63 @@ fn net_empty_block_period_mixed() {
             prev = t;
         }
         net.shutdown();
+    });
+}
+
+/// The decisions that depend on the clock (`VerifyHeader` future-block and timestamp rules,
+/// `Verify`'s future duration and the EmptyBlockPeriod rule) for children of the genesis block
+/// with times around "now", Go (real clock) against Rust (real clock).
+#[test]
+fn net_time_decisions_match_go() {
+    run_scenario("net_time_decisions_match_go", || {
+        for (seed, genesis_qbft, cc) in [
+            (8u64, true, r#""qbft":{"epochlength":30000,"blockperiodseconds":2,"emptyblockperiodseconds":6,"requesttimeoutseconds":4,"policy":0}"#),
+            (9u64, false, r#""ibft":{"epochlength":30000,"blockperiodseconds":2,"requesttimeoutseconds":4,"policy":0}"#),
+        ] {
+            let net = start_net_opts(&[Kind::Go, Kind::Rust], 1, genesis_qbft, cc, seed, false);
+            let rust = net.hub.rust.lock().unwrap()[0].clone().unwrap();
+            let genesis = rust.chain.get_block_by_number(0).unwrap();
+            let now0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+            let times: Vec<u64> = vec![0, 1, 2, 3, 5, 6, 7, 100, now0 - 3, now0 - 1, now0, now0 + 1, now0 + 2, now0 + 5, now0 + 40];
+            let mut checked = 0;
+            for t in times {
+                // retry when the second ticked between the two samples
+                let mut ok = false;
+                for _ in 0..4 {
+                    let go = net.hub.go_op(serde_json::json!({"node": 0, "op": "verify", "number": 0, "time": t}));
+                    let mut header = quorum_types::Header {
+                        parent_hash: genesis.hash(),
+                        number: U256::from(1u64),
+                        gas_limit: genesis.gas_limit(),
+                        difficulty: crate::common::default_difficulty(),
+                        time: genesis.time() + 1,
+                        ..Default::default()
+                    };
+                    rust.backend.prepare(&*rust.chain, &mut header).unwrap();
+                    header.time = t;
+                    let hres = rust.backend.verify_header(&*rust.chain, &header, false).err().map(|e| e.to_string());
+                    let block = Block::new(&header, &[], &[], &[], &mut quorum_trie::StackTrie::new(None));
+                    let (d, pres) = crate::backend::Backend::verify(&*rust.backend, &(Arc::new(block) as crate::types::Proposal));
+                    let pres = pres.err().map(|e| e.to_string());
+                    let now_go = go["now"].as_i64().unwrap() / 1_000_000_000;
+                    let now_rs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+                    if now_go != now_rs {
+                        continue;
+                    }
+                    let (gh, gp) = (go["header_err"].as_str().map(String::from), go["proposal_err"].as_str().map(String::from));
+                    let gd = Duration::from_nanos(go["proposal_ns"].as_i64().unwrap().max(0) as u64);
+                    assert_eq!(hres, gh, "VerifyHeader of a child with time {t} (now {now_rs}), qbft={genesis_qbft}");
+                    assert_eq!(pres, gp, "Verify of a child with time {t} (now {now_rs}), qbft={genesis_qbft}");
+                    let diff = if gd > d { gd - d } else { d - gd };
+                    assert!(diff <= Duration::from_millis(1100), "future duration {gd:?} vs {d:?} at time {t}");
+                    ok = true;
+                    checked += 1;
+                    break;
+                }
+                assert!(ok, "second boundary kept interfering at time {t}");
+            }
+            assert!(checked >= 15);
+            net.shutdown();
+        }
     });
 }
