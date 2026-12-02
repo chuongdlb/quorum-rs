@@ -10,6 +10,7 @@
 //	oracle freezer-write <dir> <n> <seed>                    full 5-table freezer through rawdb
 //	oracle freezer-read  <dir> <n> <seed>                    verifies items, prints table sizes
 //	oracle freeze-prepare <dir> <n>                          chaindata with n canonical blocks plus side chains
+//	oracle inspect        <dir>                              rawdb.InspectDatabase of <dir>/chaindata + <dir>/ancient
 //	oracle freeze-run     <dir> <threshold>                  runs the Go freezer migration on <dir>/chaindata, <dir>/ancient
 package main
 
@@ -297,6 +298,11 @@ func main() {
 		rawdb.WriteHeadBlockHash(db, canon[n-1])
 		rawdb.WriteHeadHeaderHash(db, canon[n-1])
 		rawdb.WriteHeadFastBlockHash(db, canon[n-1])
+		must(db.Close())
+	case "inspect":
+		db, err := rawdb.NewLevelDBDatabaseWithFreezer(filepath.Join(dir, "chaindata"), 16, 16, filepath.Join(dir, "ancient"), "", true)
+		must(err)
+		must(rawdb.InspectDatabase(db, nil, nil))
 		must(db.Close())
 	case "freeze-run":
 		threshold := uint64(atoi(3))

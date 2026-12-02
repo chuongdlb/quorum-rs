@@ -2,7 +2,11 @@
 //! `accessors_chain_quorum.go`. The receipt-typed accessors (`WritePrivateBlockBloom`,
 //! `GetPrivateBlockBloom`) and `HasBadBlock` need `core/types` and are not ported yet.
 
+use std::sync::Arc;
+
 use quorum_common::{Hash, EMPTY_ROOT_HASH};
+
+use super::accessors_chain::bytes_to_hash;
 
 use super::schema::encode_block_number;
 use crate::{Database, KeyValueReader, KeyValueWriter, Result};
@@ -43,16 +47,6 @@ fn read_hash(db: &dyn KeyValueReader, key: &[u8]) -> Hash {
     db.get(key).map(|v| bytes_to_hash(&v)).unwrap_or_default()
 }
 
-fn bytes_to_hash(b: &[u8]) -> Hash {
-    let mut h = [0u8; 32];
-    if b.len() > 32 {
-        h.copy_from_slice(&b[b.len() - 32..]);
-    } else {
-        h[32 - b.len()..].copy_from_slice(b);
-    }
-    Hash(h)
-}
-
 /// Go `GetPrivateStateRoot`.
 pub fn get_private_state_root(db: &dyn Database, block_root: &Hash) -> Hash {
     read_hash(db_reader(db), &prefixed(PRIVATE_ROOT_PREFIX, block_root.as_bytes()))
@@ -90,7 +84,7 @@ fn db_reader(db: &dyn Database) -> &dyn KeyValueReader {
 
 /// Go `AccountExtraDataLinker`: maintains the mapping between the root hash of the state
 /// trie and the root hash of the `state.AccountExtraData` trie.
-pub trait AccountExtraDataLinker {
+pub trait AccountExtraDataLinker: Send + Sync {
     /// The root hash of the extra data trie for the given state root; zero hash if not found.
     fn get_account_extra_data_root(&self, state_root: &Hash) -> Hash;
     /// Saves the mapping to persistent storage. Not written if `extra_data_root` is the
@@ -98,24 +92,24 @@ pub trait AccountExtraDataLinker {
     fn link(&self, state_root: &Hash, extra_data_root: &Hash) -> Result<()>;
 }
 
-/// Go `ethdbAccountExtraDataLinker`, created by `NewAccountExtraDataLinker`.
-pub struct EthdbAccountExtraDataLinker<D: Database> {
-    db: D,
+/// Go `ethdbAccountExtraDataLinker`: [`AccountExtraDataLinker`] backed by an `ethdb.Database`.
+pub struct EthdbAccountExtraDataLinker {
+    db: Arc<dyn Database>,
 }
 
 /// Go `NewAccountExtraDataLinker`.
-pub fn new_account_extra_data_linker<D: Database>(db: D) -> EthdbAccountExtraDataLinker<D> {
+pub fn new_account_extra_data_linker(db: Arc<dyn Database>) -> EthdbAccountExtraDataLinker {
     EthdbAccountExtraDataLinker { db }
 }
 
-impl<D: Database> AccountExtraDataLinker for EthdbAccountExtraDataLinker<D> {
+impl AccountExtraDataLinker for EthdbAccountExtraDataLinker {
     fn get_account_extra_data_root(&self, state_root: &Hash) -> Hash {
-        get_account_extra_data_root(&self.db, state_root)
+        get_account_extra_data_root(&*self.db, state_root)
     }
 
     fn link(&self, state_root: &Hash, extra_data_root: &Hash) -> Result<()> {
         if *extra_data_root != EMPTY_ROOT_HASH {
-            return write_root_hash_mapping(&self.db, state_root, extra_data_root);
+            return write_root_hash_mapping(&*self.db, state_root, extra_data_root);
         }
         Ok(())
     }
