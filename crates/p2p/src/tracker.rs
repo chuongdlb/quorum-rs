@@ -234,6 +234,9 @@ mod tests {
         fn dec(&self, n: i64) {
             *self.0.values.lock().unwrap().entry(self.1.clone()).or_default() -= n;
         }
+        fn update(&self, v: i64) {
+            self.0.values.lock().unwrap().insert(self.1.clone(), v);
+        }
     }
     impl Histogram for Handle {
         fn update(&self, v: i64) {

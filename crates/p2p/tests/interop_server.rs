@@ -81,6 +81,9 @@ async fn go_peer_count_is(geth: &Geth, want: usize) -> bool {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_server_dials_go_via_add_peer() {
+    if common::skip_without_go_oracle("rust_server_dials_go_via_add_peer") {
+        return;
+    }
     let geth = Geth::start(&[]);
     let srv = start_rust(vec![]).await;
     let mut sub = srv.subscribe_events();
@@ -114,6 +117,9 @@ async fn rust_server_dials_go_via_add_peer() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn go_dials_rust_via_admin_add_peer() {
+    if common::skip_without_go_oracle("go_dials_rust_via_admin_add_peer") {
+        return;
+    }
     let geth = Geth::start(&[]);
     let srv = start_rust(vec![]).await;
     let mut sub = srv.subscribe_events();
@@ -150,6 +156,9 @@ async fn go_dials_rust_via_admin_add_peer() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn go_reads_static_nodes_json_and_dials_rust() {
+    if common::skip_without_go_oracle("go_reads_static_nodes_json_and_dials_rust") {
+        return;
+    }
     // The Rust node is listed in a Go-format static-nodes.json; Go dials it on startup.
     let srv = start_rust(vec![]).await;
     let mut sub = srv.subscribe_events();
@@ -166,6 +175,9 @@ async fn go_reads_static_nodes_json_and_dials_rust() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_static_nodes_config_dials_go_on_start() {
+    if common::skip_without_go_oracle("rust_static_nodes_config_dials_go_on_start") {
+        return;
+    }
     let geth = Geth::start(&[]);
     let gn = go_node(&geth);
     let srv = start_rust(vec![gn.clone()]).await;
@@ -184,6 +196,9 @@ async fn rust_static_nodes_config_dials_go_on_start() {
 /// receive a well-formed devp2p Hello (code 0) that Go's own decoder accepts.
 #[tokio::test(flavor = "multi_thread")]
 async fn devp2p_rlpx_ping_against_rust_server() {
+    if common::skip_without_go_oracle("devp2p_rlpx_ping_against_rust_server") {
+        return;
+    }
     let srv = start_rust(vec![]).await;
     let url = srv.self_node().url_v4();
     let (ok, out) = tokio::task::spawn_blocking(move || {
@@ -203,6 +218,9 @@ async fn devp2p_rlpx_ping_against_rust_server() {
 /// answers a Go v5 node's PING/TALKREQ/FINDNODE on the same port as v4.
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode() {
+    if common::skip_without_go_oracle("rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode") {
+        return;
+    }
     let srv = Server::new(Config {
         private_key: Some(generate_key()),
         max_peers: 10,
@@ -256,6 +274,9 @@ async fn rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode() {
 /// `network.trusted`). A control run without the file shows the flag is false otherwise.
 #[tokio::test(flavor = "multi_thread")]
 async fn go_reads_trusted_nodes_json() {
+    if common::skip_without_go_oracle("go_reads_trusted_nodes_json") {
+        return;
+    }
     // Control: no trusted-nodes.json.
     {
         let geth = Geth::start(&[]);

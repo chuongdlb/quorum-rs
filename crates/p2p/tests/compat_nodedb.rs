@@ -6,6 +6,8 @@
 //! * `go_rust_go_roundtrip` runs the Go oracle live: Go writes, Rust reads and modifies, Go
 //!   reads Rust's changes and writes on top, Rust reads again.
 
+mod common;
+
 use quorum_crypto as crypto;
 use quorum_p2p::enode::*;
 use quorum_p2p::enr;
@@ -14,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-const ORACLE: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/foundation/oracle/bin/nodedbgo";
+const ORACLE: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/nodedbgo";
 const PKS: [&str; 4] = [
     "1dd9d65c4552b5eb43d5ad55a2ee3f56c6cbc1c64a5c8d659f51fcd51bace24351232b8d7821617d2b29b54b81cdefb9b3e9c37d7fd5f63270bcc9e1a6f6a439",
     "ff93ff820abacd4351b0f14e47b324bc82ff014c226f3f66a53535734a3c150e7e38ca03ef0964ba55acddc768f5e99cd59dea95ddd4defbab1339c92fa319b2",
@@ -71,6 +73,9 @@ fn check_first_three(db: &DB, want: &Value) {
 
 #[test]
 fn reads_go_written_fixture() {
+    if common::skip_without_go_oracle("reads_go_written_fixture") {
+        return;
+    }
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/go_datadir");
     let want: Value = serde_json::from_str(include_str!("data/go_datadir_expected.json")).unwrap();
     let dir = tmpdir("fixture");
@@ -119,6 +124,9 @@ fn reads_go_written_fixture() {
 
 #[test]
 fn go_rust_go_roundtrip() {
+    if common::skip_without_go_oracle("go_rust_go_roundtrip") {
+        return;
+    }
     let dir = tmpdir("roundtrip");
     let d = dir.to_str().unwrap();
     go(&["write", d]);
@@ -177,6 +185,9 @@ fn go_rust_go_roundtrip() {
 
 #[test]
 fn version_mismatch_wipes_like_go() {
+    if common::skip_without_go_oracle("version_mismatch_wipes_like_go") {
+        return;
+    }
     // Go's newPersistentDB: a different "version" key removes the whole database directory.
     let dir = tmpdir("version");
     let d = dir.to_str().unwrap();

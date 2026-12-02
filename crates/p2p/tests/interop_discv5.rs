@@ -28,6 +28,9 @@ async fn start_rust_node(bootnodes: Vec<Node>) -> (UdpV5, Arc<LocalNode>, u16) {
 /// Rust calls Go: ping, talk request (known and unknown protocol), ENR request, lookup, resolve.
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_calls_go_discv5_node() {
+    if common::skip_without_go_oracle("rust_calls_go_discv5_node") {
+        return;
+    }
     let go = Discv5Peer::start(None, &[], None, true);
     let go_node = Node::parse(valid_schemes(), &go.enr).expect("parse the Go ENR");
     assert_eq!(go_node.id().to_string(), go.id);
@@ -55,6 +58,9 @@ async fn rust_calls_go_discv5_node() {
 /// Go calls Rust: the Go peer runs its call sequence against the Rust node.
 #[tokio::test(flavor = "multi_thread")]
 async fn go_calls_rust_discv5_node() {
+    if common::skip_without_go_oracle("go_calls_rust_discv5_node") {
+        return;
+    }
     let (t, ln, _port) = start_rust_node(vec![]).await;
     t.register_talk_handler("echo", Arc::new(|_id, _from, msg: &[u8]| {
         let mut r = b"echo:".to_vec();
@@ -95,6 +101,9 @@ async fn go_calls_rust_discv5_node() {
 /// Both sides bootstrapped from the same Go node find each other through a lookup.
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_and_go_find_each_other_through_go_bootnode() {
+    if common::skip_without_go_oracle("rust_and_go_find_each_other_through_go_bootnode") {
+        return;
+    }
     let boot = Discv5Peer::start(None, &[], None, true);
     let boot_node = Node::parse(valid_schemes(), &boot.enr).unwrap();
     let go = Discv5Peer::start(None, &[boot.enr.clone()], None, true);
@@ -114,6 +123,9 @@ async fn rust_and_go_find_each_other_through_go_bootnode() {
 /// protocol (empty response), the ENR request (see below) and a lookup.
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_calls_go_bootnode_v5() {
+    if common::skip_without_go_oracle("rust_calls_go_bootnode_v5") {
+        return;
+    }
     let bn = Bootnode::start("b71c71a67e1177ad4e901695e1b4b9ee17ae16c6668d313eac2f96dbcda3f291", true);
     let bn_node = Node::must_parse(&bn.enode);
     let (t, _ln, _port) = start_rust_node(vec![bn_node.clone()]).await;
@@ -132,6 +144,9 @@ async fn rust_calls_go_bootnode_v5() {
 /// `devp2p discv5 ping`: Go's own discv5 CLI pings the Rust node (by its signed ENR).
 #[tokio::test(flavor = "multi_thread")]
 async fn devp2p_discv5_ping_against_rust_node() {
+    if common::skip_without_go_oracle("devp2p_discv5_ping_against_rust_node") {
+        return;
+    }
     let (t, ln, _port) = start_rust_node(vec![]).await;
     let enr = ln.node().to_string();
     assert!(enr.starts_with("enr:"));

@@ -14,6 +14,17 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub const GETH: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/geth";
 pub const BOOTNODE: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/bootnode";
 
+/// PORTING.md rule 11: tests that need a Go oracle run against the real binaries and fail when
+/// they are missing. The only opt-out is `QUORUM_NO_GO_ORACLE=1`, which is reported loudly.
+pub fn skip_without_go_oracle(test: &str) -> bool {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("SKIPPED {test}: QUORUM_NO_GO_ORACLE=1 (Go oracle not run)");
+        true
+    } else {
+        false
+    }
+}
+
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 pub fn geth_path() -> String {
@@ -207,7 +218,7 @@ impl Drop for Geth {
     }
 }
 
-pub const DEVP2P: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/foundation/oracle/bin/devp2p";
+pub const DEVP2P: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/devp2p";
 
 pub fn devp2p_path() -> String {
     std::env::var("QUORUM_DEVP2P").unwrap_or_else(|_| DEVP2P.to_string())
@@ -288,7 +299,7 @@ impl Drop for Bootnode {
     }
 }
 
-pub const DISCV5PEER: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/foundation/oracle/bin/discv5peer";
+pub const DISCV5PEER: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/discv5peer";
 
 /// A running Go discovery v5 node (`oracle/discv5peer`), bound to 127.0.0.1. It prints one JSON
 /// object per line on stdout; `lines` are read lazily with `next_json`.
@@ -351,7 +362,7 @@ impl Drop for Discv5Peer {
     }
 }
 
-pub const QLIGHTPEER: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/foundation/oracle/bin/qlightpeer";
+pub const QLIGHTPEER: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/qlightpeer";
 
 /// A Go p2p server using the qlight transports (`oracle/qlightpeer`). Prints JSON lines.
 pub struct QlightPeer {

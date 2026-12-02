@@ -16,6 +16,8 @@ pub trait Meter: Send + Sync {
 pub trait Gauge: Send + Sync {
     fn inc(&self, n: i64);
     fn dec(&self, n: i64);
+    /// Go `Gauge.Update`: sets the value.
+    fn update(&self, v: i64);
 }
 
 /// Go `metrics.Histogram` (only `Update` is used by p2p).
@@ -33,6 +35,7 @@ impl Meter for Noop {
 impl Gauge for Noop {
     fn inc(&self, _n: i64) {}
     fn dec(&self, _n: i64) {}
+    fn update(&self, _v: i64) {}
 }
 
 /// Provides meters by name (`metrics.GetOrRegisterMeter`).

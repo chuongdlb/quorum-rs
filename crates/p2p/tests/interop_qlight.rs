@@ -168,21 +168,33 @@ async fn go_dials_rust(tls: bool) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_qlight_client_tls_dials_go_qlight_server() {
+    if common::skip_without_go_oracle("rust_qlight_client_tls_dials_go_qlight_server") {
+        return;
+    }
     rust_dials_go(true).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn go_qlight_client_tls_dials_rust_qlight_server() {
+    if common::skip_without_go_oracle("go_qlight_client_tls_dials_rust_qlight_server") {
+        return;
+    }
     go_dials_rust(true).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_qlight_client_plain_dials_go_qlight_server() {
+    if common::skip_without_go_oracle("rust_qlight_client_plain_dials_go_qlight_server") {
+        return;
+    }
     rust_dials_go(false).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn go_qlight_client_plain_dials_rust_qlight_server() {
+    if common::skip_without_go_oracle("go_qlight_client_plain_dials_rust_qlight_server") {
+        return;
+    }
     go_dials_rust(false).await;
 }
 
@@ -190,6 +202,9 @@ async fn go_qlight_client_plain_dials_rust_qlight_server() {
 /// operation then returns the TLS error (Go `tlsErrorTransport`), and no peer is added.
 #[tokio::test(flavor = "multi_thread")]
 async fn untrusted_certificate_yields_tls_error_transport() {
+    if common::skip_without_go_oracle("untrusted_certificate_yields_tls_error_transport") {
+        return;
+    }
     let _g = SERIAL.lock().await;
     let server_dir = common::short_dir("qlight-srv");
     let other_dir = common::short_dir("qlight-other");
@@ -215,6 +230,9 @@ async fn untrusted_certificate_yields_tls_error_transport() {
 /// Go: `tls: either ServerName or InsecureSkipVerify must be specified in the tls.Config`.
 #[tokio::test(flavor = "multi_thread")]
 async fn client_without_server_name_fails_like_go() {
+    if common::skip_without_go_oracle("client_without_server_name_fails_like_go") {
+        return;
+    }
     let _g = SERIAL.lock().await;
     let dir = common::short_dir("qlight");
     QlightPeer::gencert(&dir);

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-const DNSGO: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/foundation/oracle/bin/dnsgo";
+const DNSGO: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/dnsgo";
 const SIGNING_KEY: &str = "dc599867fc513f8f5e2c2c9c489cde5e71362d1d9ec6e693e0de063236ed1240";
 
 fn dnsgo() -> String {
@@ -96,6 +96,9 @@ fn link_urls() -> Vec<String> {
 
 #[test]
 fn base32_decode_matches_go() {
+    if crate::test_util::skip_without_go_oracle("base32_decode_matches_go") {
+        return;
+    }
     // Corpus: every length 0..=40 over valid symbols, plus invalid characters, lower case,
     // padding, newlines and non-zero trailing bits.
     let mut corpus: Vec<String> = vec![];
@@ -129,6 +132,9 @@ fn base32_decode_matches_go() {
 
 #[test]
 fn base32_encode_matches_go_decode() {
+    if crate::test_util::skip_without_go_oracle("base32_encode_matches_go_decode") {
+        return;
+    }
     // Rust-encoded bytes must decode to the same bytes in Go.
     let mut input = String::new();
     let mut want = vec![];
@@ -145,6 +151,9 @@ fn base32_encode_matches_go_decode() {
 
 #[test]
 fn trees_identical_to_go_and_synced_both_ways() {
+    if crate::test_util::skip_without_go_oracle("trees_identical_to_go_and_synced_both_ways") {
+        return;
+    }
     // 13 and 14 straddle maxChildren, 200 builds a three-level tree.
     for n in [0usize, 1, 2, 13, 14, 50, 200] {
         for with_links in [false, true] {
@@ -175,6 +184,9 @@ fn trees_identical_to_go_and_synced_both_ways() {
 
 #[test]
 fn set_signature_matches_go_sign() {
+    if crate::test_util::skip_without_go_oracle("set_signature_matches_go_sign") {
+        return;
+    }
     let keys = test_keys(5);
     let nodes = test_nodes(&keys);
     let g = go_make_tree(3, "d.example.org", &[], &nodes);
@@ -192,6 +204,9 @@ fn set_signature_matches_go_sign() {
 /// Both implementations must report the same error text for every corrupted tree.
 #[test]
 fn sync_error_texts_match_go() {
+    if crate::test_util::skip_without_go_oracle("sync_error_texts_match_go") {
+        return;
+    }
     let keys = test_keys(20);
     let nodes = test_nodes(&keys);
     let domain = "n";
@@ -270,6 +285,9 @@ fn sync_error_texts_match_go() {
 
 #[test]
 fn parse_url_matches_go() {
+    if crate::test_util::skip_without_go_oracle("parse_url_matches_go") {
+        return;
+    }
     let urls = [
         "enrtree://AM5FCQLWIZX2QFPNJAP7VUERCCRNGRHWZG3YYHIUV7BVDQ5FDPRT2@morenodes.example.org",
         "enrtree://nodes.example.org",
@@ -304,7 +322,7 @@ impl GoDns {
         use std::io::BufRead;
         let f = tmp("dnsserve.json");
         std::fs::write(&f, serde_json::to_string(txt).unwrap()).unwrap();
-        let bin = std::env::var("QUORUM_DNSSERVE").unwrap_or_else(|_| "/Users/henry/source/quorum-rs-toolchain/scratch/foundation/oracle/bin/dnsserve".to_string());
+        let bin = std::env::var("QUORUM_DNSSERVE").unwrap_or_else(|_| "/Users/henry/source/quorum-rs-toolchain/gobin/dnsserve".to_string());
         let mut child = std::process::Command::new(bin).arg(&f).stdout(std::process::Stdio::piped()).spawn().expect("cannot start dnsserve");
         let mut line = String::new();
         std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
@@ -324,6 +342,9 @@ impl Drop for GoDns {
 /// UDP truncation with TCP retry, NXDOMAIN, and a full tree sync over DNS.
 #[test]
 fn system_resolver_against_go_dns_server() {
+    if crate::test_util::skip_without_go_oracle("system_resolver_against_go_dns_server") {
+        return;
+    }
     use super::client::Resolver;
     let keys = test_keys(40);
     let nodes = test_nodes(&keys);

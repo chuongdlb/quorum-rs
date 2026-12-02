@@ -13,6 +13,7 @@ pub mod log;
 pub mod message;
 pub mod metrics;
 pub mod nat;
+pub mod nodestate;
 pub mod netutil;
 pub mod peer;
 pub mod permission;

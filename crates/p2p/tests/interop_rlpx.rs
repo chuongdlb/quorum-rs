@@ -38,6 +38,9 @@ fn hello(key: &quorum_crypto::PrivateKey, caps: Vec<Cap>) -> ProtoHandshake {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_dials_go_no_shared_caps_gets_useless_peer() {
+    if common::skip_without_go_oracle("rust_dials_go_no_shared_caps_gets_useless_peer") {
+        return;
+    }
     let geth = Geth::start(&[]);
     let (t, key) = dial(&geth).await;
     let their = t.do_proto_handshake(&hello(&key, vec![])).await.expect("proto handshake with Go");
@@ -54,6 +57,9 @@ async fn rust_dials_go_no_shared_caps_gets_useless_peer() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_dials_go_ping_pong_and_clean_disconnect() {
+    if common::skip_without_go_oracle("rust_dials_go_ping_pong_and_clean_disconnect") {
+        return;
+    }
     let geth = Geth::start(&[]);
     let (t, key) = dial(&geth).await;
     // Hello first to learn which eth versions Go supports.

@@ -29,6 +29,9 @@ async fn start_rust_node(bootnodes: Vec<Node>) -> (UdpV4, Arc<LocalNode>, u16) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rust_pings_go_bootnode_and_requests_enr() {
+    if common::skip_without_go_oracle("rust_pings_go_bootnode_and_requests_enr") {
+        return;
+    }
     let bn = Bootnode::start(BOOTNODE_KEY, false);
     let bn_node = Node::must_parse(&bn.enode);
     let (t, _ln, _port) = start_rust_node(vec![bn_node.clone()]).await;
@@ -53,6 +56,9 @@ async fn rust_pings_go_bootnode_and_requests_enr() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn go_devp2p_pings_and_resolves_rust_node_via_bootnode() {
+    if common::skip_without_go_oracle("go_devp2p_pings_and_resolves_rust_node_via_bootnode") {
+        return;
+    }
     let bn = Bootnode::start(BOOTNODE_KEY, false);
     let bn_node = Node::must_parse(&bn.enode);
     let (t, ln, port) = start_rust_node(vec![bn_node.clone()]).await;

@@ -148,3 +148,14 @@ pub(crate) async fn test_peer(
 pub(crate) fn inbound_flag() -> i32 {
     INBOUND_CONN
 }
+
+/// PORTING.md rule 11: tests that need a Go oracle run against the real binaries and fail when
+/// they are missing. The only opt-out is `QUORUM_NO_GO_ORACLE=1`, which is reported loudly.
+pub(crate) fn skip_without_go_oracle(test: &str) -> bool {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("SKIPPED {test}: QUORUM_NO_GO_ORACLE=1 (Go oracle not run)");
+        true
+    } else {
+        false
+    }
+}

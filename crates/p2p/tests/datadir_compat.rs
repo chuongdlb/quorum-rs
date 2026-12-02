@@ -111,6 +111,9 @@ fn static_and_trusted_nodes_files() {
 
 #[test]
 fn node_key_is_created_in_go_layout_and_go_loads_it() {
+    if common::skip_without_go_oracle("node_key_is_created_in_go_layout_and_go_loads_it") {
+        return;
+    }
     let dir = common::short_dir("nodekey");
     let dd = DataDir::new(dir.to_str().unwrap(), "geth");
     let key = dd.node_key();
