@@ -352,3 +352,23 @@ fn every_go_rpc_method_exists() {
     assert!(v["methods"].as_u64().unwrap() > 100, "{stdout}");
     assert_eq!(v["missing"], serde_json::json!(["debug_printBlock"]), "{stdout}");
 }
+
+/// A single Rust validator crosses the validator-contract transition (block 20) of the auditor's
+/// genesis-qbft4contract and keeps sealing: the BFT engine reaches the contract through the node's
+/// own `eth_call` (Go `RegisterEthService`: `cfg.Istanbul.Client = ethclient.NewClient(...)`).
+/// Without that client the node stops at block 20 with "invalid validator smart contract".
+#[test]
+fn qbft_validator_contract_transition_keeps_sealing() {
+    if skipped("QBFT contract transition (needs the auditor's interop inputs)") {
+        return;
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/smoke_contract_transition.py");
+    let out = Command::new("python3").arg(&script).arg(geth_dir()).output().expect("run python3");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    let v: serde_json::Value = serde_json::from_str(stdout.lines().last().unwrap_or("")).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    assert!(v["head"].as_u64().unwrap() >= 30, "{stdout}");
+    assert_eq!(v["validators"], serde_json::json!(["0xcbad4513dd85131c804fc2b0d494b29aa0073ac4"]), "{stdout}");
+    assert!(v["sealed_after_transition"].as_u64().unwrap() >= 10, "{stdout}");
+    assert_eq!(v["log_errors"], serde_json::json!([]), "{stdout}");
+}

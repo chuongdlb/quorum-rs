@@ -29,8 +29,36 @@ pub struct Consensus {
     pub ethash: Option<Arc<Ethash>>,
 }
 
+/// Go `ethclient.NewClient(stack.Attach())` as far as the BFT validator contract binding needs it:
+/// `eth_call` against the node's own RPC API. The engine is created before the API backend
+/// exists, so the backend is set once it is built.
+#[derive(Default)]
+pub struct SelfClient {
+    backend: Mutex<Option<Arc<dyn quorum_ethapi::backend::Backend>>>,
+}
+
+impl SelfClient {
+    pub fn set_backend(&self, b: Arc<dyn quorum_ethapi::backend::Backend>) {
+        *self.backend.lock().unwrap() = Some(b);
+    }
+}
+
+impl quorum_istanbul::ContractCaller for SelfClient {
+    /// Go `ethclient.CallContract`: `eth_call {to, data}` at the block (latest for `nil`).
+    fn call_contract(&self, to: &Address, input: &[u8], block_number: Option<U256>) -> Result<Vec<u8>, String> {
+        let b = self.backend.lock().unwrap().clone().ok_or_else(|| "the RPC API of the node is not available yet".to_string())?;
+        let args = quorum_ethapi::args::CallArgs { to: Some(*to), data: Some(quorum_common::Bytes(input.to_vec())), ..Default::default() };
+        let nr = match block_number {
+            None => quorum_rpc::BlockNumber(-1),
+            Some(n) => quorum_rpc::BlockNumber(u64::try_from(n).map_or(i64::MAX, |v| v as i64)),
+        };
+        let api = quorum_ethapi::eth_api::PublicBlockChainApi::new(b);
+        api.call(&quorum_rpc::CallContext::background(), args, quorum_rpc::BlockNumberOrHash::with_number(nr), None).map(|r| r.0).map_err(|e| e.to_string())
+    }
+}
+
 /// Go `ethconfig.CreateConsensusEngine`.
-pub fn create_consensus_engine(node: &Node, chain_config: &mut ChainConfig, cfg: &EthConfig, db: Arc<dyn Database>) -> Consensus {
+pub fn create_consensus_engine(node: &Node, chain_config: &mut ChainConfig, cfg: &EthConfig, db: Arc<dyn Database>, client: Arc<SelfClient>) -> Consensus {
     use quorum_istanbul::{Config as IstanbulConfig, ProposerPolicy};
     // If proof-of-authority is requested, set it up
     if let Some(c) = &mut chain_config.clique {
@@ -39,6 +67,7 @@ pub fn create_consensus_engine(node: &Node, chain_config: &mut ChainConfig, cfg:
         return Consensus { engine: Arc::new(clique.clone()), istanbul: None, clique: Some(clique), ethash: None };
     }
     let mut icfg = IstanbulConfig::default();
+    icfg.client = Some(client);
     if let Some(v) = cfg.istanbul_request_timeout {
         icfg.request_timeout = v;
     }
@@ -346,7 +375,8 @@ impl Ethereum {
             rawdb::write_quorum_eip155_activation(&*chain_db).map_err(|e| e.to_string())?;
         }
 
-        let consensus = create_consensus_engine(node, &mut chain_config, &config, chain_db.clone());
+        let self_client = Arc::new(SelfClient::default());
+        let consensus = create_consensus_engine(node, &mut chain_config, &config, chain_db.clone(), self_client.clone());
         let chain_config = Arc::new(chain_config);
 
         let bc_version = rawdb::read_database_version(&*chain_db);
@@ -526,6 +556,8 @@ impl Ethereum {
             handler = Some(h);
         }
         let gas_price = Mutex::new(config.miner_gas_price);
+        let backend = Arc::new(backend);
+        self_client.set_backend(backend.clone());
         Ok(Arc::new(Ethereum {
             config,
             chain_db,
@@ -533,7 +565,7 @@ impl Ethereum {
             consensus,
             blockchain,
             tx_pool,
-            backend: Arc::new(backend),
+            backend,
             node: node.clone(),
             miner,
             etherbase,
@@ -730,6 +762,18 @@ fn unused(_: &dyn Fn(String) -> NodeError) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quorum_istanbul::ContractCaller;
+
+    /// The BFT engine reaches the validator contract through the node's own `eth_call` (Go: the
+    /// attached ethclient); the engine exists before the API backend does, so a call before the
+    /// backend is set is an error, not a panic (the `I-QBFT-CONTRACT` interop row covers a call
+    /// that succeeds).
+    #[test]
+    fn self_client_without_backend_is_an_error() {
+        let c = SelfClient::default();
+        let e = c.call_contract(&Address::default(), &[0xb7, 0xab, 0x4d, 0xb5], None).unwrap_err();
+        assert!(e.contains("not available yet"), "{e}");
+    }
 
     #[test]
     fn istanbul_etherbase_is_the_node_key_address() {
