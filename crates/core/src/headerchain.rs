@@ -558,6 +558,13 @@ impl HeaderChain {
         self.current.read().unwrap().header.clone()
     }
 
+    /// Clears the header, td and number caches (`hc.headerCache.Purge()` & co).
+    pub fn purge_caches(&self) {
+        self.header_cache.purge();
+        self.td_cache.purge();
+        self.number_cache.purge();
+    }
+
     /// The hash of the current head header (`hc.currentHeaderHash`).
     pub fn current_header_hash(&self) -> Hash {
         self.current.read().unwrap().hash

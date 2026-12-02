@@ -42,11 +42,19 @@ pub enum Error {
     Vm(VmError),
     /// `fmt.Errorf("%w: <detail>", base)`
     Wrapped(Box<Error>, String),
+    /// `fmt.Errorf("<prefix>: %w", inner)`
+    Prefixed(String, Box<Error>),
+    /// `ErrInvalidGasPrice`: gas price is not enabled for this chain (Quorum)
+    InvalidGasPrice,
     /// Any other error text.
     Other(String),
 }
 
 impl Error {
+    pub fn prefixed(prefix: impl Into<String>, inner: Error) -> Error {
+        Error::Prefixed(prefix.into(), Box::new(inner))
+    }
+
     pub fn wrap(base: Error, detail: impl Into<String>) -> Error {
         Error::Wrapped(Box::new(base), detail.into())
     }
@@ -58,6 +66,7 @@ impl Error {
         }
         match self {
             Error::Wrapped(b, _) => b.is(target),
+            Error::Prefixed(_, b) => b.is(target),
             _ => false,
         }
     }
@@ -90,6 +99,8 @@ impl fmt::Display for Error {
             Error::Consensus(e) => write!(f, "{}", e),
             Error::Vm(e) => write!(f, "{}", e),
             Error::Wrapped(b, d) => write!(f, "{}: {}", b, d),
+            Error::Prefixed(p, b) => write!(f, "{}: {}", p, b),
+            Error::InvalidGasPrice => f.write_str("Gas price not 0"),
             Error::Other(s) => f.write_str(s),
         }
     }

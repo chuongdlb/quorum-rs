@@ -13,6 +13,7 @@ members = [
     "crates/ethdb",
     "crates/istanbul",
     "crates/log",
+    "crates/metrics",
     "crates/multitenancy",
     "crates/node",
     "crates/p2p",

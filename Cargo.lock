@@ -1984,6 +1984,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "quorum-metrics"
+version = "24.4.1"
+dependencies = [
+ "libc",
+ "quorum-log",
+ "serde_json",
+]
+
+[[package]]
 name = "quorum-multitenancy"
 version = "24.4.1"
 dependencies = [

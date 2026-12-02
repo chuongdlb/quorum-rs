@@ -68,6 +68,15 @@ impl<T: Clone + Send + 'static> Feed<T> {
 }
 
 impl<T: Clone + Send + 'static> Subscription<T> {
+    /// A handle that unsubscribes without borrowing the subscription (used by `SubscriptionScope`).
+    pub fn unsubscribe_fn(&self) -> Box<dyn Fn() + Send + Sync> {
+        let (id, feed) = (self.id, self.feed.clone());
+        Box::new(move || {
+            let mut g = feed.lock().unwrap();
+            g.subs.retain(|s| s.id != id);
+        })
+    }
+
     /// `Unsubscribe`
     pub fn unsubscribe(&self) {
         let mut g = self.feed.lock().unwrap();
