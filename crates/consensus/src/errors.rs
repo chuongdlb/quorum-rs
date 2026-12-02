@@ -107,3 +107,16 @@ impl From<&str> for Error {
         Error::msg(s)
     }
 }
+
+/// Declares a sentinel error with Go's `errors.New` identity: every call returns a clone of
+/// the same instance, so `==` behaves like Go's `err == errX`.
+#[macro_export]
+macro_rules! sentinel_error {
+    ($(#[$m:meta])* $vis:vis $name:ident, $text:expr) => {
+        $(#[$m])*
+        $vis fn $name() -> $crate::Error {
+            static E: ::std::sync::OnceLock<$crate::Error> = ::std::sync::OnceLock::new();
+            E.get_or_init(|| $crate::Error::msg($text)).clone()
+        }
+    };
+}

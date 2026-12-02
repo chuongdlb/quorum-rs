@@ -1,0 +1,43 @@
+// Oracle for the ethash interop tests: uses Go's own consensus/ethash.
+//
+//	mkcache <dir> <block>                 ethash.MakeCache(block, dir)
+//	seal <datasetdir> <number> <diff>     test mode engine with a dataset dir; mines a header and
+//	                                      prints "<nonce hex> <mixdigest hex> <sealhash hex>"
+package main
+
+import (
+	"fmt"
+	"math/big"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/ethereum/go-ethereum/consensus/ethash"
+	"github.com/ethereum/go-ethereum/core/types"
+)
+
+func main() {
+	switch os.Args[1] {
+	case "mkcache":
+		block, _ := strconv.ParseUint(os.Args[3], 10, 64)
+		ethash.MakeCache(block, os.Args[2])
+	case "seal":
+		number, _ := strconv.ParseInt(os.Args[3], 10, 64)
+		diff, _ := strconv.ParseInt(os.Args[4], 10, 64)
+		e := ethash.New(ethash.Config{PowMode: ethash.ModeTest, DatasetDir: os.Args[2], DatasetsOnDisk: 2, DatasetsInMem: 1}, nil, false)
+		defer e.Close()
+		h := &types.Header{Number: big.NewInt(number), Difficulty: big.NewInt(diff)}
+		results := make(chan *types.Block, 1)
+		if err := e.Seal(nil, types.NewBlockWithHeader(h), results, nil); err != nil {
+			panic(err)
+		}
+		select {
+		case b := <-results:
+			fmt.Printf("%016x %x %x\n", b.Nonce(), b.MixDigest(), e.SealHash(h))
+		case <-time.After(60 * time.Second):
+			panic("seal timeout")
+		}
+	default:
+		panic("unknown command " + os.Args[1])
+	}
+}

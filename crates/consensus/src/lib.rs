@@ -11,6 +11,7 @@ mod protocol;
 mod signal;
 mod stack_hasher;
 
+pub mod ethash;
 pub mod misc;
 
 pub use errors::{Error, ERR_FUTURE_BLOCK, ERR_INVALID_NUMBER, ERR_PRUNED_ANCESTOR, ERR_UNKNOWN_ANCESTOR};

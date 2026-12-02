@@ -14,6 +14,7 @@ quorum-crypto = { path = "../crypto" }
 quorum-state = { path = "../state" }
 quorum-vm = { path = "../vm" }
 quorum-core = { path = "../core" }
+quorum-consensus = { path = "../consensus" }
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
