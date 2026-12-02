@@ -43,6 +43,7 @@ pub mod blake2b;
 pub mod bn256;
 pub mod bls12381;
 pub mod ecies;
+pub mod signify;
 
 pub use ecdsa::*;
 pub use quorum_common::{keccak256, keccak256_concat, Address, Hash, U256};

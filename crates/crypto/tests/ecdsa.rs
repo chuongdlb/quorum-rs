@@ -378,3 +378,50 @@ fn differential_decompress_unmarshal() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// ecRecover precompile (core/vm/contracts.go `ecrecover.Run`) expressed with this crate's API,
+// checked against core/vm/testdata/precompiles/ecRecover.json.
+
+fn ecrecover_precompile(input: &[u8]) -> Vec<u8> {
+    let mut input = input.to_vec();
+    if input.len() < 128 {
+        input.resize(128, 0);
+    }
+    let r = U256::from_be_slice(&input[64..96]);
+    let s = U256::from_be_slice(&input[96..128]);
+    let v = input[63].wrapping_sub(27);
+    if !input[32..63].iter().all(|&b| b == 0) || !validate_signature_values(v, &r, &s, false) {
+        return Vec::new();
+    }
+    let mut sig = [0u8; 65];
+    sig[..64].copy_from_slice(&input[64..128]);
+    sig[64] = v;
+    match ecrecover(&input[..32], &sig) {
+        Err(_) => Vec::new(),
+        Ok(pk) => {
+            let mut out = vec![0u8; 32];
+            out[12..].copy_from_slice(&keccak256(&pk[1..]).0[12..]);
+            out
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct PreFixture {
+    #[serde(rename = "Input")]
+    input: String,
+    #[serde(rename = "Expected")]
+    expected: String,
+    #[serde(rename = "Name")]
+    name: String,
+}
+
+#[test]
+fn ecrecover_precompile_fixtures() {
+    let v: Vec<PreFixture> = serde_json::from_str(include_str!("data/precompiles/ecRecover.json")).unwrap();
+    assert!(!v.is_empty());
+    for t in &v {
+        assert_eq!(hex::encode(ecrecover_precompile(&h(&t.input))), t.expected, "{}", t.name);
+    }
+}

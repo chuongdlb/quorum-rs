@@ -17,6 +17,7 @@ sha2 = "0.10"
 subtle = "2"
 blst = "0.3"
 substrate-bn = "0.6"
+ed25519-dalek = "2"
 thiserror.workspace = true
 
 [dev-dependencies]
