@@ -1,9 +1,7 @@
 //! `PublicDebugAPI` and `PrivateDebugAPI` of `eth/api.go` (the `debug` namespace of the `eth`
 //! service, next to the ones of `internal/ethapi`): the state dumps, the private state roots
 //! (Quorum) and the preimages.
-//!
-//! Not ported: `GetBadBlocks`, `StorageRangeAt`, `GetModifiedAccountsByNumber/Hash` (see the
-//! gaps of the hand-back).
+//! `GetBadBlocks`, `StorageRangeAt` and `GetModifiedAccountsByNumber/Hash` of the private API.
 
 use crate::backend::{ApiError, Backend};
 use crate::eth_api::err;
@@ -133,6 +131,50 @@ pub struct EthPrivateDebugApi {
     b: Arc<dyn Backend>,
 }
 
+/// Go `StorageRangeResult`.
+#[derive(serde::Serialize)]
+pub struct StorageRangeResult {
+    pub storage: std::collections::BTreeMap<Hash, StorageEntry>,
+    #[serde(rename = "nextKey")]
+    pub next_key: Option<Hash>,
+}
+
+/// Go `storageEntry`.
+#[derive(serde::Serialize)]
+pub struct StorageEntry {
+    pub key: Option<Hash>,
+    pub value: Hash,
+}
+
+/// Go `BadBlockArgs`.
+#[derive(serde::Serialize)]
+pub struct BadBlockArgs {
+    pub hash: Hash,
+    pub block: serde_json::Value,
+    pub rlp: String,
+}
+
+/// Go `AccountRangeMaxResults`-style helper: `storageRangeAt`.
+fn storage_range_at(st: &mut quorum_trie::SecureTrie, start: &[u8], max_result: i64) -> Result<StorageRangeResult, ApiError> {
+    let mut it = quorum_trie::Iterator::new(st.node_iterator(start));
+    let mut result = StorageRangeResult { storage: Default::default(), next_key: None };
+    let mut i = 0;
+    while i < max_result && it.next() {
+        let (content, _) = quorum_rlp::split_string(&it.value).map_err(|e| err(e.to_string()))?;
+        let mut e = StorageEntry { key: None, value: Hash::from_slice(content) };
+        if let Some(preimage) = st.get_key(&it.key) {
+            e.key = Some(Hash::from_slice(&preimage));
+        }
+        result.storage.insert(Hash::from_slice(&it.key), e);
+        i += 1;
+    }
+    // Add the 'next key' so clients can continue downloading.
+    if it.next() {
+        result.next_key = Some(Hash::from_slice(&it.key));
+    }
+    Ok(result)
+}
+
 impl EthPrivateDebugApi {
     pub fn new(b: Arc<dyn Backend>) -> Self {
         EthPrivateDebugApi { b }
@@ -147,7 +189,90 @@ impl EthPrivateDebugApi {
         Err(err("unknown preimage"))
     }
 
+    /// `GetBadBlocks` returns a list of the last 'bad blocks' that the client has seen on the
+    /// network and returns them as a JSON list of block-hashes.
+    pub fn get_bad_blocks(&self) -> Result<Vec<BadBlockArgs>, ApiError> {
+        let blocks = quorum_ethdb::rawdb::read_all_bad_blocks(&*self.b.chain_db());
+        let mut results = Vec::with_capacity(blocks.len());
+        for block in &blocks {
+            let rlp = format!("0x{}", hex::encode(quorum_rlp::encode(block)));
+            let fields = crate::marshal::rpc_marshal_block(block, true, true);
+            results.push(BadBlockArgs { hash: block.hash(), block: serde_json::Value::Object(fields), rlp });
+        }
+        Ok(results)
+    }
+
+    /// `StorageRangeAt` returns the storage at the given block height and transaction index.
+    pub fn storage_range_at(&self, ctx: &CallContext, block_hash: Hash, tx_index: i64, contract_address: Address, key_start: quorum_common::Bytes, max_result: i64) -> Result<StorageRangeResult, ApiError> {
+        // Retrieve the block
+        let block = self.b.block_by_hash(ctx, &block_hash)?.ok_or_else(|| err(format!("block {} not found", block_hash.hex())))?;
+        let st = self.b.storage_trie_at_transaction(ctx, &block, tx_index, &contract_address)?;
+        let mut st = st.ok_or_else(|| err(format!("account {} doesn't exist", hex::encode(contract_address.as_ref()))))?;
+        storage_range_at(&mut st, &key_start.0, max_result)
+    }
+
+    /// `GetModifiedAccountsByNumber` returns all accounts that have changed between the two
+    /// blocks specified. With one parameter, returns the list of accounts modified in the
+    /// specified block.
+    pub fn get_modified_accounts_by_number(&self, ctx: &CallContext, start_num: u64, end_num: Option<u64>) -> Result<Option<Vec<Address>>, ApiError> {
+        let mut start_block = self.b.block_by_number(ctx, BlockNumber(start_num as i64))?.ok_or_else(|| err(format!("start block {:x} not found", start_num)))?;
+        let end_block;
+        match end_num {
+            None => {
+                end_block = start_block.clone();
+                start_block = self.b.block_by_hash(ctx, &end_block.parent_hash())?.ok_or_else(|| err(format!("block {:x} has no parent", end_block.number())))?;
+            }
+            Some(n) => {
+                end_block = self.b.block_by_number(ctx, BlockNumber(n as i64))?.ok_or_else(|| err(format!("end block {} not found", n)))?;
+            }
+        }
+        self.get_modified_accounts(&start_block, &end_block)
+    }
+
+    /// `GetModifiedAccountsByHash` returns all accounts that have changed between the two blocks
+    /// specified. With one parameter, returns the list of accounts modified in the specified block.
+    pub fn get_modified_accounts_by_hash(&self, ctx: &CallContext, start_hash: Hash, end_hash: Option<Hash>) -> Result<Option<Vec<Address>>, ApiError> {
+        let mut start_block = self.b.block_by_hash(ctx, &start_hash)?.ok_or_else(|| err(format!("start block {} not found", hex::encode(start_hash.0))))?;
+        let end_block;
+        match end_hash {
+            None => {
+                end_block = start_block.clone();
+                start_block = self.b.block_by_hash(ctx, &end_block.parent_hash())?.ok_or_else(|| err(format!("block {:x} has no parent", end_block.number())))?;
+            }
+            Some(h) => {
+                end_block = self.b.block_by_hash(ctx, &h)?.ok_or_else(|| err(format!("end block {} not found", hex::encode(h.0))))?;
+            }
+        }
+        self.get_modified_accounts(&start_block, &end_block)
+    }
+
+    fn get_modified_accounts(&self, start_block: &quorum_types::Block, end_block: &quorum_types::Block) -> Result<Option<Vec<Address>>, ApiError> {
+        if start_block.number_u64() >= end_block.number_u64() {
+            return Err(err(format!("start block height ({}) must be less than end block height ({})", start_block.number_u64(), end_block.number_u64())));
+        }
+        let triedb = self.b.trie_db();
+        let mut old_trie = quorum_trie::SecureTrie::new(start_block.root(), triedb.clone()).map_err(|e| err(e.to_string()))?;
+        let mut new_trie = quorum_trie::SecureTrie::new(end_block.root(), triedb).map_err(|e| err(e.to_string()))?;
+        let (diff, _) = quorum_trie::new_difference_iterator(old_trie.node_iterator(&[]), new_trie.node_iterator(&[]));
+        let mut iter = quorum_trie::Iterator::new(diff);
+        let mut dirty = Vec::new();
+        while iter.next() {
+            match new_trie.get_key(&iter.key) {
+                Some(key) => dirty.push(Address::from_slice(&key)),
+                None => return Err(err(format!("no preimage found for hash {}", hex::encode(&iter.key)))),
+            }
+        }
+        // Go's `var dirty []common.Address` stays nil (JSON null) when nothing changed
+        Ok(if dirty.is_empty() { None } else { Some(dirty) })
+    }
+
     pub fn service(self) -> Service {
-        Service::named("*eth.PrivateDebugAPI").method("preimage", move |h: Hash| self.preimage(h))
+        let (a1, a2, a3, a4) = (self.clone(), self.clone(), self.clone(), self.clone());
+        Service::named("*eth.PrivateDebugAPI")
+            .method("preimage", move |h: Hash| self.preimage(h))
+            .method("getBadBlocks", move || a1.get_bad_blocks())
+            .method_ctx("storageRangeAt", move |c: CallContext, h: Hash, i: i64, a: Address, k: quorum_common::Bytes, m: i64| a2.storage_range_at(&c, h, i, a, k, m))
+            .method_ctx("getModifiedAccountsByNumber", move |c: CallContext, s: u64, e: Option<u64>| a3.get_modified_accounts_by_number(&c, s, e))
+            .method_ctx("getModifiedAccountsByHash", move |c: CallContext, s: Hash, e: Option<Hash>| a4.get_modified_accounts_by_hash(&c, s, e))
     }
 }

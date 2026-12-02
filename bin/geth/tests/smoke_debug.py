@@ -13,7 +13,7 @@ from lib import ARCHIVES, GO, PTM, GethProc, extract, keys
 K = keys()
 
 
-def requests(did, head):
+def requests(did, head, hashes, contracts):
     r = []
     for blk in ("latest", hex(head), hex(max(head - 5, 1)), "0x0", hex(head + 100)):
         r += [("debug_privateStateRoot", [blk]), ("debug_defaultStateRoot", [blk]), ("debug_dumpBlock", [blk]),
@@ -25,6 +25,19 @@ def requests(did, head):
     r += [("debug_preimage", ["0x" + "00" * 32]), ("debug_accountRange", ["pending", None, 2, True, True, True]),
           ("debug_privateStateRoot", ["pending"]), ("debug_accountRange", [{"blockHash": "0x" + "ab" * 32}, None, 2, True, True, True]),
           ("debug_accountRange", [{}, None, 2, True, True, True])]
+    # the private API: bad blocks, modified accounts, storage ranges
+    r += [("debug_getBadBlocks", []), ("debug_getModifiedAccountsByNumber", [hex(head)]), ("debug_getModifiedAccountsByNumber", [1, head]),
+          ("debug_getModifiedAccountsByNumber", [head, head]), ("debug_getModifiedAccountsByNumber", [head + 50]),
+          ("debug_getModifiedAccountsByNumber", [1, head + 50]), ("debug_getModifiedAccountsByNumber", [0]),
+          ("debug_getModifiedAccountsByHash", ["0x" + "ab" * 32])]
+    for h in hashes[:3] + hashes[-2:]:
+        r += [("debug_getModifiedAccountsByHash", [h]), ("debug_getModifiedAccountsByHash", [hashes[0], h])]
+    for (bh, idx, addr) in contracts[:4]:
+        for i in (idx, idx + 1, 0, -1):
+            r += [("debug_storageRangeAt", [bh, i, addr, "0x00", 10]), ("debug_storageRangeAt", [bh, i, addr, "0x" + "ff" * 32, 2]),
+                  ("debug_storageRangeAt", [bh, i, addr, "0x", 1])]
+    r += [("debug_storageRangeAt", ["0x" + "ab" * 32, 0, "0x" + "11" * 20, "0x00", 10]),
+          ("debug_storageRangeAt", [hashes[-1], 0, "0x" + "11" * 20, "0x00", 10])]
     return r
 
 
@@ -37,9 +50,17 @@ def run(did, geth, tag):
     try:
         assert n.ready(120), "node not ready"
         head = int(check.call(n.http, "eth_blockNumber", [], "/")["result"], 16)
+        hashes, contracts = [], []
+        for i in range(1, head + 1):
+            b = check.call(n.http, "eth_getBlockByNumber", [hex(i), True], "/")["result"]
+            hashes.append(b["hash"])
+            for t in b["transactions"]:
+                rc = check.call(n.http, "eth_getTransactionReceipt", [t["hash"]], "/").get("result")
+                if rc and rc.get("contractAddress"):
+                    contracts.append((b["hash"], int(t["transactionIndex"], 16), rc["contractAddress"]))
         paths = ["/"] if not spec.get("mps") else ["/?PSI=PS1", "/?PSI=PS2", "/"]
         for path in paths:
-            for m, p in requests(did, head):
+            for m, p in requests(did, head, hashes, contracts):
                 out.append(((path, m, p), check.call(n.http, m, p, path)))
     finally:
         n.stop()

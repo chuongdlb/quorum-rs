@@ -144,6 +144,12 @@ pub trait Backend: Send + Sync {
     fn downloader(&self) -> Arc<dyn Downloader>;
     fn suggest_price(&self, ctx: &CallContext) -> Result<U256, ApiError>;
     fn chain_db(&self) -> Arc<dyn Database>;
+    /// Go `StateCache().TrieDB()` of the blockchain.
+    fn trie_db(&self) -> Arc<quorum_trie::Database>;
+    /// Go `stateAtTransaction(ctx, block, txIndex, 0)` followed by `statedb.StorageTrie(addr)`: the
+    /// storage trie of `addr` in the public state before transaction `tx_index` of `block`
+    /// (`None` when the account does not exist).
+    fn storage_trie_at_transaction(&self, ctx: &CallContext, block: &Block, tx_index: i64, addr: &Address) -> Result<Option<quorum_trie::SecureTrie>, ApiError>;
     fn account_manager(&self) -> Arc<Manager>;
     fn ext_rpc_enabled(&self) -> bool;
     /// Global gas cap for eth_call over rpc: DoS protection

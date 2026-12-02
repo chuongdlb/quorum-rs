@@ -12,20 +12,20 @@ from lib import ARCHIVES, PTM, GethProc, extract
 GOSRC = "/Users/henry/source/quorum"
 NS = {"PublicEthereumAPI": "eth", "PublicBlockChainAPI": "eth", "PublicTransactionPoolAPI": "eth", "PublicAccountAPI": "eth",
       "PublicFilterAPI": "eth", "PublicTxPoolAPI": "txpool", "PublicDebugAPI": "debug", "PrivateDebugAPI": "debug",
-      "PrivateAccountAPI": "personal", "PublicNetAPI": "net", "PrivateMinerAPI": "miner", "PublicMinerAPI": "miner"}
-# Go methods that are not RPC methods (unexported helpers are skipped by the capital letter; these are exported helpers)
-NOT_RPC = {"PublicEthereumAPI.GasPrice.x"}
+      "PrivateAccountAPI": "personal", "PublicNetAPI": "net", "PrivateMinerAPI": "miner", "PublicMinerAPI": "eth"}
+# subscriptions (eth_subscribe kinds), not callable methods
+SUBSCRIPTIONS = {"logs", "newHeads", "newPendingTransactions"}
 
 
 def go_methods():
     out = set()
-    for f in ("internal/ethapi/api.go", "eth/api.go", "eth/filters/api.go", "miner/stress_clique.go"):
+    for f in ("internal/ethapi/api.go", "eth/api.go", "eth/filters/api.go"):
         p = os.path.join(GOSRC, f)
         if not os.path.exists(p):
             continue
         for m in re.finditer(r"^func \(\w+ \*(\w+)\) ([A-Z]\w*)\(", open(p).read(), re.M):
             t, name = m.groups()
-            if t in NS:
+            if t in NS and not (t == "PublicFilterAPI" and name[0].lower() + name[1:] in SUBSCRIPTIONS):
                 out.add((NS[t], name[0].lower() + name[1:]))
     return sorted(out)
 

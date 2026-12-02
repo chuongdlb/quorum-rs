@@ -319,7 +319,7 @@ fn consensus_not_specified_is_fatal_like_go() {
 }
 
 /// The `eth` service's debug API (dumpBlock, privateStateRoot, defaultStateRoot, accountRange,
-/// dumpAddress, preimage) answers like Go on the private (D5) and the MPS (D6) datadirs, for the
+/// dumpAddress, preimage, getBadBlocks, storageRangeAt, getModifiedAccountsBy*) answers like Go on the private (D5) and the MPS (D6) datadirs, for the
 /// default PSI and for PS1/PS2, at latest, past, pending and missing blocks (errors included).
 #[test]
 fn eth_debug_api_matches_go() {
@@ -334,4 +334,21 @@ fn eth_debug_api_matches_go() {
     let v: serde_json::Value = serde_json::from_str(last).unwrap_or_else(|e| panic!("{e}: {stdout}"));
     assert_eq!(v["diffs"], serde_json::json!(0), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(v["answers"].as_u64().unwrap() > 100, "{last}");
+}
+
+/// Every method of the public API services of the Go sources (`func (x *PublicXxxAPI) Method`
+/// of internal/ethapi, eth, eth/filters, miner) exists on the Rust node. The only Go method that
+/// is a Gap is `debug_printBlock` (a `spew` dump of the Go struct, not reproducible).
+#[test]
+fn every_go_rpc_method_exists() {
+    if skipped("RPC method presence vs Go sources") {
+        return;
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/smoke_methods.py");
+    let out = Command::new("python3").arg(&script).arg(geth_dir()).output().expect("run python3");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let v: serde_json::Value = serde_json::from_str(stdout.lines().last().unwrap_or("")).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    assert!(v["methods"].as_u64().unwrap() > 100, "{stdout}");
+    assert_eq!(v["missing"], serde_json::json!(["debug_printBlock"]), "{stdout}");
 }

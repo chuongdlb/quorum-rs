@@ -196,6 +196,25 @@ impl Backend for ChainBackend {
         Ok(U256::ZERO)
     }
 
+    fn trie_db(&self) -> Arc<quorum_trie::Database> {
+        self.chain.state_cache().trie_db().clone()
+    }
+
+    fn storage_trie_at_transaction(&self, ctx: &CallContext, block: &Block, tx_index: i64, addr: &Address) -> Result<Option<quorum_trie::SecureTrie>, ApiError> {
+        // Go passes the `int` straight to `stateAtTransaction`; a negative index never matches
+        let idx = if tx_index < 0 { usize::MAX } else { tx_index as usize };
+        // Go `stateAtTransaction` returns the parent state for index 0 of a block without transactions
+        if idx == 0 && block.transactions().is_empty() && block.number_u64() != 0 {
+            let parent = self.chain.get_block(&block.parent_hash(), block.number_u64() - 1).ok_or_else(|| err(format!("parent {} not found", block.parent_hash().hex())))?;
+            let (statedb, repo) = self.state_at_block(&parent, 0, true)?;
+            let psm = self.chain.private_state_manager().resolve_for_user_context(ctx.private_state_identifier()).map_err(err)?;
+            repo.state_psi(&psm.id).map_err(err)?;
+            return Ok(statedb.storage_trie(addr));
+        }
+        let (_, _, statedb, _, _) = self.state_at_transaction(ctx, block, idx, 0)?;
+        Ok(statedb.storage_trie(addr))
+    }
+
     fn chain_db(&self) -> Arc<dyn Database> {
         self.db.clone()
     }
