@@ -796,6 +796,12 @@ impl Evm {
         &self.private_state
     }
 
+    /// Sets the call depth (only meaningful for tests that start a precompile directly).
+    #[doc(hidden)]
+    pub fn set_depth(&mut self, depth: i32) {
+        self.depth = depth;
+    }
+
     pub fn set_current_tx(&mut self, tx: Option<Arc<Transaction>>) {
         self.current_tx_pm = tx.as_ref().and_then(|t| t.privacy_metadata().copied());
         self.current_tx = tx;

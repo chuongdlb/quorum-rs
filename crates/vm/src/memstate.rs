@@ -79,15 +79,35 @@ struct Inner {
     access_slots: HashMap<Address, HashSet<Hash>>,
 }
 
+/// A recorded `GetNonce`/`SetNonce` call (test instrumentation, see
+/// [`MemoryStateDB::record_nonce_calls`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NonceCall {
+    Get(Address),
+    Set(Address, u64),
+}
+
 /// In-memory state database.
 #[derive(Default)]
 pub struct MemoryStateDB {
     inner: RefCell<Inner>,
+    nonce_log: RefCell<Option<Vec<NonceCall>>>,
 }
 
 impl MemoryStateDB {
     pub fn new() -> MemoryStateDB {
         Self::default()
+    }
+
+    /// Starts recording every `get_nonce` / `set_nonce` call (the in-memory counterpart of the
+    /// gomock expectations of `contracts_quorum_test.go`).
+    pub fn record_nonce_calls(&self) {
+        *self.nonce_log.borrow_mut() = Some(Vec::new());
+    }
+
+    /// Returns and clears the recorded nonce calls.
+    pub fn take_nonce_calls(&self) -> Vec<NonceCall> {
+        self.nonce_log.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     /// Marks the current state as committed: clears the journal, the refund counter, the
@@ -161,7 +181,16 @@ impl MemoryStateDB {
 
 impl AccountExtraDataStateGetter for MemoryStateDB {
     fn get_privacy_metadata(&self, addr: &Address) -> Result<Option<PrivacyMetadata>, StateError> {
-        Ok(self.inner.borrow().accounts.get(addr).and_then(|a| a.privacy.clone()))
+        // state.StateDB.GetPrivacyMetadata: (nil, nil) for a missing state object, otherwise the
+        // stateObject error when the account has no (privacy) extra data.
+        match self.inner.borrow().accounts.get(addr) {
+            None => Ok(None),
+            Some(a) => match &a.privacy {
+                Some(pm) => Ok(Some(pm.clone())),
+                None if a.managed_parties.is_empty() => Err(StateError(format!("{}: no account extra data found", addr))),
+                None => Err(StateError(format!("no privacy metadata data for contract {}", addr))),
+            },
+        }
     }
 
     fn get_managed_parties(&self, addr: &Address) -> Result<Vec<String>, StateError> {
@@ -212,10 +241,16 @@ impl MinimalApiState for MemoryStateDB {
     }
 
     fn get_nonce(&self, addr: &Address) -> u64 {
+        if let Some(l) = self.nonce_log.borrow_mut().as_mut() {
+            l.push(NonceCall::Get(*addr));
+        }
         self.inner.borrow().accounts.get(addr).map(|a| a.nonce).unwrap_or(0)
     }
 
     fn set_nonce(&self, addr: &Address, nonce: u64) {
+        if let Some(l) = self.nonce_log.borrow_mut().as_mut() {
+            l.push(NonceCall::Set(*addr, nonce));
+        }
         let mut s = self.inner.borrow_mut();
         let a = Self::get_or_new(&mut s, addr);
         let prev = std::mem::replace(&mut a.nonce, nonce);
