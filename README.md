@@ -10,6 +10,10 @@ truth for what exists; anything not listed as verified must be assumed missing.
 1. Every function of GoQuorum behaves the same in the port (same encodings, hashes, state
    roots, RPC answers, CLI, on-disk formats, wire protocols).
 2. CPU time and peak memory are at most half of the Go binary on the same workload.
+3. Backward compatibility with existing data: the port opens a data directory produced by the
+   Go version as it is (chain database, freezer, state, private state, raft logs, keystore,
+   node files) and continues from there, with no export/import or migration. Data written by
+   the port stays readable by the Go version.
 
 The mechanical pass criteria, the measurement harness and the Go baseline numbers live in
 `acceptance/`. Porting rules for contributors are in `PORTING.md`.

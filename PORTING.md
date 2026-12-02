@@ -54,6 +54,22 @@ export CARGO_TARGET_DIR=/Users/henry/source/quorum-rs/target-<your-agent-name>  
    Check a crate's real API with `cargo doc`/its source in `~/.cargo/registry` instead of guessing.
 9. Do not spawn subagents. The owner allows five subagents for the whole project and you are
    one of them. Do not idle in `sleep` loops either.
+10. Backward compatibility with existing Go data is an owner requirement, not a nice-to-have.
+    The Rust binaries must open a data directory produced by the Go binaries as it is — no
+    export/import, no migration step the Go version would not also run — and carry on from
+    the Go head: read all history and state, keep producing/validating blocks, serve the same
+    RPC answers. This covers everything under `--datadir`: `geth/chaindata` (LevelDB, every
+    key schema incl. legacy formats Go still reads: old receipt encodings, tx-lookup entry
+    versions, database version upgrades), `chaindata/ancient` (freezer), the state snapshot
+    and its journal, trie journal/clean-cache files, Quorum private state (private state
+    roots, MPS/PSI metadata, private receipts, account extra data, privacy metadata),
+    `quorum-raft-state`, `raft-wal`, `raft-snap` (etcd WAL/snapshot formats),
+    `geth/nodes` (p2p node DB), `geth/nodekey`, `keystore`, `transactions.rlp` (tx journal),
+    `static-nodes.json`, `trusted-nodes.json`, `permissioned-nodes.json`,
+    `disallowed-nodes.json`, `permission-config.json`, `LOCK` files, TOML config, and the
+    unclean-shutdown markers. Data written by Rust must remain readable by the Go binary
+    (so an operator can roll back). Every crate that reads or writes one of these must prove
+    it with a test on real Go-produced data, in both directions.
 
 ## Frozen foundation API
 
