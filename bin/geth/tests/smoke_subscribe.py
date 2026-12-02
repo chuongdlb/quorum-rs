@@ -1,8 +1,10 @@
 """eth_subscribe (newHeads, logs, newPendingTransactions) of a mining node, Go and Rust side by side
 on copies of D1 (clique). Usage: smoke_subscribe.py <dir containing the Rust geth>.
-Prints a JSON line {"compared": N, "diffs": [...]}. Hashes and times differ between the two nodes; the
-comparison is of the envelope, the key sets and the shape of every value (hex length), and of the
-values that do not depend on the time of mining (miner, difficulty, gasLimit, nonce, mixHash...)."""
+Prints a JSON line {"compared": N, "tiers": {...}, "diffs": [...]}. The comparison is of the envelope, the
+key sets, the shape of every value, the pending transaction hashes, every field of the first newHeads
+header that carries a transaction (except hash, parentHash, timestamp and extraData, which depend on
+the time of sealing) and every field of the first log object (except blockHash). If both nodes put the
+transactions into different blocks, the block-composition fields are left out and `tiers` says so."""
 import sys, json, os, shutil, socket, base64, struct, time, tempfile, re, hashlib
 WORK = tempfile.mkdtemp(prefix="geth-sub-")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -118,10 +120,33 @@ def cmp(name, x, y):
         diffs.append(name); print("DIFF", name, json.dumps(x)[:600], json.dumps(y)[:600], file=sys.stderr)
 cmp("ack", a["ack"], b["ack"])
 cmp("envelope", sorted({json.dumps(e, sort_keys=True) for e in a["envelope"]}), sorted({json.dumps(e, sort_keys=True) for e in b["envelope"]}))
+TIME_DEPENDENT = {"hash", "parentHash", "timestamp", "extraData"}   # the header is sealed at a different time
+COMPOSITION = {"number", "stateRoot", "transactionsRoot", "receiptsRoot", "gasUsed", "size", "logsBloom"}
+tiers = {}
 for key in ("newHeads", "logs", "pending"):
     cmp(key + ".count>0", bool(a[key]), bool(b[key]))
-    if a[key] and b[key]:
-        cmp(key + ".shape", shape(a[key][0]), shape(b[key][0]))
-        if key != "pending":
-            cmp(key + ".stable", {f: a[key][0].get(f) for f in STABLE if f in a[key][0]}, {f: b[key][0].get(f) for f in STABLE if f in b[key][0]})
-print(json.dumps({"compared": sum(len(a[k2]) for k2 in a), "got": {k2: [len(a[k2]), len(b[k2])] for k2 in a}, "diffs": diffs}))
+    if not (a[key] and b[key]):
+        continue
+    cmp(key + ".shape", shape(a[key][0]), shape(b[key][0]))
+    if key == "pending":
+        # the signed transactions are the same bytes: the same hashes
+        cmp("pending.hashes", sorted(set(a[key])), sorted(set(b[key])))
+    elif key == "newHeads":
+        # the head that carries the first transaction, and its parent-independent fields; when both
+        # nodes put the same transactions into the block with the same number, every other field too
+        ha = next((h for h in a[key] if h["gasUsed"] != "0x0"), None)
+        hb = next((h for h in b[key] if h["gasUsed"] != "0x0"), None)
+        cmp("newHeads.with-txs", ha is not None, hb is not None)
+        if ha and hb:
+            same_block = all(ha[f] == hb[f] for f in ("number", "gasUsed", "transactionsRoot"))
+            tiers[key] = "full" if same_block else "composition-independent"
+            skip = TIME_DEPENDENT | (set() if same_block else COMPOSITION)
+            cmp("newHeads.fields", {f: v for f, v in sorted(ha.items()) if f not in skip}, {f: v for f, v in sorted(hb.items()) if f not in skip})
+            cmp("newHeads.keys", sorted(ha), sorted(hb))
+    else:
+        la, lb = a[key][0], b[key][0]
+        same_block = la["blockNumber"] == lb["blockNumber"] and la["transactionIndex"] == lb["transactionIndex"]
+        tiers[key] = "full" if same_block else "composition-independent"
+        skip = {"blockHash"} | (set() if same_block else {"blockNumber", "transactionIndex", "logIndex"})
+        cmp("logs.fields", {f: v for f, v in sorted(la.items()) if f not in skip}, {f: v for f, v in sorted(lb.items()) if f not in skip})
+print(json.dumps({"compared": sum(len(a[k2]) for k2 in a), "got": {k2: [len(a[k2]), len(b[k2])] for k2 in a}, "tiers": tiers, "diffs": diffs}))
