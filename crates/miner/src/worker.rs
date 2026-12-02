@@ -1018,7 +1018,7 @@ impl WorkerCore {
                 quorum_log::Value::Str("tx".into()),
                 quorum_log::Value::Str(tx.hash().hex()),
                 quorum_log::Value::Str("time".into()),
-                quorum_log::Value::Plain(format!("{:?}", txn_start.elapsed())),
+                quorum_log::ToLogValue::to_log_value(&txn_start.elapsed()),
             ],
         );
         log::debug!("Transaction completed tx={} time={:?}", short(&tx.hash()), txn_start.elapsed());

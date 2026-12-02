@@ -847,7 +847,7 @@ pub fn submit_transaction(ctx: &CallContext, b: &dyn Backend, tx: &Arc<Transacti
         log::info!("Submitted contract creation hash={} from={} nonce={} contract={} value={}", tx.hash(), from, tx.nonce(), addr, tx.value());
         quorum_log::emit_checkpoint(quorum_log::TX_CREATED, vec![quorum_log::Value::Str("tx".into()), quorum_log::Value::Str(tx.hash().hex()), quorum_log::Value::Str("to".into()), quorum_log::Value::Str(addr.hex())]);
     } else {
-        log::info!("Submitted transaction hash={} from={} nonce={} recipient={:?} value={}", tx.hash(), from, tx.nonce(), tx.to(), tx.value());
+        log::info!("Submitted transaction hash={} from={} nonce={} recipient={} value={}", tx.hash(), from, tx.nonce(), tx.to().map(|a| a.hex()).unwrap_or_else(|| "<nil>".into()), tx.value());
         if let Some(to) = tx.to() {
             quorum_log::emit_checkpoint(quorum_log::TX_CREATED, vec![quorum_log::Value::Str("tx".into()), quorum_log::Value::Str(tx.hash().hex()), quorum_log::Value::Str("to".into()), quorum_log::Value::Str(to.hex())]);
         }
