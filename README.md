@@ -27,12 +27,13 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 | `crypto` (secp256k1, ECIES, blake2b F, bn256, BLS12-381, signify) | `crates/crypto` | yes, gaps listed below | Go vectors + differential data (73 tests) |
 | `params` | `crates/params` | yes, gaps listed below | Go tests + differential data (22 tests) |
 | `core/types` | `crates/types` | yes, gaps listed below | Go tests, TransactionTests fixtures (93/93 of Go's run set), byte-identical differential data (62 tests) |
-| `ethdb`, `core/rawdb` | `crates/ethdb` | in progress | not yet reviewed |
-| `trie` | `crates/trie` | in progress | not yet reviewed |
-| `core/vm` | `crates/vm` | in progress | not yet reviewed |
-| `core/state` | `crates/state` | no | no |
-| `core` (blockchain, tx pool, genesis) | `crates/core` | no | no |
-| `consensus` (ethash, clique, IBFT, QBFT) | `crates/consensus` | no | no |
+| `ethdb`, `core/rawdb` | `crates/ethdb` | yes, gaps listed below | 77 tests incl. Go interop both ways: LevelDB files, freezer (byte-identical), crash repair, lock exclusion, legacy receipt/tx-lookup formats |
+| `trie` (+ clean-cache journal) | `crates/trie` | yes, gaps listed below | 100 tests: Go vectors, TrieTests fixtures, ~510 random Go-vs-Rust scripts, Go interop on LevelDB both ways |
+| `core/vm` | `crates/vm` | yes, gaps listed below | 87 tests: Go vectors, all precompile vectors, 1,321 programs byte-identical to Go `evm --json` traces |
+| `core/state` | `crates/state` | in progress | not yet reviewed |
+| `core/state/snapshot`, `pruner` | `crates/snapshot` | in progress | no |
+| `core` (state transition, genesis so far; blockchain and tx pool not started) | `crates/core` | in progress | not yet reviewed |
+| `consensus` (ethash, clique queued; IBFT, QBFT not started) | `crates/consensus` | no | no |
 | `raft` | `crates/raft` | no | no |
 | `p2p` | `crates/p2p` | in progress | no |
 | `eth`, `les`, `light` | `crates/eth` | no | no |
@@ -51,9 +52,21 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 - Some decode error texts differ where Go prints reflection type names (`ExtractIstanbulExtra`, `ExtractQBFTExtra`, TOML/JSON syntax errors).
 - RLP decoding into `String` is lossy for non-UTF-8 bytes (use byte types where it matters).
 - Not ported: `Block.String()`, `Bloom.Big`, `common/compiler` (solc wrapper), blake2b hash constructors, `signature_nocgo.go`, ECIES on P-256/384/521, the HTTP/TLS client helpers of `common/http`, `fdlimit` on Windows.
-- `DeriveSha` is verified against Go only with a test stand-in hasher until the trie crate is reviewed.
+- EVM: only the JSON trace logger is byte-compared with Go; the struct/markdown loggers are not. The private-transaction lookup is a hook until the `private` crate exists. `abi` is not ported.
+- Trie: metrics and parallel hashing omitted; the sync bloom filter uses a different (in-memory only) hash scheme.
+- LevelDB: the store is vendored C++ LevelDB 1.22 patched to stay goleveldb-compatible; `Stat` supports a subset of properties. The Go/Rust lock exclusion is proven on macOS only; the Linux path is written but has never been compiled or run.
+- Go data compatibility so far is proven on data written by small Go programs and `geth init`, not on a data directory from a long-running node, and the freezer was exercised with small thresholds, not the production 90,000-block one.
 
-Footprint criterion: not measured yet (no runnable Rust binary).
+Footprint criterion: **not met yet.** There is no runnable node. Component measurements so far
+(agents' own runs on a loaded machine, to be redone with the acceptance harness):
+
+| Component benchmark | CPU vs Go | Peak memory vs Go |
+|---|---|---|
+| EVM, CPU-heavy loop | 0.50–0.55 | under 0.01 |
+| EVM, memory-heavy program | 0.48 | 0.31 |
+| EVM, counter loop | 0.65–0.75 | 0.05 |
+| Trie, 300k leaves | 0.59 | 0.92 |
+| LevelDB store | 0.78–0.90 | under 0.5 |
 
 ## Layout
 
