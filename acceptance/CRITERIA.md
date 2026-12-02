@@ -346,7 +346,7 @@ oracle (BASELINE.md); its on-disk output is the oracle's.
 | D7-qbft-archive | as D2 with `--gcmode archive` | as D2; recorded answers for state at every height (latest, H/2, 1) are results, not errors |
 | D8-qbft-nosnap | as D2 with `--snapshot=false` (every state read goes through the trie) | as D2 |
 | D9-qbft-unclean | `--snapshot=false`; session 1: 600 txs at 4 tx/s, clean stop past head 140; session 2: 600 more txs at 50 tx/s, `kill -9` during the load | `unclean-shutdown` marker present; Go repairs to the last persisted trie at a head `h` with 140 ≤ h ≤ head before the kill |
-| D9b-qbft-unclean-snap | as D9 with the default snapshot on | marker present; Go rewinds *below* session 1's clean head: its repair goes back to the block whose root is the snapshot disk layer (`setHeadBeyondRoot`), and that layer only moves after 4 MiB of diff layers (`aggregatorMemoryLimit`), which a chain this small never reaches, so Go recovers to a block near genesis. D9b checks that the candidate reproduces that rewind exactly; the content-volume rules of phase A do not apply to it (D9 carries the content) |
+| D9b-qbft-unclean-snap | as D9 with the default snapshot on | marker present; Go rewinds *below* session 1's clean head: when the head state is missing, Go calls `SetHeadBeyondRoot(head, snapshotDiskRoot)` (`core/blockchain.go:317-319`), and the snapshot disk layer only advances once the bottom diff layer exceeds 4 MiB (`aggregatorMemoryLimit`, `core/state/snapshot/snapshot.go:469`), which a chain this small never reaches. Observed: "Enabling snapshot recovery chainhead=2 diskbase=3", head 2 after recovery. D9b checks that the candidate reproduces that rewind exactly; the content-volume rules of phase A do not apply to it (D9 carries the content) |
 | D10-keystore-txjournal | clique, the 3,000-block W4 chain imported (history, not genesis-only), non-sealing node, 2 keystore accounts, local txs: 3 pending + 1 queued (nonce gap) in `transactions.rlp` | txpool_status 3/1 before the stop **and again after a Go restart** (journal reloaded); head ≥ 3,000 |
 
 ### 2.2 Checks per datadir (C-COMPAT), `compat/check.py --id <id> --candidate <dir>`
@@ -361,14 +361,16 @@ the mock PTM restarted on the archived store for private datadirs.
 | B (dbversion) | `DatabaseVersion` is read by Go on a separate copy before the candidate's first open | |
 | B | candidate on a copy, same flags, static, **no migration/import step**; this is the first process to open that copy | same head; every answer identical to A (canonical JSON, errors included); clean stop; `DatabaseVersion` key unchanged |
 | B′ | candidate on a copy with `geth/triecache` removed | identical to A (state not served from a loaded clean cache) |
-| C | candidate with block production on (sealing / raft minting): ≥ 10 new blocks with txs from the keystore account via `personal_sendTransaction` (+ private calls on D5/D6) | head grew by ≥ 10 (raft ≥ 5), txs mined |
+| C | candidate with block production on (sealing / raft minting): ≥ 10 new blocks with txs from the keystore account via `personal_sendTransaction` (+ private calls on D5/D6) | head grew by ≥ 10 (raft ≥ 5); **every** tx sent in the phase has a receipt with status 1 (empty blocks alone do not pass); D10: all four journal txs mined; clean stop (exit 0). Phase E applies the same receipt rule |
 | C2 | candidate restarted static on that copy: RPC script over all heights incl. new | (recorded) |
 | D | Go oracle on the candidate-written copy: `geth snapshot verify-state` (if the datadir has a snapshot), `geth snapshot traverse-state` (walks the whole head state trie), then static start + RPC script | both commands exit 0; head = candidate's head; answers identical to C2 |
 | D-reexec | Go exports the candidate's new blocks (h0+1..h1) from that copy and `geth import`s them into a fresh copy of the Go archive (PTM on the candidate-extended store) | import exits 0 and block h1 there has the same hash and stateRoot as the candidate's block h1, and (private datadirs) the same `eth_storageRoot` and counter slot of every private contract in every PSI at h1 — the block hash does not cover private state (Go re-executes every candidate block, public and private) |
 | E | Go oracle, block production on the same copy | ≥ 5 more blocks (roll-back keeps working) |
 
 The RPC script covers: `eth_blockNumber`; for heights {0, 1, 2, H/4, H/2, 3H/4, H−1, H} (+
-freezer heights F/2, F−1, F, F+1 on D1, + up to 6 evenly spaced heights that carry transactions
+freezer heights F/2, F−1, F, F+1 on D1 (F = frozen count of the archive) and H−90,000±1 (where a
+reopened node's freezer puts the boundary within seconds of start; which store answers is not
+observable over RPC, so these heights test that both stores are read, not where the split is), + up to 6 evenly spaced heights that carry transactions
 when H ≤ 5,000, found by an unrecorded scan): block by number (full txs) and by hash, header,
 tx count; up to 10 txs per block by hash and their receipts; `eth_getLogs` by address, by
 topic, unfiltered (over the whole chain when H ≤ 5,000; on D1 over [F−300, F+300] and the
@@ -433,7 +435,7 @@ tuning. Both run by the same harness with the same flags and inputs.
 
 ### 3.2 Workloads
 
-Each workload is `bench/run.py --workload <id> --bindir <dir> --runs N`; inputs are under
+Each workload is `bench/run.py --workload <id> --bin LABEL=DIR [--bin LABEL=DIR ...] --runs N` (several `--bin` are run interleaved); inputs are under
 `bench/inputs/` (small, checked in) or in `scratch/auditor/inputs/` with the sha256 recorded
 in `bench/inputs/MANIFEST.sha256`. Minimum work: every workload is sized so that the oracle
 uses at least 3 CPU-seconds per run (so the 10 ms resolution of `time` is below 0.5 %), except
@@ -520,5 +522,13 @@ for how that is handled.
 - C-COMPAT checks one datadir per scenario, built once; Go's build-time nondeterminism
   (timestamps, which txs share a block) is frozen into the archive, so it does not affect the
   comparison, but a candidate bug that depends on block shape could be missed.
+- The footprint stub controls (0.3) have been run for W1 (3 files), W2a and W2b only; W3–W6
+  against `bench/stub` have not been run. Go vs Go was run on W2a only.
+- C-COMPAT corpus gaps against PORTING rule 10: no datadir with a populated `geth/nodes`
+  (discovery DB; all nodes run `--nodiscover`), no trusted/permissioned/disallowed-nodes
+  files, no full TOML config (only `[Node.P2P]`), no `permission-config.json`, no PMT chain.
+- The archives live only in `scratch/auditor/datadirs/`; `compat/expected/*.json` are bound to
+  those exact archives (sha256 in `ARCHIVES.sha256`). Rebuilding a datadir changes its sha and
+  requires re-recording its expected file (before any Rust result is judged against it).
 - Raft C-COMPAT rows for the candidate need the 0.0.0.0 rafthttp bind (Go behaviour) to be
   approved, or a loopback-patched candidate equivalent to `gobin-raftlo`.

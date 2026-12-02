@@ -67,6 +67,12 @@ def heights_for(spec, H):
     if fz:
         # both sides of the ancient/LevelDB boundary as Go left it, and deep inside the freezer
         hs |= {10, fz // 2, fz - 1, fz, fz + 1}
+    fl = spec.get("flags", [])
+    if "--immutabilitythreshold" in fl:
+        # a reopened node freezes up to H - threshold within seconds of starting, so the live
+        # boundary during the script is there, not at the archived count
+        t = int(fl[fl.index("--immutabilitythreshold") + 1])
+        hs |= {H - t - 1, H - t, H - t + 1}
     return sorted(h for h in hs if 0 <= h <= H)
 
 
@@ -280,10 +286,17 @@ def extend(node, spec, n_blocks):
             sent.append(node.rpc(psi_path_for_key(spec, PTM_KEYS[0])).call("personal_sendTransaction", args, PASSWORD))
         i += 1
         time.sleep(0.3 if spec["engine"] == "raft" else 1.0)
-    # all sent txs mined
-    end = time.time() + 120
-    while time.time() < end and any(rpc.call("eth_getTransactionReceipt", h) is None for h in sent[-3:]):
+    # every sent tx must be mined with status 1 (otherwise empty blocks would satisfy "head grew")
+    end = time.time() + 180
+    receipts = {}
+    while time.time() < end:
+        for h in sent:
+            if receipts.get(h) is None:
+                receipts[h] = rpc.call("eth_getTransactionReceipt", h)
+        if all(receipts.get(h) is not None for h in sent):
+            break
         time.sleep(0.5)
+    node.sent_ok = bool(sent) and all(receipts.get(h) and receipts[h].get("status") == "0x1" for h in sent)
     return H0, int(rpc.call("eth_blockNumber"), 16), sent
 
 
@@ -430,6 +443,7 @@ def main():
             n = start(cgeth, spec, dataB, os.path.join(work, "C"), "mine", ptm, "C")
             try:
                 h0, h1, sent = extend(n, spec, 10)
+                sent_ok_C = n.sent_ok
                 jtx = spec.get("facts", {}).get("local_txs") or []
                 if jtx:
                     # D10: the txs reloaded from transactions.rlp must be mined: nonces 0-2 at once,
@@ -444,6 +458,7 @@ def main():
             if ptm:
                 ptm.stop()
         ph["C"] = {"from": h0, "to": h1, "txs": len(sent), "extended_10": h1 >= h0 + 10 or (spec["engine"] == "raft" and h1 >= h0 + 5),
+                   "all_txs_mined_status1": sent_ok_C,
                    "journal_txs_mined": journal_ok,
                    "stop_exit": rcC}
         # C2: candidate static reread
@@ -468,13 +483,17 @@ def main():
             n = start(ogeth, spec, dataB, os.path.join(work, "E"), "mine", ptm, "E")
             try:
                 e0, e1, _ = extend(n, spec, 5)
+                sent_ok_E = n.sent_ok
             finally:
                 n.stop()
         finally:
             if ptm:
                 ptm.stop()
-        ph["E"] = {"from": e0, "to": e1, "extended_5": e1 >= e0 + 5 or (spec["engine"] == "raft" and e1 > e0)}
+        ph["E"] = {"from": e0, "to": e1, "extended_5": e1 >= e0 + 5 or (spec["engine"] == "raft" and e1 > e0),
+                   "all_txs_mined_status1": sent_ok_E}
         ok = (ph["B"]["same_head"] and ph["B"]["answers_equal"] and ph["B"]["dbversion_unchanged"]
+              and ph["B"]["stop_exit"] == 0 and ph["C"]["stop_exit"] == 0
+              and ph["C"]["all_txs_mined_status1"] and ph["E"]["all_txs_mined_status1"]
               and ph["B2_no_triecache"]["answers_equal"] and ph["B2_no_triecache"]["same_head"]
               and ph["C"]["extended_10"] and ph["C"]["journal_txs_mined"] and ph["D"]["same_head_as_candidate"] and ph["D"]["answers_equal_candidate"]
               and ph["D"]["reexec"]["same_hash"]

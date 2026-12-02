@@ -56,7 +56,11 @@
   ],
   "raft_wal_files": [
    "0000000000000000-0000000000000000.wal"
-  ]
+  ],
+  "snapshot_root_key": [
+   "key 0x536e617073686f74526f6f74: 0x92143c20548ac02a05a35a2ba7dea7439ea98d968e6fbce537061ac87eb23183"
+  ],
+  "snapshot_root_key_note": "checked after the build on an extracted copy (make_datadirs.py asserts it for new builds)"
  },
  "p2pport": 62150,
  "raftlo": true,

@@ -107,7 +107,11 @@
     78,
     "0x0000000000000000000000000000000000000000000000000000000000000003"
    ]
-  }
+  },
+  "snapshot_root_key": [
+   "key 0x536e617073686f74526f6f74: 0x9e527c3828e4b517f4275bb1b2f24f6ee66b3578758cea03bfe6258293200d13"
+  ],
+  "snapshot_root_key_note": "checked after the build on an extracted copy (make_datadirs.py asserts it for new builds)"
  },
  "mps": true,
  "ptm": true

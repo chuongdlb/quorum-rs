@@ -52,6 +52,10 @@
   ],
   "frozen_items": 0,
   "keystore_files": 2,
-  "oracle_head": 163
+  "oracle_head": 163,
+  "snapshot_root_key": [
+   "key 0x536e617073686f74526f6f74: 0x2f204f2d35ec13b28cd420e4a3ea7ce61d40a2af4cc23c00e1f07215d92b3d02"
+  ],
+  "snapshot_root_key_note": "checked after the build on an extracted copy (make_datadirs.py asserts it for new builds)"
  }
 }

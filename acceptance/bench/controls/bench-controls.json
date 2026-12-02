@@ -1,0 +1,54 @@
+{
+ "date": "2026-12-02",
+ "digests": {
+  "W1": {
+   "go": [
+    "d476c9e1c552ab38626cddd98fa5ee53d02726c64ed66ba4f68f6ecd23b05d63"
+   ],
+   "stub": [
+    "1838b85c58c7e72465843548eb8096e6f8c6946c6afa7d75026e0f1caacd6ae6"
+   ],
+   "stubc": [
+    "a7b6cfb0c8a919050fb0bf033a401fee3a56b9cf4fa4171eaa15ad767957bfc7"
+   ]
+  },
+  "W2a": {
+   "go": [
+    "a9b0b58530aeafd58b57025d16ef7fad2122e35395d50c2b094a2c3f93bd4c57"
+   ],
+   "stub": [
+    "7ff8654d726139af35e2df418550d334bb6cf79e8952b2423259106382902352"
+   ],
+   "stubc": [
+    "0a8fc16c192b2a2f9ce1304f913a87e6e8ff7caabb247fc1d048ca8f19d04d89"
+   ]
+  },
+  "W2b": {
+   "go": [
+    "49aa894f25e3f592f85bd74fc6ac08032f5b0cb9bf6618a7e90719a4b581e0e6"
+   ],
+   "stub": [
+    "7ff8654d726139af35e2df418550d334bb6cf79e8952b2423259106382902352"
+   ],
+   "stubc": [
+    "0a8fc16c192b2a2f9ce1304f913a87e6e8ff7caabb247fc1d048ca8f19d04d89"
+   ]
+  }
+ },
+ "note": "CRITERIA 0.3 controls for bench/: stub = bench/stub (prints nothing), stubc = bench/stub-constant; W1 with --file-limit 3, 2 runs per label; machine load avg ~70 so every run is 'noisy' and only the digest gate (checked over all runs) decides the stub rows. Raw run records: scratch/auditor/bench-controls/.",
+ "verdicts": {
+  "W1 stub": "FAIL: candidate runs [0, 1] errored or produced a different functional digest",
+  "W1 stubc": "FAIL: candidate runs [0, 1] errored or produced a different functional digest",
+  "W2a go-vs-go (--allow-noisy, 5+5)": {
+   "metrics": {
+    "cpu_s": "INVALID (oracle spread 2.375 > 1.15)",
+    "rss_max_bytes": "FAIL (cand max 159322112 / oracle min 148328448 = 1.074; medians 149733376/157630464)"
+   },
+   "verdict": "FAIL"
+  },
+  "W2a stub": "FAIL: candidate runs [0, 1] errored or produced a different functional digest",
+  "W2a stubc": "FAIL: candidate runs [0, 1] errored or produced a different functional digest",
+  "W2b stub": "FAIL: candidate runs [0, 1] errored or produced a different functional digest",
+  "W2b stubc": "FAIL: candidate runs [0, 1] errored or produced a different functional digest"
+ }
+}

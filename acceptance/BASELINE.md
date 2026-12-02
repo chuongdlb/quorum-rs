@@ -98,7 +98,7 @@ byte-for-byte (oracle determinism).
 
 | Datadir | extra flags | head Go reopens at | frozen blocks | recorded answers | of which errors (all "missing trie node"-class pruned-state reads or by-design errors, see the per-method tally in the file) |
 |---|---|---:|---:|---:|---:|
-| D1-clique-freezer | `--immutabilitythreshold 90000` | 100,150 | 10,122 | 223 | 41 |
+| D1-clique-freezer | `--immutabilitythreshold 90000` | 100,150 | 10,122 | 259 | 41 |
 | D2-qbft-full-snap | | 163 | 0 | 195 | 20 |
 | D3-ibft | | 163 | 0 | 195 | 20 |
 | D4-raft | | 449 | 0 | 191 | 41 |
@@ -110,7 +110,7 @@ byte-for-byte (oracle determinism).
 | D9b-qbft-unclean-snap | | 2 (killed at 166; clean head before was 153) | 0 | 86 | 0 |
 | D10-keystore-txjournal | | 3,000 (+3 pending, 1 queued) | 0 | 216 | 41 |
 
-Go oracle as candidate, all phases, with the final harness (`compat/run_all.py`, summary in
+Go oracle as candidate, all phases, with the final harness (incl. the every-tx-mined and clean-stop rules; `compat/run_all.py`, summary in
 `compat/controls/go-oracle-as-candidate.summary.json`; raft with `gobin-raftlo` on both sides):
 
 | Datadir | pass | A_equals_committed | head | B_answers_equal | B2_answers_equal | C_extended | D_answers_equal | D_reexec_same | E_extended |

@@ -150,7 +150,11 @@ auditor; worker-reported results do not count (CRITERIA 0.6).
 
 Harness controls (2026-12-02): Go oracle as candidate PASSES all 11 datadirs
 (`compat/controls/go-oracle-as-candidate.summary.json`); `bench/stub` and
-`compat/mutants/fresh-db` FAIL (see BASELINE.md). Rust: no `geth` binary yet, so every row is `no`.
+`compat/mutants/fresh-db` FAIL (`compat/controls/stub.summary.json`, `fresh-db.summary.json`;
+`no-ptm-D5.json`: fails at node start). Rust: no `geth` binary yet, so every row is `no`.
+Footprint harness controls: `bench/controls/bench-controls.json` (stub / stub-constant FAIL
+W1, W2a, W2b on the digest; Go vs Go on W2a FAILS the 0.5 rule; node workloads W3–W6 not yet
+run against a stub).
 
 | Datadir | Ported | Check | Evidence |
 |---|---|---|---|

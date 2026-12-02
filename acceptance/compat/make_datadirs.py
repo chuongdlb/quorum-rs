@@ -300,6 +300,12 @@ def invariants(did, spec, geth, archive_path, workdir):
             rc, out = run([geth, "--datadir", data, "--ipcdisable", "db", "get", "0x" + b"unclean-shutdown".hex()], spec)
             f["unclean_marker"] = [l for l in out.splitlines() if l.startswith("key ")]
             assert f["unclean_marker"], "no unclean-shutdown marker"
+        rc, out = run([geth, "--datadir", data, "--ipcdisable", "db", "get", "0x" + b"SnapshotRoot".hex()], spec)
+        f["snapshot_root_key"] = [l for l in out.splitlines() if l.startswith("key ")]
+        if "--snapshot=false" in spec.get("flags", []):
+            assert not f["snapshot_root_key"], "snapshot root present although --snapshot=false"
+        else:
+            assert f["snapshot_root_key"], "no snapshot root although the snapshot is on"
         rc, out = run([geth, "--datadir", data, "--ipcdisable", "db", "inspect"], spec, timeout=3600)
         assert rc == 0, out[-2000:]
         f["db_inspect"] = [l for l in out.splitlines() if l.startswith("|") and "|" in l[1:]]

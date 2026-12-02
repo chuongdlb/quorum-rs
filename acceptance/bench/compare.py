@@ -45,6 +45,15 @@ def evaluate(doc, olab, clab, allow_noisy):
             out["discarded"].append({"label": r["label"], "run": r["run"], "why": why})
         else:
             keep.append(r)
+    # Function gates footprint (CRITERIA 0.4): a wrong functional digest is a FAIL even in a run
+    # that is discarded as noisy, so it is checked over all runs before the noise rules.
+    allO = [r for r in runs if r["label"] == olab and ok_run(r)]
+    allC = [r for r in runs if r["label"] == clab]
+    if allO and len({r["digest"] for r in allO}) == 1:
+        bad_all = [r["run"] for r in allC if not ok_run(r) or r["digest"] != allO[0]["digest"]]
+        if bad_all:
+            out["verdict"] = f"FAIL: candidate runs {bad_all} errored or produced a different functional digest"
+            return out
     O = [r for r in keep if r["label"] == olab]
     C = [r for r in keep if r["label"] == clab]
     if len(O) < 5 or len(C) < 5:

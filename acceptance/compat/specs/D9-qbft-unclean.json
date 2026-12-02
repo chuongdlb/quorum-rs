@@ -55,6 +55,8 @@
   "keystore_files": 2,
   "oracle_head": 154,
   "rewound": true,
+  "snapshot_root_key": [],
+  "snapshot_root_key_note": "checked after the build on an extracted copy (make_datadirs.py asserts it for new builds)",
   "unclean_marker": [
    "key 0x756e636c65616e2d73687574646f776e: 0xc780c5846b0f9dee"
   ]
