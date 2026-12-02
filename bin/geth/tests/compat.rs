@@ -286,3 +286,34 @@ fn send_transaction_async_callbacks_match_go() {
     // the notification's body has no id
     assert!(v["callbacks"][2][1].as_str().unwrap().starts_with("{\"txHash\""), "{last}");
 }
+
+/// A genesis without clique/istanbul/ibft/qbft (plain ethash) and no `--raft`: Go's
+/// `quorumValidateConsensus` is fatal ("Consensus not specified. Exiting!!"), also with `--mine`,
+/// so `--mine` on ethash cannot be run on Quorum. The Rust binary must stop the same way.
+#[test]
+fn consensus_not_specified_is_fatal_like_go() {
+    if skipped("consensus not specified vs Go") {
+        return;
+    }
+    let genesis = r#"{"config":{"chainId":1337,"homesteadBlock":0,"eip150Block":0,"eip155Block":0,"eip158Block":0,"byzantiumBlock":0,"constantinopleBlock":0,"petersburgBlock":0,"istanbulBlock":0},"difficulty":"0x1","gasLimit":"0x47b760","alloc":{}}"#;
+    let gpath = tmp("ns-genesis").with_extension("json");
+    std::fs::write(&gpath, genesis).unwrap();
+    let mut results = Vec::new();
+    for (label, bin) in [("go", GO_GETH), ("rust", env!("CARGO_BIN_EXE_geth"))] {
+        assert!(Path::new(bin).exists(), "missing {bin}");
+        let d = tmp(&format!("ns-{label}"));
+        let i = Command::new(bin).arg("--datadir").arg(&d).arg("init").arg(&gpath).env("PRIVATE_CONFIG", "ignore").output().unwrap();
+        assert!(i.status.success(), "{label} init: {}", String::from_utf8_lossy(&i.stderr));
+        let o = Command::new(bin)
+            .arg("--datadir").arg(&d)
+            .args(["--nodiscover", "--ipcdisable", "--nat", "none", "--networkid", "1337", "--port", "0", "--mine", "--miner.threads", "1", "--miner.etherbase", "0x0000000000000000000000000000000000000001", "--nousb"])
+            .env("PRIVATE_CONFIG", "ignore")
+            .output().unwrap();
+        let err = String::from_utf8_lossy(&o.stderr).to_string();
+        results.push((label, o.status.code(), err.lines().any(|l| l.contains("Fatal: Consensus not specified. Exiting!!"))));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    let _ = std::fs::remove_file(&gpath);
+    assert_eq!(results[0].1, results[1].1, "exit codes differ: {results:?}");
+    assert!(results.iter().all(|r| r.2 && r.1 != Some(0)), "{results:?}");
+}
