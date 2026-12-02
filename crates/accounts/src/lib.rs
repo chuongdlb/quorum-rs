@@ -6,6 +6,7 @@
 //! Go's blocking channel/goroutine style is kept: wallet and backend traits are synchronous
 //! and a [`event::Feed`] built on bounded `std::sync::mpsc` channels delivers wallet events.
 
+pub mod abi;
 pub mod error;
 pub mod event;
 pub mod ethereum;

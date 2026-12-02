@@ -196,3 +196,13 @@ fn invalid_byte(c: u8) -> Error {
         Error::Other(format!("encoding/hex: invalid byte: U+{:04X}", c))
     }
 }
+
+/// Go `strconv.Atoi` with its error text.
+pub fn go_atoi(s: &str) -> Result<i64, String> {
+    let syntax = || format!("strconv.Atoi: parsing {:?}: invalid syntax", s);
+    let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(syntax());
+    }
+    s.parse::<i64>().map_err(|_| format!("strconv.Atoi: parsing {:?}: value out of range", s))
+}

@@ -6,7 +6,7 @@ mod file_cache;
 mod key;
 mod passphrase;
 mod presale;
-mod util;
+pub(crate) mod util;
 mod wallet;
 #[cfg(test)]
 mod tests;
@@ -17,7 +17,7 @@ pub use key::{
     new_key, new_key_for_direct_icap, new_key_from_ecdsa, store_new_key, write_key_file, write_temporary_key_file, Key,
     KeyStoreBackend, VERSION,
 };
-pub use passphrase::{
+pub use passphrase::{first_json_value, 
     aes_cbc_decrypt, aes_ctr_xor, decrypt_data_v3, decrypt_key, decrypt_key_raw, encrypt_data_v3, encrypt_key, pkcs7_unpad, store_key,
     CipherParamsJson, CryptoJson, KeyStorePassphrase, KeyStorePlain, KEY_HEADER_KDF, LIGHT_SCRYPT_N, LIGHT_SCRYPT_P,
     STANDARD_SCRYPT_N, STANDARD_SCRYPT_P,
