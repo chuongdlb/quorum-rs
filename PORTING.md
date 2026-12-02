@@ -52,6 +52,8 @@ export CARGO_TARGET_DIR=/Users/henry/source/quorum-rs/target-<your-agent-name>  
    serde, an on-disk LevelDB-format store). Anything GoQuorum modified relative to upstream
    Ethereum (EVM, state, transactions, consensus, p2p handlers, RPC APIs) is hand-ported.
    Check a crate's real API with `cargo doc`/its source in `~/.cargo/registry` instead of guessing.
+9. Do not spawn subagents. The owner allows five subagents for the whole project and you are
+   one of them. Do not idle in `sleep` loops either.
 
 ## Frozen foundation API
 
