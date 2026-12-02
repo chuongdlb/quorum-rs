@@ -25,3 +25,5 @@ pub mod permission;
 pub mod state_prefetcher;
 pub mod state_processor;
 pub mod tx_cacher;
+pub mod chain_makers;
+pub mod bloombits;
