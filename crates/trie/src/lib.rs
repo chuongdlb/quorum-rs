@@ -30,7 +30,7 @@ pub use iterator::{new_difference_iterator, new_union_iterator, Iterator, NodeIt
 pub use secure_trie::SecureTrie;
 pub use stacktrie::{CommitDisabled, StackDb, StackTrie};
 pub use proof::{verify_proof, verify_range_proof, ProofError};
-pub use sync::{new_sync_path, SyncCallback, SyncError, SyncPath, SyncResult, TrieSync};
+pub use sync::{new_sync_path, AfterChildren, SyncCallback, SyncError, SyncPath, SyncResult, TrieSync};
 pub use sync_bloom::SyncBloom;
 
 #[cfg(test)]

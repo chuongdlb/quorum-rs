@@ -136,3 +136,33 @@ fn test_stacktrie_serialization() {
     }
     assert_eq!(st.hash(), nt.hash());
 }
+
+/// Not in Go: `StackTrie` implements `types.TrieHasher`, so `types.derive_sha` (Go `DeriveSha`)
+/// and `Block::new` can take it directly. The root must equal that of a regular trie holding
+/// `rlp(index) -> item`, across the 0x7f/0x80 index boundary where DeriveSha reorders inserts.
+#[test]
+fn test_stacktrie_as_trie_hasher() {
+    struct List(Vec<Vec<u8>>);
+    impl quorum_types::DerivableList for List {
+        fn len(&self) -> usize {
+            self.0.len()
+        }
+        fn encode_index(&self, i: usize, w: &mut Vec<u8>) {
+            w.extend_from_slice(&self.0[i]);
+        }
+    }
+    for n in [0usize, 1, 2, 127, 128, 129, 300] {
+        let list = List((0..n).map(|i| format!("item-{i}").repeat(1 + i % 7).into_bytes()).collect());
+        let mut st = StackTrie::new(None);
+        let h: &mut dyn quorum_types::TrieHasher = &mut st;
+        let got = quorum_types::derive_sha(&list, h);
+
+        let mut reference = Trie::new(Hash::ZERO, mem_db()).unwrap();
+        for (i, item) in list.0.iter().enumerate() {
+            let mut key = Vec::new();
+            quorum_rlp::append_uint_be(&mut key, &(i as u64).to_be_bytes());
+            reference.try_update(&key, item).unwrap();
+        }
+        assert_eq!(got, reference.hash(), "n={n}");
+    }
+}

@@ -441,3 +441,186 @@ fn test_sync_bloom_init_and_close() {
     bloom.close();
     assert!(bloom.contains(&absent.0), "uninited bloom answers true");
 }
+
+// ---- after_children hook (Rust-only; the Go callback calls AddSubTrie/AddCodeEntry itself) ----
+
+enum Registered {
+    Sub { root: Hash, path: Vec<u8>, parent: Hash },
+    Code { hash: Hash, path: Vec<u8>, parent: Hash },
+}
+
+/// Builds a "state-like" two level trie: the outer trie maps hashed keys to either the root of
+/// an inner trie or the hash of a code blob, mirroring what an account leaf callback does in
+/// `core/state/sync.go` (`AddSubTrie(obj.Root, ...)` / `AddCodeEntry(obj.CodeHash, ...)`).
+/// Note a node holds at most one value child (leaf callbacks are per value node, and state
+/// keys are 32 bytes so nothing is embedded): with a single entry the root itself is the node
+/// whose callback registers the sub-trie/code, which is the case the hook exists for.
+/// Returns the source database, the outer trie, the inner tries' contents and the code blobs.
+#[allow(clippy::type_complexity)]
+fn make_two_level_trie(
+    kinds: &[bool], // true: the entry is a code blob, false: an inner trie
+) -> (Arc<Database>, SecureTrie, Vec<(Hash, HashMap<Vec<u8>, Vec<u8>>)>, HashMap<Hash, Vec<u8>>) {
+    let triedb = mem_db();
+    let mut outer = SecureTrie::new(Hash::ZERO, triedb.clone()).unwrap();
+    let mut inner = Vec::new();
+    let mut codes = HashMap::new();
+    for (i, &is_code) in kinds.iter().enumerate() {
+        let key = left_pad(&[9, i as u8], 32);
+        if !is_code {
+            let mut t = SecureTrie::new(Hash::ZERO, triedb.clone()).unwrap();
+            let mut content = HashMap::new();
+            for j in 0u8..40 {
+                let (k, v) = (left_pad(&[i as u8, j], 32), vec![i as u8, j, 7]);
+                t.update(&k, &v);
+                content.insert(k, v);
+            }
+            let root = t.commit(None);
+            outer.update(&key, &root.0);
+            inner.push((root, content));
+        } else {
+            let code = vec![0x60, i as u8, 0x60, 0x00, 0xf3];
+            let h = quorum_common::keccak256(&code);
+            outer.update(&key, &h.0);
+            codes.insert(h, code);
+        }
+    }
+    outer.commit(None);
+    (triedb, outer, inner, codes)
+}
+
+/// Installs the callback + hook pair on a scheduler for the outer trie of `make_two_level_trie`.
+fn two_level_sync(root: Hash, disk: &Arc<MemoryDb>, codes: &HashMap<Hash, Vec<u8>>) -> TrieSync {
+    let pending: Arc<std::sync::Mutex<Vec<Registered>>> = Arc::default();
+    let known_codes: Arc<HashSet<Hash>> = Arc::new(codes.keys().copied().collect());
+    let (p, k) = (pending.clone(), known_codes);
+    let callback: crate::sync::SyncCallback = Arc::new(move |_paths, path, value, parent| {
+        let h = Hash::from_slice(value);
+        let mut p = p.lock().unwrap();
+        if k.contains(&h) {
+            p.push(Registered::Code { hash: h, path: path.to_vec(), parent });
+        } else {
+            p.push(Registered::Sub { root: h, path: path.to_vec(), parent });
+        }
+        Ok(())
+    });
+    let mut sched = TrieSync::new(root, disk.clone(), Some(callback), new_bloom(disk));
+    sched.after_children = Some(Arc::new(move |ts: &mut TrieSync| {
+        for r in std::mem::take(&mut *pending.lock().unwrap()) {
+            match r {
+                Registered::Sub { root, path, parent } => ts.add_sub_trie(root, &path, parent, None),
+                Registered::Code { hash, path, parent } => ts.add_code_entry(hash, &path, parent),
+            }
+        }
+    }));
+    sched
+}
+
+/// A node whose only child is a leaf (so `children` returns no requests) must not be committed
+/// while the leaf callback registered a sub-trie or a code entry under it: without the hook the
+/// "no requests and deps == 0" test would fire before the registration is visible.
+#[test]
+fn test_after_children_defers_parent_commit() {
+    for is_code in [false, true] {
+        let (src_db, mut outer, inner, codes) = make_two_level_trie(&[is_code]);
+        assert_eq!((inner.len(), codes.len()), if is_code { (0, 1) } else { (1, 0) });
+        let disk = Arc::new(MemoryDb::new());
+        let mut sched = two_level_sync(outer.hash(), &disk, &codes);
+
+        let (nodes, _, _) = sched.missing(10);
+        assert_eq!(nodes, vec![outer.hash()]);
+        sched.process(SyncResult { hash: nodes[0], data: node_data(&src_db, &nodes[0]) }).unwrap();
+
+        // The outer root is still pending together with what hangs off it, and nothing may
+        // have been committed yet.
+        assert_eq!(sched.pending(), 2, "is_code={is_code}: root + registered entry");
+        let batch = disk.new_batch();
+        sched.commit_batch(&*batch).unwrap();
+        batch.write().unwrap();
+        assert!(disk.get(&outer.hash().0).is_err(), "outer root committed before its children");
+
+        // Serve the registered entry; only then does the root go through.
+        loop {
+            let (nodes, _, codes_req) = sched.missing(100);
+            if nodes.is_empty() && codes_req.is_empty() {
+                break;
+            }
+            let mut results = vec![];
+            for h in &nodes {
+                results.push(SyncResult { hash: *h, data: node_data(&src_db, h) });
+            }
+            for h in &codes_req {
+                results.push(SyncResult { hash: *h, data: codes[h].clone() });
+            }
+            process_all(&mut sched, results);
+        }
+        assert_eq!(sched.pending(), 0);
+        commit_sched(&mut sched, &disk);
+        assert!(disk.get(&outer.hash().0).is_ok());
+        for (h, code) in &codes {
+            assert_eq!(quorum_ethdb::rawdb::read_code(&*disk, h), *code);
+        }
+        let triedb = Database::new(disk.clone());
+        for (root, content) in &inner {
+            check_trie_contents(&triedb, *root, content);
+        }
+    }
+}
+
+/// Full two-level sync with many inner tries and codes: every inner trie and every code blob
+/// arrives, and the destination passes the same consistency checks as the plain trie tests.
+#[test]
+fn test_after_children_two_level_sync() {
+    let (src_db, mut outer, inner, codes) = make_two_level_trie(&(0..40).map(|i| i % 2 == 1).collect::<Vec<_>>());
+    let disk = Arc::new(MemoryDb::new());
+    let triedb = Database::new(disk.clone());
+    let mut sched = two_level_sync(outer.hash(), &disk, &codes);
+
+    loop {
+        let (nodes, _, codes_req) = sched.missing(7);
+        if nodes.is_empty() && codes_req.is_empty() {
+            break;
+        }
+        let mut results = vec![];
+        for h in &nodes {
+            results.push(SyncResult { hash: *h, data: node_data(&src_db, h) });
+        }
+        for h in &codes_req {
+            results.push(SyncResult { hash: *h, data: codes[h].clone() });
+        }
+        process_all(&mut sched, results);
+        commit_sched(&mut sched, &disk);
+    }
+    assert_eq!(sched.pending(), 0);
+    check_trie_consistency(&triedb, outer.hash()).unwrap();
+    for (root, content) in &inner {
+        check_trie_contents(&triedb, *root, content);
+    }
+    for (h, code) in &codes {
+        assert_eq!(quorum_ethdb::rawdb::read_code(&*disk, h), *code);
+    }
+}
+
+/// The hook also runs when a leaf callback fails after registering something: in Go the
+/// registration (`AddSubTrie`) already took effect when the callback returned the error.
+#[test]
+fn test_after_children_runs_on_callback_error() {
+    let (src_db, mut outer, _inner, _codes) = make_two_level_trie(&[true]);
+    let disk = Arc::new(MemoryDb::new());
+    let pending: Arc<std::sync::Mutex<Vec<Hash>>> = Arc::default();
+    let p = pending.clone();
+    let callback: crate::sync::SyncCallback = Arc::new(move |_paths, _path, value, _parent| {
+        p.lock().unwrap().push(Hash::from_slice(value));
+        Err("boom".into())
+    });
+    let mut sched = TrieSync::new(outer.hash(), disk.clone(), Some(callback), new_bloom(&disk));
+    let root = outer.hash();
+    sched.after_children = Some(Arc::new(move |ts: &mut TrieSync| {
+        for h in std::mem::take(&mut *pending.lock().unwrap()) {
+            ts.add_code_entry(h, &[], root);
+        }
+    }));
+    let (nodes, _, _) = sched.missing(1);
+    let err = sched.process(SyncResult { hash: nodes[0], data: node_data(&src_db, &nodes[0]) });
+    assert!(matches!(err, Err(crate::sync::SyncError::Callback(_))), "got {err:?}");
+    assert_eq!(sched.pending(), 2, "root + the entry registered before the callback failed");
+}

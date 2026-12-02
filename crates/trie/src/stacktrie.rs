@@ -534,3 +534,17 @@ fn gob_decode(r: &mut Reader<'_>) -> Option<Header> {
         return Some(out);
     }
 }
+
+/// Go `types.TrieHasher` (the interface `StackTrie` is passed as to `types.DeriveSha` and
+/// `types.NewBlock`).
+impl quorum_types::TrieHasher for StackTrie {
+    fn reset(&mut self) {
+        StackTrie::reset(self)
+    }
+    fn update(&mut self, key: &[u8], value: &[u8]) {
+        StackTrie::update(self, key, value)
+    }
+    fn hash(&mut self) -> Hash {
+        StackTrie::hash(self)
+    }
+}

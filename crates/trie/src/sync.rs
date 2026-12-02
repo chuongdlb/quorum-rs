@@ -138,7 +138,18 @@ pub struct TrieSync {
     fetches: HashMap<i64, i64>,
     /// Bloom filter for fast state existence checks
     bloom: Option<Arc<SyncBloom>>,
+    /// Rust-only hook, run by `process` right after the children of a node have been
+    /// examined (so after every leaf callback of that node has run) and before the node's
+    /// commit decision. Go's leaf callback closes over the `*Sync` and calls `AddSubTrie` /
+    /// `AddCodeEntry` directly while `children` runs; a Rust callback cannot borrow the
+    /// scheduler it is called from, so it records what it wants registered and this hook
+    /// replays it through `add_sub_trie` / `add_code_entry`. The requested node is still in
+    /// `node_reqs` at that point, exactly as in Go, so it can be named as the parent.
+    pub after_children: Option<AfterChildren>,
 }
+
+/// Type of [`TrieSync::after_children`].
+pub type AfterChildren = Arc<dyn Fn(&mut TrieSync) + Send + Sync>;
 
 impl TrieSync {
     /// Go `NewSync`: creates a new trie data download scheduler.
@@ -156,6 +167,7 @@ impl TrieSync {
             queue: Prque::new(None),
             fetches: HashMap::new(),
             bloom,
+            after_children: None,
         };
         ts.add_sub_trie(root, &[], Hash::ZERO, callback);
         ts
@@ -301,7 +313,13 @@ impl TrieSync {
                 *req.data.lock().unwrap() = Some(result.data);
 
                 // Create and schedule a request for all the children nodes
-                let requests = self.children(&req, &node)?;
+                // (the hook also runs when a callback failed: Go keeps whatever the callback
+                // registered before it returned the error)
+                let requests = self.children(&req, &node);
+                if let Some(hook) = self.after_children.clone() {
+                    hook(self);
+                }
+                let requests = requests?;
                 if requests.is_empty() && req.deps.load(Ordering::SeqCst) == 0 {
                     self.commit(&req);
                 } else {
