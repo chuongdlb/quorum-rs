@@ -98,6 +98,7 @@ impl RequestOp {
     pub(crate) async fn wait(self: &Arc<Self>, ctx: &Context, c: &ClientInner) -> Result<Option<Message>, Error> {
         let mut rx = self.rx.lock().await;
         tokio::select! {
+            biased;
             _ = ctx.done() => {
                 // Send the timeout to dispatch so it can remove the request IDs.
                 if !c.is_http {
@@ -112,6 +113,9 @@ impl RequestOp {
                     None => Ok(None),
                 },
             },
+            // The dispatch loop has quit: a request registered after that (the event queue is
+            // unbounded, unlike Go's unbuffered reqInit) would never be answered or closed.
+            _ = c.closing().cancelled() => Err(Error::ClientQuit),
         }
     }
 }

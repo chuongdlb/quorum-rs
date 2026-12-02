@@ -530,7 +530,7 @@ impl Server {
 
     /// Quorum `authenticateHttpRequest`: authenticates the HTTP request and populates the
     /// security context of the codec for the subsequent authorization checks.
-    pub(crate) async fn authenticate_http_request(&self, headers: &HeaderMap, query: Option<&str>, codec: &dyn Codec) {
+    pub async fn authenticate_http_request(&self, headers: &HeaderMap, query: Option<&str>, codec: &dyn Codec) {
         let sec = SecurityContext { is_multitenant: self.is_multitenant(), ..Default::default() };
         let manager = self.authentication_manager();
         let sec = authenticate_http_request(sec, headers, query, &*manager).await;

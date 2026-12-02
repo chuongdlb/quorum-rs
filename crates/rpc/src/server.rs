@@ -76,6 +76,11 @@ impl Server {
         server
     }
 
+    /// The service registry of the server.
+    pub fn services(&self) -> &ServiceRegistry {
+        &self.services
+    }
+
     /// Go `RegisterName`: adds the methods and subscriptions of `svc` under `name`.
     pub fn register_name(&self, name: &str, svc: &Service) -> Result<(), Error> {
         self.services.register_name(name, svc)
@@ -84,6 +89,16 @@ impl Server {
     /// Registers the service of an [`Api`] under its namespace.
     pub fn register_api(&self, api: &Api) -> Result<(), Error> {
         self.register_name(&api.namespace, &api.service)
+    }
+
+    /// Replaces the generator of subscription IDs (Go tests assign `server.idgen`).
+    pub fn set_id_generator(&mut self, idgen: IdGen) {
+        self.idgen = idgen;
+    }
+
+    /// Replaces the authentication manager (Go tests assign `server.authenticationManager`).
+    pub fn set_authentication_manager(&self, m: Arc<dyn AuthenticationManager>) {
+        *self.authentication_manager.lock().unwrap() = m;
     }
 
     /// Quorum `EnableMultitenancy`.

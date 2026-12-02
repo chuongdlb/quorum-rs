@@ -110,6 +110,10 @@ pub struct ClientInner {
 }
 
 impl ClientInner {
+    pub(crate) fn closing(&self) -> &CancellationToken {
+        &self.shared.closing
+    }
+
     pub(crate) fn send_timeout(&self, op: Arc<RequestOp>) {
         let _ = self.events.send(Event::Timeout(op));
     }
@@ -156,7 +160,7 @@ impl Client {
 
     /// Go `newClient`: dials with `connect` and enriches the client with the PSI provider of
     /// the init context.
-    pub(crate) async fn new_client(initctx: &Context, connect: ReconnectFn) -> Result<Client, Error> {
+    pub async fn new_client(initctx: &Context, connect: ReconnectFn) -> Result<Client, Error> {
         let conn = connect(initctx.clone()).await?;
         let c = Client::init(conn, random_id_generator(), Arc::new(ServiceRegistry::new()), Some(connect), None);
         match initctx.psi_provider() {

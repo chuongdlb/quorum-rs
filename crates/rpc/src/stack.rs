@@ -196,7 +196,18 @@ impl HttpServer {
             }
             st.running = Some(Running { local_addr, shutdown: shutdown.clone(), active: active.clone() });
         }
-        tokio::spawn(accept_loop(self.clone(), listener, acceptor, timeouts, shutdown, active));
+        let srv = self.clone();
+        let conn_handler: ConnHandler = Arc::new(move |req, remote| {
+            let srv = srv.clone();
+            Box::pin(async move {
+                let handler: HttpHandler = Arc::new(move |req| {
+                    let srv = srv.clone();
+                    Box::pin(async move { srv.route(req).await })
+                });
+                handle_request(handler, req, remote, timeouts).await
+            })
+        });
+        tokio::spawn(accept_loop(conn_handler, listener, acceptor, timeouts, shutdown, active));
 
         if self.ws_allowed() {
             let mut url = format!("ws://{}", local_addr);
@@ -395,39 +406,84 @@ impl HttpServer {
             .map(|(_, h)| h.clone())
     }
 
-    /// Handles one HTTP request of a connection: reads the body (at most 5MB are used),
-    /// routes the request and applies the write timeout.
-    async fn handle(
-        self: &Arc<Self>,
-        req: Request<Incoming>,
-        remote: String,
-        timeouts: Option<HttpTimeouts>,
-    ) -> Result<Response<Full<Bytes>>, std::io::Error> {
-        let (mut parts, body) = req.into_parts();
-        let upgrade = is_websocket(&parts.headers);
-        let bytes = if upgrade || crate::http::content_length(&parts.headers) > MAX_REQUEST_CONTENT_LENGTH as i64 {
-            // The 413 is produced by the RPC handler from the declared length.
-            Bytes::new()
-        } else {
-            let read = read_limited(body, MAX_REQUEST_CONTENT_LENGTH);
-            match timeouts {
-                Some(t) => tokio::time::timeout(t.read_timeout, read)
-                    .await
-                    .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))??,
-                None => read.await?,
-            }
-        };
-        parts.extensions.insert(RemoteAddr(remote));
-        let req = Request::from_parts(parts, bytes);
-        let resp = match timeouts {
-            Some(t) if !upgrade => tokio::time::timeout(t.write_timeout, self.route(req))
+}
+
+/// A request handler working on one connection of the HTTP listener.
+type ConnHandler = Arc<
+    dyn Fn(Request<Incoming>, String) -> futures_util::future::BoxFuture<'static, Result<Response<Full<Bytes>>, std::io::Error>>
+        + Send
+        + Sync,
+>;
+
+/// Reads the body of a request (at most 5MB are used) with the read timeout, attaches the
+/// peer address and hands the buffered request to `handler` under the write timeout.
+async fn handle_request(
+    handler: HttpHandler,
+    req: Request<Incoming>,
+    remote: String,
+    timeouts: Option<HttpTimeouts>,
+) -> Result<Response<Full<Bytes>>, std::io::Error> {
+    let (mut parts, body) = req.into_parts();
+    let upgrade = is_websocket(&parts.headers);
+    let bytes = if upgrade || crate::http::content_length(&parts.headers) > MAX_REQUEST_CONTENT_LENGTH as i64 {
+        // The 413 is produced by the RPC handler from the declared length.
+        Bytes::new()
+    } else {
+        let read = read_limited(body, MAX_REQUEST_CONTENT_LENGTH);
+        match timeouts {
+            Some(t) => tokio::time::timeout(t.read_timeout, read)
                 .await
-                .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "write timeout"))?,
-            _ => self.route(req).await,
-        };
-        let (parts, body) = resp.into_parts();
-        Ok(Response::from_parts(parts, Full::new(body)))
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))??,
+            None => read.await?,
+        }
+    };
+    parts.extensions.insert(RemoteAddr(remote));
+    let req = Request::from_parts(parts, bytes);
+    let resp = match timeouts {
+        Some(t) if !upgrade => tokio::time::timeout(t.write_timeout, handler(req))
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "write timeout"))?,
+        _ => handler(req).await,
+    };
+    let (parts, body) = resp.into_parts();
+    Ok(Response::from_parts(parts, Full::new(body)))
+}
+
+/// A running HTTP listener serving one handler (Go `httptest.Server`).
+pub struct HandlerServer {
+    addr: std::net::SocketAddr,
+    shutdown: CancellationToken,
+}
+
+impl HandlerServer {
+    pub fn addr(&self) -> std::net::SocketAddr {
+        self.addr
     }
+
+    /// Stops accepting connections and shuts down the open ones.
+    pub fn close(&self) {
+        self.shutdown.cancel();
+    }
+}
+
+impl Drop for HandlerServer {
+    fn drop(&mut self) {
+        self.shutdown.cancel();
+    }
+}
+
+/// Serves `handler` on `listener` without timeouts. This is what Go's `http.Serve(l, h)`
+/// does for a single handler, e.g. the WebSocket handler of a [`Server`].
+pub fn serve_handler(listener: TcpListener, handler: HttpHandler) -> std::io::Result<HandlerServer> {
+    let addr = listener.local_addr()?;
+    let shutdown = CancellationToken::new();
+    let active = Arc::new(ActiveConns::default());
+    let conn_handler: ConnHandler = Arc::new(move |req, remote| {
+        let handler = handler.clone();
+        Box::pin(async move { handle_request(handler, req, remote, None).await })
+    });
+    tokio::spawn(accept_loop(conn_handler, listener, None, None, shutdown.clone(), active));
+    Ok(HandlerServer { addr, shutdown })
 }
 
 async fn read_limited(mut body: Incoming, limit: usize) -> Result<Bytes, std::io::Error> {
@@ -538,7 +594,7 @@ async fn start_listener(
 }
 
 async fn accept_loop(
-    srv: Arc<HttpServer>,
+    srv: ConnHandler,
     listener: TcpListener,
     acceptor: Option<tokio_rustls::TlsAcceptor>,
     timeouts: Option<HttpTimeouts>,
@@ -578,13 +634,13 @@ async fn accept_loop(
     }
 }
 
-async fn serve_conn<I>(io: I, remote: String, srv: Arc<HttpServer>, timeouts: Option<HttpTimeouts>, shutdown: CancellationToken)
+async fn serve_conn<I>(io: I, remote: String, srv: ConnHandler, timeouts: Option<HttpTimeouts>, shutdown: CancellationToken)
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let svc = service_fn(move |req: Request<Incoming>| {
         let (srv, remote) = (srv.clone(), remote.clone());
-        async move { srv.handle(req, remote, timeouts).await }
+        async move { srv(req, remote).await }
     });
     let mut builder = hyper::server::conn::http1::Builder::new();
     if let Some(t) = timeouts {

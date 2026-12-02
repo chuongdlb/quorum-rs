@@ -613,7 +613,18 @@ async fn dial_ws(
         Box::new(tcp)
     };
 
-    let mut request = endpoint.into_client_request().map_err(|e| handshake_error(e.to_string(), ""))?;
+    // Go sends "GET /?query" for an endpoint without path; the http crate would send "?query".
+    let endpoint_norm = match endpoint.find("://") {
+        Some(i) => {
+            let rest = &endpoint[i + 3..];
+            match rest.find(['/', '?', '#']) {
+                Some(j) if rest.as_bytes()[j] != b'/' => format!("{}{}/{}", &endpoint[..i + 3], &rest[..j], &rest[j..]),
+                _ => endpoint.to_string(),
+            }
+        }
+        None => endpoint.to_string(),
+    };
+    let mut request = endpoint_norm.as_str().into_client_request().map_err(|e| handshake_error(e.to_string(), ""))?;
     for (k, v) in extra {
         let name = hyper::http::header::HeaderName::from_bytes(k.as_bytes()).map_err(|e| handshake_error(e.to_string(), ""))?;
         let val = hyper::http::header::HeaderValue::from_str(v).map_err(|e| handshake_error(e.to_string(), ""))?;
