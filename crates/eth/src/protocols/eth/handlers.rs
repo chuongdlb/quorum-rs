@@ -16,7 +16,8 @@ type B = Arc<dyn Backend>;
 
 /// Decodes a message, with Go's `fmt.Errorf("%w: message %v: %v", errDecode, msg, err)`.
 fn dec<T: Decodable>(msg: &Msg) -> Result<T> {
-    quorum_rlp::decode::<T>(&msg.payload).map_err(|e| Error::msg(format!("{ERR_DECODE}: message {msg}: {e}")))
+    // Go `msg.Decode`: a stream decode, which tolerates bytes after the first value
+    msg.decode::<T>().map_err(|e| Error::msg(format!("{ERR_DECODE}: message {msg}: {e}")))
 }
 
 /// Go `handleGetBlockHeaders`: handles a block header query, collects the requested headers
@@ -47,7 +48,7 @@ pub fn answer_get_block_headers_query(backend: &B, mut query: GetBlockHeadersPac
     let mut headers: Vec<Arc<Header>> = Vec::new();
     let mut unknown = false;
     let mut lookups = 0usize;
-    while !unknown && (headers.len() as u64) < query.amount && bytes < SOFT_RESPONSE_LIMIT && headers.len() < MAX_HEADERS_SERVE && lookups < 2 * MAX_HEADERS_SERVE {
+    while !unknown && (headers.len() as i64) < (query.amount as i64) && bytes < SOFT_RESPONSE_LIMIT && headers.len() < MAX_HEADERS_SERVE && lookups < 2 * MAX_HEADERS_SERVE {
         lookups += 1;
         // Retrieve the next header satisfying the query
         let origin = if hash_mode {
@@ -263,7 +264,8 @@ pub async fn handle_new_block(backend: &B, msg: &Msg, peer: &Arc<Peer>) -> Resul
         quorum_log::warn!("Propagated block has invalid body", "have" => format!("{hash:x}"), "exp" => format!("{:x}", ann.block.tx_hash()));
         return Ok(()); // TODO(karalabe): return error eventually, but wait a few releases
     }
-    ann.block.received_at = msg.received_at.map(|_| std::time::SystemTime::now()).or_else(|| Some(std::time::SystemTime::now()));
+    // Go: `ann.Block.ReceivedAt = msg.Time()`
+    ann.block.received_at = msg.received_at.map(|t| std::time::SystemTime::now() - t.elapsed()).or_else(|| Some(std::time::SystemTime::now()));
     ann.block.received_from = Some(peer.clone());
 
     // Mark the peer as owning the block

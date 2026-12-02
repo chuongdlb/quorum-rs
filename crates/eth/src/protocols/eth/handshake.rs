@@ -52,7 +52,7 @@ impl Peer {
             return Err(Error::msg(format!("{ERR_MSG_TOO_LARGE}: {} > {}", msg.size, MAX_MESSAGE_SIZE)));
         }
         // Decode the handshake and make sure everything matches
-        let status: StatusPacket = quorum_rlp::decode(&msg.payload).map_err(|e| Error::msg(format!("{ERR_DECODE}: message {msg}: {e}")))?;
+        let status: StatusPacket = msg.decode().map_err(|e| Error::msg(format!("{ERR_DECODE}: message {msg}: {e}")))?;
         if status.network_id != network {
             return Err(Error::msg(format!("{ERR_NETWORK_ID_MISMATCH}: {} (!= {})", status.network_id, network)));
         }

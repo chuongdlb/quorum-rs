@@ -52,13 +52,16 @@ pub struct InteropBackend {
     pub packets: mpsc::UnboundedSender<(String, Packet)>,
     pub registered: tokio::sync::Notify,
     pub handshake_ok: Mutex<Vec<(String, u32, Hash, U256)>>,
+    /// errors returned by `run_peer` (handshake failures and the end of a handler loop)
+    pub failures: Mutex<Vec<String>>,
+    pub departed: tokio::sync::Notify,
 }
 
 impl InteropBackend {
     pub fn new(c: &Chain, network: u64) -> (Arc<InteropBackend>, mpsc::UnboundedReceiver<(String, Packet)>) {
         let (tx, rx) = mpsc::unbounded_channel();
         (
-            Arc::new(InteropBackend { chain: c.chain.clone(), txpool: c.txpool.clone(), network, peers: Mutex::new(HashMap::new()), packets: tx, registered: tokio::sync::Notify::new(), handshake_ok: Mutex::new(vec![]) }),
+            Arc::new(InteropBackend { chain: c.chain.clone(), txpool: c.txpool.clone(), network, peers: Mutex::new(HashMap::new()), packets: tx, registered: tokio::sync::Notify::new(), handshake_ok: Mutex::new(vec![]), failures: Mutex::new(vec![]), departed: tokio::sync::Notify::new() }),
             rx,
         )
     }
@@ -102,13 +105,21 @@ impl Backend for InteropBackend {
             let td = self.chain.get_td(&hash, number).unwrap_or_default();
             let fork_id = forkid::new_id(self.chain.config(), &genesis.hash(), number);
             let filter = forkid::new_filter(self.chain.clone());
-            peer.handshake(self.network, td, hash, genesis.hash(), fork_id, &filter).await?;
+            if let Err(e) = peer.handshake(self.network, td, hash, genesis.hash(), fork_id, &filter).await {
+                self.failures.lock().unwrap().push(format!("handshake: {e}"));
+                self.departed.notify_waiters();
+                return Err(e);
+            }
             self.handshake_ok.lock().unwrap().push((peer.id().to_string(), peer.version(), peer.head().0, peer.head().1));
             self.peers.lock().unwrap().insert(peer.id().to_string(), peer.clone());
             self.registered.notify_waiters();
             let id = peer.id().to_string();
             let r = handler(peer).await;
             self.peers.lock().unwrap().remove(&id);
+            if let Err(e) = &r {
+                self.failures.lock().unwrap().push(format!("handler: {e}"));
+            }
+            self.departed.notify_waiters();
             r
         })
     }

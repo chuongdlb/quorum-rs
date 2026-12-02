@@ -83,6 +83,26 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
         txs.push(Arc::new(quorum_rlp::decode::<Transaction>(&b).unwrap()));
         tx_rlps.push(b);
     }
+    // typed (EIP-2930) and contract creation transactions
+    let addr2 = Address::from_slice(&[0xaa, 0xbb]);
+    let atx = Transaction::new(quorum_types::AccessListTx {
+        chain_id: U256::from(2026u64),
+        nonce: 7,
+        gas_price: U256::from(1000u64),
+        gas: 50000,
+        to: Some(addr2),
+        value: U256::from(5u64),
+        data: vec![1, 2, 3],
+        access_list: quorum_types::AccessList(vec![quorum_types::AccessTuple { address: addr2, storage_keys: vec![hash(1), hash(2)] }, quorum_types::AccessTuple { address: Address::from_slice(&[9]), storage_keys: vec![] }]),
+        v: U256::from(1u64),
+        r: U256::from(0x1234u64),
+        s: U256::from(0x5678u64),
+    });
+    let create = Transaction::new(quorum_types::LegacyTx { nonce: 8, gas_price: U256::from(1u64), gas: 100000, to: None, value: U256::ZERO, data: vec![0x60, 0x00], v: U256::from(37u64), r: U256::from(3u64), s: U256::from(4u64) });
+    for t in [atx, create] {
+        tx_rlps.push(quorum_rlp::encode(&t));
+        txs.push(Arc::new(t));
+    }
     let headers = vec![hdr(1), hdr(2), hdr(3)];
     let body = Body { transactions: txs.clone(), uncles: vec![hdr(9)] };
     let body_rlp = quorum_rlp::encode(&body);
@@ -100,6 +120,7 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
         },
         Receipt { status: 1, cumulative_gas_used: 21000, gas_used: 21000, ..Default::default() },
         Receipt { post_state: hash(0xaabbcc).0.to_vec(), cumulative_gas_used: 5, ..Default::default() },
+        Receipt { tx_type: 1, status: 1, cumulative_gas_used: 77, bloom: bloom(&[5]), logs: vec![Log { address: Address::from_slice(&[0x22]), topics: vec![hash(3)], data: vec![], ..Default::default() }], gas_used: 77, ..Default::default() },
     ];
     let mut receipts_rlp = Vec::new();
     quorum_rlp::encode_slice(&mut receipts_rlp, &receipts);

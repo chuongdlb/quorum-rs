@@ -250,3 +250,217 @@ fn go_full_syncs_from_rust_eth65() {
 fn go_fast_syncs_from_rust_eth66() {
     run_test(go_syncs_from_rust(ETH66, "fast"))
 }
+
+// ---------------------------------------------------------------------------------------------
+// Bounded failure and shutdown behaviour: a Rust node must not hang a Go peer, nor be hung by one.
+// ---------------------------------------------------------------------------------------------
+
+async fn peers_of(go: &Geth) -> usize {
+    go.rpc("admin_peers", json!([])).as_array().unwrap().len()
+}
+
+async fn wait_until<F: FnMut() -> bool>(secs: u64, what: &str, mut f: F) {
+    let end = std::time::Instant::now() + Duration::from_secs(secs);
+    while !f() {
+        assert!(std::time::Instant::now() < end, "timed out after {secs}s waiting for: {what}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// The Rust node announces a different network id: its handshake fails ("network ID mismatch")
+/// and both sides drop the peer within seconds, whoever dialled.
+async fn wrong_network_id(rust_dials: bool) {
+    let name = format!("wrong_network_id_rust_dials_{rust_dials}");
+    if skip_without_go_oracle(&name) {
+        return;
+    }
+    with_deadline(&name, async {
+        let go_dir = unpack_datadir("D2-qbft-full-snap", "go");
+        let rs_dir = unpack_datadir("D2-qbft-full-snap", "rs");
+        let go = Geth::start_on(&go_dir, short_dir("gw"), &["--networkid", &NETWORK.to_string(), "--syncmode", "full"]);
+        let c = open_chain(&rs_dir);
+        let (backend, _rx) = InteropBackend::new(&c, NETWORK + 1);
+        let srv = start_server(backend.clone(), "quorum-rs-interop", &[ETH66]).await;
+        if rust_dials {
+            srv.add_peer(Node::must_parse(&go.enode_url())).await;
+        } else {
+            assert_eq!(go.rpc("admin_addPeer", json!([srv.self_node().url_v4()])), json!(true));
+        }
+        // Rust sees the failed handshake
+        wait_until(20, "Rust handshake failure", || !backend.failures.lock().unwrap().is_empty()).await;
+        let f = backend.failures.lock().unwrap()[0].clone();
+        assert!(f.starts_with("handshake:") && (f.contains("network ID mismatch") || f.contains("EOF") || f.contains("disconnect")), "unexpected failure: {f}");
+        // and both ends end up without the peer
+        wait_until(20, "Rust server drops the peer", || futures_lite_block(srv.peer_count()) == 0).await;
+        let mut go_dropped = false;
+        for _ in 0..100 {
+            if peers_of(&go).await == 0 {
+                go_dropped = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(go_dropped, "Go still lists the peer 10 s after the failed handshake; Go log tail:\n{}", go.log().lines().rev().take(15).collect::<Vec<_>>().join("\n"));
+        assert!(backend.peers.lock().unwrap().is_empty());
+        srv.stop().await;
+    })
+    .await
+}
+
+fn futures_lite_block<F: std::future::Future>(f: F) -> F::Output {
+    tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(f))
+}
+
+#[test]
+fn wrong_network_id_rust_dials_go() {
+    run_test(wrong_network_id(true))
+}
+
+#[test]
+fn wrong_network_id_go_dials_rust() {
+    run_test(wrong_network_id(false))
+}
+
+/// Established eth peer, then the Go side removes it (`admin_removePeer`) and, in a second round,
+/// the Rust side removes it: both observe the departure within seconds.
+#[test]
+fn established_peer_is_removed_from_either_side() {
+    if skip_without_go_oracle("established_peer_is_removed_from_either_side") {
+        return;
+    }
+    run_test(with_deadline("established_peer_is_removed_from_either_side", async {
+        let go_dir = unpack_datadir("D2-qbft-full-snap", "go");
+        let rs_dir = unpack_datadir("D2-qbft-full-snap", "rs");
+        let go = Geth::start_on(&go_dir, short_dir("gr"), &["--networkid", &NETWORK.to_string(), "--syncmode", "full"]);
+        let c = open_chain(&rs_dir);
+        let (backend, _rx) = InteropBackend::new(&c, NETWORK);
+        let srv = start_server(backend.clone(), "quorum-rs-interop", &[ETH66]).await;
+        let go_url = go.enode_url();
+        let go_node = Node::must_parse(&go_url);
+
+        // round 1: Rust dials, Go removes
+        srv.add_peer(go_node.clone()).await;
+        backend.wait_peer().await;
+        assert_eq!(go.rpc("admin_removePeer", json!([srv.self_node().url_v4()])), json!(true));
+        wait_until(15, "Rust drops the peer Go removed", || backend.peers.lock().unwrap().is_empty()).await;
+        wait_until(15, "Go has no peers", || futures_lite_block(peers_of(&go)) == 0).await;
+        wait_until(15, "Rust server has no peers", || futures_lite_block(srv.peer_count()) == 0).await;
+
+        // round 2: Go dials, Rust removes
+        srv.remove_peer(&go_node).await; // forget the static dial of round 1
+        assert_eq!(go.rpc("admin_addPeer", json!([srv.self_node().url_v4()])), json!(true));
+        backend.wait_peer().await;
+        let go_id = go_node.id();
+        let go_in_rust = srv.peers().await.into_iter().find(|p| p.id() == go_id).expect("Go peer in the Rust server");
+        go_in_rust.disconnect(quorum_p2p::peer_error::DiscReason::DiscUselessPeer).await;
+        let end = std::time::Instant::now() + Duration::from_secs(15);
+        while futures_lite_block(peers_of(&go)) != 0 {
+            assert!(std::time::Instant::now() < end, "Go still lists the peer after Rust disconnected it; Go log tail:\n{}", go.log().lines().rev().filter(|l| (l.contains("eer") || l.contains("isc")) && !l.contains("Served")).take(25).collect::<Vec<_>>().join("\n"));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        wait_until(15, "Rust drops its own disconnected peer", || backend.peers.lock().unwrap().is_empty()).await;
+        srv.stop().await;
+    }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transaction exchange: Go's pool -> Rust (Transactions / NewPooledTransactionHashes, then
+// GetPooledTransactions answered by Go) and Rust's pool -> Go (Transactions and announcements,
+// Go fetching with GetPooledTransactions from the Rust node).
+// ---------------------------------------------------------------------------------------------
+
+async fn pooled_transactions(version: u32) {
+    let name = format!("pooled_transactions_eth{version}");
+    if skip_without_go_oracle(&name) {
+        return;
+    }
+    with_deadline(&name, async {
+        use quorum_types::{sign_tx, Transaction};
+        // Go only accepts transactions from the network after a sync cycle finished (Go
+        // `handler.acceptTxs`), so the Go node starts empty and first syncs the chain from Rust.
+        let rs_dir = unpack_datadir("D2-qbft-full-snap", "rs");
+        let c = open_chain(&rs_dir);
+        let (backend, mut rx) = InteropBackend::new(&c, NETWORK);
+        let srv = start_server(backend.clone(), "quorum-rs-interop", &[version]).await;
+        let go = Geth::start_fresh(&format!("{GENESIS_DIR}/genesis-qbft1.json"), &["--networkid", &NETWORK.to_string(), "--syncmode", "full"]);
+        assert_eq!(go.rpc("admin_addPeer", json!([srv.self_node().url_v4()])), json!(true));
+        let p = tokio::time::timeout(Duration::from_secs(20), backend.wait_peer()).await.expect("no eth peer");
+        let target = c.chain.current_block().number_u64();
+        wait_until(30, "Go syncs the chain from Rust", || go.block_number() >= target).await;
+        // Go (handler.go `doSync`) accepts network transactions only when its head is younger
+        // than one month: the fixture age is a precondition of this test, state it clearly.
+        let head_time = u64::from_str_radix(go_block(&go, target)["timestamp"].as_str().unwrap().trim_start_matches("0x"), 16).unwrap();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert!(head_time + 28 * 24 * 3600 > now, "the D2 fixture head is older than a month ({head_time} vs now {now}): Go ignores network transactions then; rebuild the auditor datadirs");
+
+        // a funded sender of the D2 genesis
+        let keys: Value = serde_json::from_slice(&std::fs::read(format!("{GENESIS_DIR}/keys.json")).unwrap()).unwrap();
+        let sender = &keys["senders"][0];
+        let key = quorum_crypto::hex_to_ecdsa(sender["key"].as_str().unwrap().trim_start_matches("0x")).unwrap();
+        let addr = sender["address"].as_str().unwrap().to_string();
+        let nonce = u64::from_str_radix(go.rpc("eth_getTransactionCount", json!([addr, "latest"])).as_str().unwrap().trim_start_matches("0x"), 16).unwrap();
+        // Quorum private-network rule: gas price must be 0 ("Gas price not 0")
+        let gas_price = 0u64;
+        let signer = quorum_types::latest_signer(c.chain.config());
+        let mk = |n: u64| {
+            let t = Transaction::new_transaction(n, quorum_common::Address::from_slice(&[0x42; 20]), quorum_common::U256::from(1u64), 21000, quorum_common::U256::from(gas_price), vec![]);
+            std::sync::Arc::new(sign_tx(&t, &*signer, &key).unwrap())
+        };
+        let (tx1, tx2, tx3) = (mk(nonce), mk(nonce + 1), mk(nonce + 2));
+
+        // 1. Go -> Rust: submit to Go's pool, Go broadcasts it to the Rust peer
+        let raw1 = format!("0x{}", hex::encode(quorum_rlp::encode(&*tx1)));
+        let h1 = go.rpc("eth_sendRawTransaction", json!([raw1]));
+        assert_eq!(hash_of(&h1), tx1.hash());
+        let announced = next_packet(&mut rx, 20, "Go's transaction broadcast", |pk| match pk {
+            Packet::Transactions(t) if t.0.iter().any(|x| x.hash() == tx1.hash()) => Some(("tx", t.0.iter().find(|x| x.hash() == tx1.hash()).cloned())),
+            Packet::NewPooledTransactionHashes(h) if h.0.contains(&tx1.hash()) => Some(("hash", None)),
+            _ => None,
+        })
+        .await;
+        println!("{name}: Go delivered tx1 as {}", announced.0);
+        if let (_, Some(t)) = &announced {
+            assert_eq!(quorum_rlp::encode(&**t), quorum_rlp::encode(&*tx1), "broadcast tx bytes");
+        }
+        // GetPooledTransactions answered by Go
+        p.request_txs(vec![tx1.hash(), Hash([0x77; 32])]).await.unwrap();
+        let got = next_packet(&mut rx, 20, "PooledTransactions from Go", |pk| if let Packet::PooledTransactions(t) = pk { Some(t.0) } else { None }).await;
+        assert_eq!(got.len(), 1, "only the known transaction is returned");
+        assert_eq!(quorum_rlp::encode(&*got[0]), quorum_rlp::encode(&*tx1), "pooled tx bytes");
+
+        // 2. Rust -> Go: a transaction in the Rust pool is sent as a Transactions broadcast
+        let r = c.txpool.add_remotes_sync(vec![tx2.clone()]);
+        assert!(r[0].is_ok(), "Rust pool rejected tx2: {:?}", r[0]);
+        p.async_send_transactions(vec![tx2.hash()]).await;
+        wait_until(20, "Go pool has tx2 (Transactions)", || !futures_lite_block_rpc(&go, "eth_getTransactionByHash", json!([format!("{:#x}", tx2.hash())])).is_null()).await;
+
+        // 3. Rust -> Go: an announcement; Go fetches the transaction from the Rust node
+        let r = c.txpool.add_remotes_sync(vec![tx3.clone()]);
+        assert!(r[0].is_ok(), "Rust pool rejected tx3: {:?}", r[0]);
+        p.async_send_pooled_transaction_hashes(vec![tx3.hash()]).await;
+        wait_until(20, "Go pool has tx3 (announce + GetPooledTransactions)", || !futures_lite_block_rpc(&go, "eth_getTransactionByHash", json!([format!("{:#x}", tx3.hash())])).is_null()).await;
+        let t3 = go.rpc("eth_getTransactionByHash", json!([format!("{:#x}", tx3.hash())]));
+        assert_eq!(hash_of(&t3["hash"]), tx3.hash());
+        srv.stop().await;
+    })
+    .await
+}
+
+fn futures_lite_block_rpc(go: &Geth, method: &str, params: Value) -> Value {
+    tokio::task::block_in_place(|| go.rpc(method, params))
+}
+
+#[test]
+fn pooled_transactions_eth66() {
+    run_test(pooled_transactions(ETH66))
+}
+
+#[test]
+fn pooled_transactions_eth65() {
+    run_test(pooled_transactions(ETH65))
+}
+
+#[test]
+fn go_fast_syncs_from_rust_eth65() {
+    run_test(go_syncs_from_rust(ETH65, "fast"))
+}

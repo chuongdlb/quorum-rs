@@ -150,3 +150,52 @@ impl TestPeer {
 pub fn hash_of(h: &quorum_types::Header) -> Hash {
     h.hash()
 }
+
+pub const ACC1_KEY: &str = "8a1f9a8f95be41cd7ccb6168179afb4504aefe388d1e14474d32c45c72ce7b7a";
+pub const ACC2_KEY: &str = "49a7b37aa6f6645917e7b807e9d1c00d4fa71f18343b0d4122a4d2df64dd6fee";
+
+pub fn addr_of(key_hex: &str) -> Address {
+    quorum_crypto::pubkey_to_address(&quorum_crypto::hex_to_ecdsa(key_hex).unwrap().public_key())
+}
+
+/// The block generator of Go's `testGetNodeData`/`testGetBlockReceipts`: simple transfers, a
+/// block mined by account 2 and a block with two uncles.
+pub fn tx_generator() -> impl FnMut(usize, &mut BlockGen) {
+    use quorum_types::{sign_tx, HomesteadSigner, Transaction};
+    let (test_key, acc1_key, acc2_key) = (quorum_crypto::hex_to_ecdsa(TEST_KEY).unwrap(), quorum_crypto::hex_to_ecdsa(ACC1_KEY).unwrap(), quorum_crypto::hex_to_ecdsa(ACC2_KEY).unwrap());
+    let (test_addr, acc1, acc2) = (addr_of(TEST_KEY), addr_of(ACC1_KEY), addr_of(ACC2_KEY));
+    let tx = move |nonce: u64, to: Address, amount: u64, key: &quorum_crypto::PrivateKey| {
+        let t = Transaction::new_transaction(nonce, to, U256::from(amount), quorum_params::TX_GAS, U256::ZERO, vec![]);
+        Arc::new(sign_tx(&t, &HomesteadSigner, key).unwrap())
+    };
+    move |i: usize, block: &mut BlockGen| match i {
+        0 => {
+            // In block 1, the test bank sends account #1 some ether.
+            let t = tx(block.tx_nonce(&test_addr), acc1, 10000, &test_key);
+            block.add_tx(t);
+        }
+        1 => {
+            // In block 2, the test bank sends some more ether to account #1. acc1Addr passes it
+            // on to account #2.
+            let tx1 = tx(block.tx_nonce(&test_addr), acc1, 1000, &test_key);
+            let tx2 = tx(block.tx_nonce(&acc1), acc2, 1000, &acc1_key);
+            block.add_tx(tx1);
+            block.add_tx(tx2);
+        }
+        2 => {
+            // Block 3 is empty but was mined by account #2.
+            block.set_coinbase(acc2);
+            block.set_extra(b"yeehaw".to_vec());
+        }
+        3 => {
+            // Block 4 includes blocks 2 and 3 as uncle headers (with modified extra data).
+            let mut b2 = block.prev_block(1).header().clone();
+            b2.extra = b"foo".to_vec();
+            block.add_uncle(b2);
+            let mut b3 = block.prev_block(2).header().clone();
+            b3.extra = b"foo".to_vec();
+            block.add_uncle(b3);
+        }
+        _ => {}
+    }
+}

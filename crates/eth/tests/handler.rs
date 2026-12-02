@@ -182,7 +182,8 @@ async fn get_block_bodies66() {
 }
 
 async fn run_get_block_receipts(version: u32) {
-    let backend = TestBackend::new(20);
+    let mut gen = tx_generator();
+    let backend = TestBackend::with_generator(4, Some(&mut gen));
     let peer = TestPeer::new("peer", version, backend.clone());
     let c = backend.chain.clone();
     let mut hashes = Vec::new();
@@ -200,6 +201,8 @@ async fn run_get_block_receipts(version: u32) {
         peer.expect(RECEIPTS_MSG, &Packet66 { request_id: 123, packet: ReceiptsPacket(receipts) }).await
     };
     r.expect("receipts mismatch");
+    // the generator made blocks with transactions: the receipts are not all empty (not vacuous)
+    assert!(c.get_receipts_by_hash(&c.get_block_by_number(2).unwrap().hash()).map(|r| r.len()).unwrap_or(0) == 2);
     peer.close();
     backend.close();
 }
@@ -214,41 +217,86 @@ async fn get_block_receipts66() {
     run_get_block_receipts(ETH66).await
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn get_node_data_returns_requested_hashes() {
-    for version in [ETH65, ETH66] {
-        let backend = TestBackend::new(4);
-        let peer = TestPeer::new("peer", version, backend.clone());
-        // Fetch for now the entire chain db
-        let mut hashes = Vec::new();
-        let mut it = backend.db.new_iterator(&[], &[]);
-        while it.next() {
-            let key = it.key();
-            if key.len() == 32 {
-                hashes.push(Hash::from_slice(key));
+/// Go `testGetNodeData`: every hash key of the chain database is served, the nodes hash to their
+/// keys and rebuild the state of every block (checked against the chain's own state).
+async fn run_get_node_data(version: u32) {
+    let mut gen = tx_generator();
+    let backend = TestBackend::with_generator(4, Some(&mut gen));
+    let peer = TestPeer::new("peer", version, backend.clone());
+    // Fetch for now the entire chain db
+    let mut hashes = Vec::new();
+    let mut it = backend.db.new_iterator(&[], &[]);
+    while it.next() {
+        let key = it.key();
+        if key.len() == 32 {
+            hashes.push(Hash::from_slice(key));
+        }
+    }
+    drop(it);
+    assert!(hashes.len() > 10, "too few trie nodes in the test database: {}", hashes.len());
+    if version <= ETH65 {
+        peer.send(GET_NODE_DATA_MSG, &GetNodeDataPacket(hashes.clone())).await;
+    } else {
+        peer.send(GET_NODE_DATA_MSG, &Packet66 { request_id: 123, packet: GetNodeDataPacket(hashes.clone()) }).await;
+    }
+    use quorum_p2p::message::MsgReader;
+    let msg = peer.app.read_msg().await.expect("failed to read node data response");
+    assert_eq!(msg.code, NODE_DATA_MSG, "response packet code mismatch");
+    let data: Vec<Vec<u8>> = if version <= ETH65 { msg.decode::<NodeDataPacket>().unwrap().0 } else { msg.decode::<Packet66<NodeDataPacket>>().unwrap().packet.0 };
+    assert_eq!(data.len(), hashes.len(), "every requested node must be served");
+    // Verify that all hashes correspond to the requested data, and reconstruct a state tree
+    let statedb = quorum_ethdb::rawdb::new_memory_database();
+    for (i, want) in hashes.iter().enumerate() {
+        assert_eq!(quorum_common::keccak256(&data[i]), *want, "data hash mismatch at {i}");
+        statedb.put(&want.0, &data[i]).unwrap();
+    }
+    let accounts = [test_addr(), addr_of(ACC1_KEY), addr_of(ACC2_KEY)];
+    let mut nonzero = 0;
+    for n in 0..=backend.chain.current_block().number_u64() {
+        let root = backend.chain.get_block_by_number(n).unwrap().root();
+        let rebuilt = quorum_state::StateDb::new(root, quorum_state::StateDatabase::new(statedb.clone())).unwrap_or_else(|e| panic!("block {n}: rebuilding the state failed: {e}"));
+        let (want, _) = backend.chain.state_at(&root).unwrap();
+        for (j, acc) in accounts.iter().enumerate() {
+            assert_eq!(rebuilt.get_balance(acc), want.get_balance(acc), "block {n}, account {j}: balance mismatch");
+            if !want.get_balance(acc).is_zero() {
+                nonzero += 1;
             }
         }
-        drop(it);
-        let _ = (mk_hash(0), U256::ZERO, Arc::new(0));
-        if version <= ETH65 {
-            peer.send(GET_NODE_DATA_MSG, &GetNodeDataPacket(hashes.clone())).await;
-        } else {
-            peer.send(GET_NODE_DATA_MSG, &Packet66 { request_id: 123, packet: GetNodeDataPacket(hashes.clone()) }).await;
-        }
-        use quorum_p2p::message::MsgReader;
-        let msg = peer.app.read_msg().await.expect("node data response");
-        assert_eq!(msg.code, NODE_DATA_MSG);
-        let data: Vec<Vec<u8>> = if version <= ETH65 {
-            quorum_rlp::decode::<NodeDataPacket>(&msg.payload).unwrap().0
-        } else {
-            quorum_rlp::decode::<Packet66<NodeDataPacket>>(&msg.payload).unwrap().packet.0
-        };
-        // Verify that all hashes correspond to the requested data
-        assert!(!data.is_empty());
-        for (i, want) in hashes.iter().enumerate().take(data.len()) {
-            assert_eq!(quorum_common::keccak256(&data[i]), *want, "data hash mismatch at {i}");
-        }
-        peer.close();
-        backend.close();
     }
+    assert!(nonzero > 5, "the rebuilt states must hold balances (non-vacuous)");
+    peer.close();
+    backend.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn get_node_data65() {
+    run_get_node_data(ETH65).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn get_node_data66() {
+    run_get_node_data(ETH66).await
+}
+
+/// Go `msg.Decode` is a stream decode: bytes after the first value are tolerated, so a request
+/// with trailing bytes is served; Go's `int(query.Amount)` turns amounts >= 2^63 negative, which
+/// serves nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn trailing_bytes_and_huge_amount() {
+    let backend = TestBackend::new(20);
+    let peer = TestPeer::new("peer", ETH65, backend.clone());
+    let q = GetBlockHeadersPacket { origin: HashOrNumber { hash: Hash::default(), number: 3 }, amount: 2, skip: 0, reverse: false };
+    let want = BlockHeadersPacket(vec![backend.chain.get_header_by_number(3).unwrap().as_ref().clone(), backend.chain.get_header_by_number(4).unwrap().as_ref().clone()]);
+    let mut payload = quorum_rlp::encode(&q);
+    payload.extend_from_slice(&[0xde, 0xad]);
+    quorum_p2p::message::MsgWriter::write_msg(&*peer.app, quorum_p2p::message::Msg::new(GET_BLOCK_HEADERS_MSG, payload)).await.unwrap();
+    peer.expect(BLOCK_HEADERS_MSG, &want).await.expect("request with trailing bytes must be served");
+    let huge = GetBlockHeadersPacket { amount: 1 << 63, ..q.clone() };
+    peer.send(GET_BLOCK_HEADERS_MSG, &huge).await;
+    peer.expect(BLOCK_HEADERS_MSG, &BlockHeadersPacket(vec![])).await.expect("amount >= 2^63 is negative in Go");
+    let max = GetBlockHeadersPacket { amount: u64::MAX, ..q };
+    peer.send(GET_BLOCK_HEADERS_MSG, &max).await;
+    peer.expect(BLOCK_HEADERS_MSG, &BlockHeadersPacket(vec![])).await.expect("amount u64::MAX is -1 in Go");
+    peer.close();
+    backend.close();
 }
