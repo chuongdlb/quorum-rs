@@ -38,10 +38,13 @@ Columns 1–5 give the latest evidence. "mac" means run natively on macOS, which
 
 | row | data dirs / row | 1 compat (Linux) | 2 interop both ways (Linux) | 3 open findings | 4 mixed net | 5 restart/rollback | status |
 |---|---|---|---|---|---|---|---|
+| **Owner's network profile** (first to drive to READY) | owner genesis shape (QBFT from block 0, period 10 / empty 60, epoch 30000), 4 validators + 1 mining follower, his start script and flags, `quorumengineering/quorum:24.4`, limits 1 CPU / 2 GiB, topology 3-4-4-4-3 / `profile/rehearse.py stage1`, then `rolling` | stage 1 (validator-1 swap, rollbacks, kills) pending: Rust image from 25bea79 building | | W-4 fix 469b510 to re-judge | | | not yet. Stage 1 runs on local Docker volumes, which cannot show filesystem-locking defects, so stage 1 is not sufficient for deployment without the CIFS row below |
+| **Data directory on the owner's mount options (CIFS, no `nobrl`)** | production: inline CSI Azure Files, `file_mode=0777 dir_mode=0777 actimeo=30 mfsymlinks nosharesock`, no uid/gid, no `nobrl` / the EVM agent's Samba rig | **BLOCKED**: the EVM agent's rig shows Rust geth failing to open its database (`chaindata/LOCK: Permission denied`; double lock, flock + fcntl), while Go opens it. Fix in progress (EVM agent). The auditor will audit the rig when it reports: that the mount really lacks `nobrl`, exclusion in both directions (Go holds the lock and Rust is refused, and the reverse), and a mutant | | blocker | | | **not ready** |
 | Clique | D1 / I-CLIQUE | PASS D1 at f6a92aa | mac PASS both at c9ce3cd; Linux pending | none known | pending | D1 C2/D/E PASS (Linux, f6a92aa) | not yet: Linux rows, K-MIX |
 | IBFT | D3 / I-IBFT | pending | mac PASS both at c9ce3cd; Linux pending | none known | pending | pending | not yet |
 | QBFT (block-header validators) | D2, D7, D8, D9, D9b / I-QBFT | pending | mac PASS both at 70119e5; Linux pending | W-4 class (QBFT from block 1, Rust as first proposers) open | pending | pending | not yet |
 | QBFT, validators from contract | / I-QBFT-CONTRACT | n/a (no datadir) | W-4 open: swapped arrangement fails | W-4 | pending | pending | not ready: W-4 |
+| QBFT from block 1, Rust as first proposers | / I-QBFT-B1 | | mac at ff2a4ac (before the W-4 fix): go A / rust B PASS earlier at c9ce3cd; rust A / go B **FAIL**: 13 blocks in 600 s, 6,000 txs in 10 blocks (load 17–50) | W-4 (fix 469b510 to re-judge) | | | not yet |
 | Raft | D4 / I-RAFT | mac PASS D4 at ff2a4ac (raft wired at ae75a39); Linux pending | mac PASS both at ff2a4ac (22:06, load 15–41; ctl-I-RAFT PASS); Linux pending | none open from the auditor (the chain agent's I-RAFT failures did not reproduce at ff2a4ac) | n/a until a raft K-MIX exists | pending | not yet: Linux, mixed net |
 | Private transactions (Tessera) | D5 / I-PRIV | PASS D5 at f6a92aa | mac PASS both at c9ce3cd (L-1 fixed) | none known | | | feature: Linux row pending |
 | Multiple private states | D6 / I-MPS | PASS D6 at f6a92aa | mac PASS both at c9ce3cd | none known | | | feature: Linux row pending |
@@ -49,6 +52,7 @@ Columns 1–5 give the latest evidence. "mac" means run natively on macOS, which
 | Contract extension | | | | not judged yet | | | not judged |
 | qlight | | | | `--qlight.*` not parsed (clap rejects) | | | not wired |
 | Snap sync (Rust as syncer) | / I-SYNC-SNAP | | FAIL at ff2a4ac: `--syncmode snap` refused at start (bin/geth/src/ethereum.rs:528), snap syncer a1594d1 not reachable | refusal | | | not wired |
+| Fast sync (Rust as syncer) | / I-SYNC-FAST | | mac PASS at ff2a4ac (96 s; Go/Go control 185 s); the c9ce3cd stall did not recur | none | | | feature: Linux row pending |
 
 ## Function
 

@@ -32,14 +32,13 @@ RUN set -eux; pkgs="-p quorum-geth"; bins="geth"; \
     sha256sum /out/*; strip --strip-debug /out/*; echo "stripped:"; sha256sum /out/*; ls -l /out
 
 FROM ${RUNTIME_IMAGE}
-# Runtime user, default root, the same user as the quorumengineering/quorum image. Reason: the
-# owner's Helm chart (goquorum-node) sets no runAsUser for the node container, and its Azure
-# Files StorageClass mounts the data share with uid=0,gid=0,dir_mode=0755,file_mode=0755, so on
-# that share only root can write, whatever the chart's `chown -R 1000:1000` init container does.
-# A plain image swap must therefore run as root to keep working. RUNTIME_USER=1000 (or another
-# uid) builds a non-root variant for a cluster whose volumes allow it; the acceptance test network
-# sets its own user (10001) explicitly. debian slim keeps /bin/sh, cp, mkdir, rm, cat: his start
-# script runs in the image's shell.
+# Runtime user, default root: the same user as the quorumengineering/quorum image that the
+# owner's production validators run (his node container sets no runAsUser, so the image's USER
+# runs). Production data shares are inline CSI Azure Files mounts with file_mode=0777
+# dir_mode=0777 actimeo=30 mfsymlinks nosharesock (no uid/gid, no nobrl; read by the Lead from
+# the CSI driver log), so root-owned with modes 0777. RUNTIME_USER=<uid> builds a non-root
+# variant; the acceptance test network sets its own user (10001) explicitly. debian slim keeps
+# /bin/sh, cp, mkdir, rm, cat: his start script runs in the image's shell.
 ARG RUNTIME_USER=root
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libpcsclite1 \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/* \

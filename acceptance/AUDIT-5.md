@@ -89,3 +89,23 @@ Verdict:
 - Correctly recorded as an open, adversarial-only divergence.
 - The pinning test `known_divergence_balance_of_257_bits_or_more` is not vacuous. It runs the Go oracle, asserts that Go applies the share and that Rust refuses it, and skips only under the explicit `QUORUM_NO_GO_ORACLE=1`.
 - It stays a known difference for the "contract extension" readiness row.
+
+## A. W-4 fix (469b510): code reading
+
+`wait_for_first_consensus_peer` (bin/geth/src/cmds.rs) runs before `start_mining`, only when all of these hold:
+- the node is an IBFT/QBFT validator (it mines);
+- its static-nodes list holds at least one node other than itself.
+
+It sleeps in 1 ms steps until the eth handler has one registered peer, or for 1 s at most.
+
+Is the change visible to Go peers other than through timing? From the code, no:
+- Nothing is sent or withheld that a slower-starting Go node would not also send or withhold.
+- Before `start_mining`, the QBFT core is not running. Consensus messages that arrive in that window (at most 1 s) get the same treatment as for a Go node whose core has not started yet.
+- RPC answers are the same. One exception: `eth_mining` reads false for that window, as it does for Go before its miner starts.
+
+Is a validator that restarts alone into a running network delayed? Only by the time it takes the first static peer to connect and complete the eth handshake.
+- On a LAN this takes milliseconds to tens of milliseconds, against a bound of 1 s.
+- Every rehearsal start logs it in "Starting the miner after the first eth peer registered peers=… waited=…", and the readiness record reports those values.
+- In the owner's topology, node 1 has exactly 3 static peers (nodes 2, 3, 4). Any one of them ends the wait.
+
+Before the fix (ff2a4ac), I-QBFT-B1 with Rust as A FAILED (macOS, load 17–50): the network sealed 13 blocks in 600 s and put all 6,000 transactions into 10 blocks. The rows after the fix are run next to their Go/Go controls (STATUS).

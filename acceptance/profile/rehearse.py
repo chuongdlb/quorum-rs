@@ -59,11 +59,12 @@ N = 5
 VALIDATORS = [0, 2, 3, 4]
 STATIC = [1, 2, 3]
 EXPECTED_PEERS = [3, 4, 4, 4, 3]
-# Azure Files (the owner's StorageClass) mounts the share uid=0,gid=0,dir_mode=0755,file_mode=0755:
-# the chart's chown has no effect there and only root can write. Emulated on the local volume by
-# giving it back to root with those modes after the chown (AZURE_FILES_PERMS=0 keeps the chown).
+# Production data shares (inline CSI Azure Files: file_mode=0777 dir_mode=0777, no uid/gid, so
+# root-owned 0777; read by the Lead from the CSI driver log): emulated on the local volume by
+# giving it back to root with those modes after the chart's chown (AZURE_FILES_PERMS=0 keeps the
+# chown). The SMB locking semantics (no `nobrl`) are NOT emulated by a local volume; see STATUS.
 AZURE_PERMS = "" if os.environ.get("AZURE_FILES_PERMS", "1") == "0" else \
-    " ; chown -R 0:0 /data/quorum ; find /data/quorum -type d -exec chmod 0755 {} + ; find /data/quorum -type f -exec chmod 0755 {} +"
+    " ; chown -R 0:0 /data/quorum ; chmod -R 0777 /data/quorum"
 SUBNET = os.environ.get("SUBNET", "172.30.77")
 NET = f"{PREFIX}-net"
 API = "admin,db,eth,debug,miner,net,shh,txpool,personal,web3,quorum,istanbul"
@@ -680,12 +681,14 @@ def stage1(r, then_rolling=False):
 
 def down():
     for i in range(N):
-        sh(["docker", "rm", "-f", f"{PREFIX}-validator-{i + 1}"], check=False)
+        sh(["docker", "rm", "-f", f"{PREFIX}-goquorum-node-validator-{i + 1}"], check=False)
         sh(["docker", "volume", "rm", f"{PREFIX}-data-{i + 1}"], check=False)
     sh(["docker", "network", "rm", NET], check=False)
 
 
 def main():
+    import signal
+    signal.signal(signal.SIGTERM, lambda *a: (_ for _ in ()).throw(KeyboardInterrupt()))   # run the cleanup on TERM
     cmd = sys.argv[1] if len(sys.argv) > 1 else "stage1"
     if cmd == "down":
         return down()
@@ -698,7 +701,7 @@ def main():
             r.swap(r.nodes[0], "go", "smoke go->go")
         else:
             stage1(r, then_rolling=(cmd == "rolling"))
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         import traceback
         r.check("harness-step", False, traceback.format_exc()[-2500:])
     finally:

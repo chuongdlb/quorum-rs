@@ -27,9 +27,9 @@ Local rehearsal of every step: `acceptance/profile/rehearse.py`, with results in
 - A second init container, `remove-chain-data`, deletes `geth/chaindata` **only when `quorumFlags.clearDb` is true**.
 
 **Storage**
-- The data volume is a PVC `data-goquorum-node-validator-N-0` on the chart's Azure Files StorageClass, with mountOptions `uid=0,gid=0,dir_mode=0755,file_mode=0755`. Only root can write to it.
-- The Go image runs as root.
-- The Rust image therefore also runs as root by default (`k8s/Dockerfile.rust`). It is debian slim, so it has `/bin/sh`, `cp`, `mkdir`, `rm` and `cat`, as his script needs.
+- Production data shares are inline CSI Azure Files mounts with `file_mode=0777 dir_mode=0777 actimeo=30 mfsymlinks nosharesock`, without uid/gid, and **without `nobrl`**. The Lead read this from the CSI driver log; the chart's StorageClass is not what production uses.
+- The Go image runs as root. The Rust image also runs as root by default (`k8s/Dockerfile.rust`), the same as production Go. It is debian slim, so it has `/bin/sh`, `cp`, `mkdir`, `rm` and `cat`, as his script needs.
+- **Open blocker:** without `nobrl`, byte-range locks on the share are real SMB locks. The EVM agent's Samba stand-in shows the Rust geth failing to open its database: `chaindata/LOCK: Permission denied`, because it takes a double lock, flock plus fcntl. Go opens the same database. **Do not swap a validator until STATUS row "data directory on the owner's mount options (CIFS, no nobrl)" is READY.**
 
 **Hooks**
 - The chart's hooks are pre-install, pre-delete and post-delete. Changing the image of the live StatefulSet with `kubectl` triggers none of them.
