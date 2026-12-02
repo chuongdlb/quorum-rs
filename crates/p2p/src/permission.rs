@@ -110,8 +110,9 @@ impl FileBasedPermissioning {
 
     /// Go `isNodeDisallowed`: checks if the node is disallowed.
     ///
-    /// Deviation: Go ignores the `ParseV4` error and dereferences the nil node, panicking on an
-    /// invalid entry in the file; invalid entries are skipped here.
+    /// Deviation: Go ignores the `ParseV4` error and dereferences the nil node, so an invalid
+    /// entry in the file panics (and takes the node down). Here the file is treated like an
+    /// unparsable one and the node is denied (fail closed), as Go does for invalid JSON.
     pub fn is_node_disallowed(&self, node_name: &str, data_dir: &str) -> bool {
         crate::log::debug("isNodeDisallowed", &[("DataDir", data_dir.into()), ("file", self.disallowed_file.clone())]);
         let path = Path::new(data_dir).join(&self.disallowed_file);
@@ -137,8 +138,14 @@ impl FileBasedPermissioning {
             }
         };
         for v in nodelist {
-            if let Ok(n) = parse_v4(&v) {
-                if node_name == n.id().to_string() {
+            match parse_v4(&v) {
+                Ok(n) => {
+                    if node_name == n.id().to_string() {
+                        return true;
+                    }
+                }
+                Err(e) => {
+                    crate::log::error("isNodeDisallowed: invalid node URL (Go panics here)", &[("url", v), ("err", e.to_string())]);
                     return true;
                 }
             }
