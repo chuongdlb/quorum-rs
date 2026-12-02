@@ -109,3 +109,24 @@ Is a validator that restarts alone into a running network delayed? Only by the t
 - In the owner's topology, node 1 has exactly 3 static peers (nodes 2, 3, 4). Any one of them ends the wait.
 
 Before the fix (ff2a4ac), I-QBFT-B1 with Rust as A FAILED (macOS, load 17–50): the network sealed 13 blocks in 600 s and put all 6,000 transactions into 10 blocks. The rows after the fix are run next to their Go/Go controls (STATUS).
+
+## D. CIFS without `nobrl`: audit of the EVM agent's rig and of the fix (ae9fc0a), 2026-12-02
+
+Rig: `scratch/evm-cifs/` (Samba 4.19.9 in `evmcifs-smb`, SMB 3.1.1, `unix extensions = no`, `strict locking = yes`, `posix locking = yes`, share forced to root with 0777 masks). I used my own subdirectory of the share and my own Docker volumes, removed afterwards; nothing of the EVM agent's was changed.
+
+**Is the mount really without `nobrl`?** Yes. `/proc/mounts` inside a container on a volume made with the production options (`file_mode=0777,dir_mode=0777,actimeo=30,mfsymlinks,nosharesock`) lists `nounix,serverino,mapposix,mfsymlinks,...,nosharesock,actimeo=30` and no `nobrl`; the control volume with `,nobrl` lists it. This matches the flavours `prod` / `prodnb` in `excl.sh` and `dbprobe.sh`.
+
+**Are the contenders really on a second mount?** Yes. Two volumes over the same share path, mounted in one container: different superblocks (`stat -c %d` 90 and 75; `/proc/self/mountinfo` 0:90 and 0:75). With `nosharesock` each is its own SMB connection; `smbstatus -b` showed 2 sessions while a holder and a contender were up.
+
+**Does the mutant fail for the stated reason?** Yes. `bin-mut/lockprobe leveldb` on the no-`nobrl` mount: `IO error: lock .../LOCK: Permission denied`, rc 1. Same probe with `nobrl`: opens. `freezer` opens in both (the freezer was never affected). `bin-fix/lockprobe` opens LevelDB and freezer on both mounts. The fix sources in the rig's build context (`evm-cifs-ctxfix`) are byte-identical to ae9fc0a for every `crates/ethdb` file that ae9fc0a changes.
+
+**Real binaries (my addition).** Release images, the owner's genesis, on the no-`nobrl` mount:
+- `quorum-rs:25bea79` (before the fix): `geth init` fails, `Fatal: Failed to open database: IO error: lock .../geth/chaindata/LOCK: Permission denied`. This is the production blocker, reproduced with the image that would have been deployed.
+- `quorumengineering/quorum:24.4`: init and start.
+- `quorum-rs:c2d8513` (contains ae9fc0a): init and start (`Started P2P networking`).
+
+Exclusion with real nodes (`profile/cifs/cifs-excl.sh`, output in `profile/cifs/results-2026-12-02.txt`): a holder node runs on a datadir; a contender node is started on the same datadir through the same mount or a second mount, then the holder is SIGKILLed while a keeper container keeps its mount (as kubelet does) and the contender is started again. All 8 cases (holder/contender go/rs, rs/go, rs/rs, go/go; same mount and second mount): refused while held (`Fatal: Failed to create the protocol stack: permission denied`), started at once (0.3 s) after the SIGKILL.
+
+Limit: with real binaries the refusal comes from the node's datadir lock, which both implementations take before opening LevelDB, so these 8 cases do not reach the LevelDB or freezer lock. Those two locks rest on the EVM agent's probe matrix (12 + 24 cases) and the mutant above, which I reproduced.
+
+Verdict: the storage blocker is fixed at ae9fc0a. On the owner's mount options the Rust node opens its database, and two nodes cannot use one datadir, in either direction or across mounts. Recovery after a crash is immediate.

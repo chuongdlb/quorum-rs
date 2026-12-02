@@ -35,6 +35,7 @@ Writes WORK/<stage>.json with every check and measurement and WORK/events.log.
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -66,6 +67,8 @@ EXPECTED_PEERS = [3, 4, 4, 4, 3]
 AZURE_PERMS = "" if os.environ.get("AZURE_FILES_PERMS", "1") == "0" else \
     " ; chown -R 0:0 /data/quorum ; chmod -R 0777 /data/quorum"
 SUBNET = os.environ.get("SUBNET", "172.30.77")
+DOWN_BLOCKS = int(os.environ.get("DOWN_BLOCKS", "4"))   # blocks committed while a swapped validator is down
+DOWN_MAX = int(os.environ.get("DOWN_MAX", "900"))
 NET = f"{PREFIX}-net"
 API = "admin,db,eth,debug,miner,net,shh,txpool,personal,web3,quorum,istanbul"
 os.makedirs(WORK, exist_ok=True)
@@ -100,6 +103,38 @@ def rlp(x):
         return ln(len(x), 0x80) + bytes(x)
     payload = b"".join(rlp(i) for i in x)
     return ln(len(payload), 0xc0) + payload
+
+
+def rlp_dec(b):
+    def item(i):
+        p = b[i]
+        if p < 0x80:
+            return b[i:i + 1], i + 1
+        if p < 0xb8:
+            return b[i + 1:i + 1 + p - 0x80], i + 1 + p - 0x80
+        if p < 0xc0:
+            ll = p - 0xb7
+            n = int.from_bytes(b[i + 1:i + 1 + ll], "big")
+            return b[i + 1 + ll:i + 1 + ll + n], i + 1 + ll + n
+        if p < 0xf8:
+            n, st = p - 0xc0, i + 1
+        else:
+            ll = p - 0xf7
+            n, st = int.from_bytes(b[i + 1:i + 1 + ll], "big"), i + 1 + ll
+        out, j = [], st
+        while j < st + n:
+            x, j = item(j)
+            out.append(x)
+        return out, st + n
+    return item(0)[0]
+
+
+def qbft_round(extra_hex):
+    """the round a QBFT block was committed in: extraData = RLP[vanity, validators, vote, round, seals]"""
+    try:
+        return int.from_bytes(rlp_dec(bytes.fromhex(extra_hex[2:]))[3], "big")
+    except Exception:
+        return None
 
 
 def keys():
@@ -334,7 +369,7 @@ def chain(node, upto, start=0):
     out = {}
     for x in range(start, upto + 1):
         b = node.rpc("eth_getBlockByNumber", hex(x), False, timeout=30)
-        out[x] = (b["hash"], b["stateRoot"], int(b["timestamp"], 16), len(b["transactions"]), b["miner"].lower())
+        out[x] = (b["hash"], b["stateRoot"], int(b["timestamp"], 16), len(b["transactions"]), b["miner"].lower(), qbft_round(b["extraData"]))
     return out
 
 
@@ -366,6 +401,8 @@ def timing(ref, auth=None, impl_of=None):
     for x in sorted(ref)[1:]:
         dt = ref[x][2] - ref[x - 1][2]
         kind = "txs" if ref[x][3] else "empty"
+        if len(ref[x]) > 5 and ref[x][5]:
+            kind += "-after-round-change"   # its timestamp depends on when the round changed
         who = impl_of(auth.get(x)) if auth and impl_of else "-"
         rows.setdefault(f"{kind}/{who}", {}).setdefault(dt, 0)
         rows[f"{kind}/{who}"][dt] += 1
@@ -447,12 +484,66 @@ class Rehearsal:
                 return m
         return [m for m in self.nodes if m is not exclude][0]
 
+    WEDGE_SIGS = ("invalid PRE-PREPARE message justification", "invalid PREPARE message digest")
+
+    def rounds_report(self, label, t0, t1, h0, h1):
+        """round changes in [t0, t1] (blocks h0+1..h1): from the chain (the round each block was
+        committed in, QBFT extraData), and from the logs of every running container (TIMER CHANGING
+        ROUND lines, highest round reached, the wedge signatures seen on the Go 1 s chain)"""
+        reader = self.go_reader()
+        blocks = []
+        for x in range(h0 + 1, h1 + 1):
+            try:
+                b = reader.rpc("eth_getBlockByNumber", hex(x), False)
+                prev = reader.rpc("eth_getBlockByNumber", hex(x - 1), False)
+            except Exception:
+                continue
+            blocks.append({"h": x, "round": qbft_round(b["extraData"]), "miner": self.impl_of(b["miner"].lower()) + ":" + b["miner"][:8],
+                           "dt_s": int(b["timestamp"], 16) - int(prev["timestamp"], 16), "txs": len(b["transactions"]),
+                           "arrival_gap_s": round(self.watch.first_seen.get(x, 0) - self.watch.first_seen.get(x - 1, 0), 1)
+                           if x in self.watch.first_seen and x - 1 in self.watch.first_seen else None})
+        logs = {}
+        for m in self.nodes:
+            _, out = sh(["docker", "logs", "--since", str(int(t0)), "--until", str(int(t1) + 2), m.ctr], check=False, timeout=120)
+            tl = [l for l in out.splitlines() if "TIMER CHANGING ROUND" in l]
+            rs = [int(x) for l in tl for x in re.findall(r"current\.round=(\d+)", l)]
+            logs[m.name] = {"impl": m.impl, "timer_round_changes": len(tl), "highest_round_left": max(rs) if rs else None,
+                            "wedge_signatures": {sig: out.count(sig) for sig in self.WEDGE_SIGS if sig in out}}
+        rc = [b for b in blocks if b["round"]]
+        rec = {"label": label, "window_s": round(t1 - t0, 1), "blocks": len(blocks), "blocks_after_round_change": rc,
+               "max_round": max((b["round"] or 0 for b in blocks), default=0), "logs": logs}
+        self.res.setdefault("round_changes", []).append(rec)
+        log("rounds", label, json.dumps({k: rec[k] for k in ("blocks", "max_round")}), [(b["h"], b["round"], b["dt_s"]) for b in rc][:8])
+        return rec
+
+    def progress_check(self, label, blocks=2, timeout=900):
+        """a wedge = the network stops committing (the Go 1 s chain wedged after a round change);
+        reported whatever the binary, with the wedge signatures of every node's log"""
+        h = max(self.heads())
+        t0 = time.time()
+        ok = wait(lambda: min(m.head() or 0 for m in self.nodes if m.i in VALIDATORS) >= h + blocks, timeout, step=2)
+        detail = {"head": h, "seconds": round(time.time() - t0, 1)}
+        if not ok:
+            detail["wedge_signatures"] = {m.name: {sig: m.logs().count(sig) for sig in self.WEDGE_SIGS} for m in self.nodes}
+            detail["impls"] = [m.impl for m in self.nodes]
+        self.check(f"no-wedge:{label}", ok, detail)
+        return ok
+
     def swap(self, n, impl, label, expect_seal=True, removedb=False):
         """stop n, start `impl` on the same volume and key with the unchanged script; measure the
         outage, catch-up, its own sealed blocks, agreement of every node on every block"""
         h_before = max(x for x in self.heads() if x is not None)
         t0 = time.time()
         n.stop()
+        down = {}
+        if n.i in VALIDATORS and DOWN_BLOCKS:
+            # production: 4 validators, quorum 3, no spare. Keep it down until DOWN_BLOCKS blocks are
+            # committed without it, so its own proposer turn passes while it is down (a round change)
+            hs = h_before
+            got = wait(lambda: min(m.head() or 0 for m in self.nodes if m is not n and m.i in VALIDATORS) >= hs + DOWN_BLOCKS, DOWN_MAX, step=1)
+            down = {"down_s": round(time.time() - t0, 1), "blocks_committed_while_down": max(m.head() or 0 for m in self.others(n)) - hs,
+                    "network_advanced": bool(got)}
+        t_start = time.time()
         n.start(impl, removedb=removedb)
         up = wait(lambda: n.head() is not None, 180)
         target = max(m.head() or 0 for m in self.others(n))
@@ -471,13 +562,17 @@ class Rehearsal:
         gap = self.watch.max_gap(t0, t1)
         upto = min(m.head() for m in self.nodes)
         _, bad = agree(self.nodes, upto)
+        rounds = self.rounds_report(label, t0, t1, h_before, upto)
         rec = {"label": label, "node": n.name, "impl": impl, "rpc_up": bool(up), "caught_up_s": round(t_caught - t0, 1) if caught else None,
                "memory_of_stopped_container": n.mem[-1] if n.mem else None, "memory_now": n.memory(),
                "peers_as_before": bool(peers), "sealed_heights": sealed[:5], "outage_max_gap_s": gap, "agree_upto": upto, "disagreements": bad[:10],
-               "head_before": h_before}
+               "head_before": h_before, **down, "restart_to_caught_up_s": round(t_caught - t_start, 1) if caught else None,
+               "round_changes": {"blocks": [(b["h"], b["round"], b["dt_s"]) for b in rounds["blocks_after_round_change"]],
+                                 "max_round": rounds["max_round"]}}
         self.res["events"].append(rec)
-        ok = up and caught and peers and (sealed or not expect_seal) and not bad
+        ok = up and caught and peers and (sealed or not expect_seal) and not bad and (not down or down["network_advanced"])
         self.check(f"swap:{label}", ok, rec)
+        self.progress_check(label)
         return rec
 
     def timing_check(self, go_only, mixed, label):
@@ -493,7 +588,9 @@ class Rehearsal:
                     out.setdefault(kind, set()).update(int(x) for x in hist)
             return out
         g, rr = kinds(go_only, None), kinds(mixed, "rust")
-        extra = {k: sorted(v - g.get(k, set())) for k, v in rr.items() if v - g.get(k, set())}
+        # blocks committed in round 0 only: a round-changed block's timestamp depends on when the round
+        # changed, which is not a property of the proposer (those are reported, not judged, here)
+        extra = {k: sorted(v - g.get(k, set())) for k, v in rr.items() if k in ("txs", "empty") and v - g.get(k, set())}
         self.check(f"timestamps-rust-proposed-like-go:{label}", bool(rr) and not extra,
                    {"go_only": go_only, "mixed": mixed, "rust_intervals_not_in_go_control": extra,
                     "txs_interval_min_go": min(g.get("txs", {0})), "empty_interval_min_go": min(g.get("empty", {0}))})
@@ -591,14 +688,17 @@ class Rehearsal:
                 rc = self.go_reader(n).rpc("istanbul_status", hex(max(1, trig - 5)), hex(h_mid))
             except Exception as e:
                 rc = {"error": repr(e)[:200]}
+            rr = self.rounds_report(f"kill {off}s", t0, t1, trig, min(m.head() or 0 for m in self.nodes))
             out.append({"offset_s_after_block_before_its_turn": off, "trigger": trig, "others_advanced_while_down": h_mid - trig,
-                        "outage_max_gap_s": gap, "rejoined": bool(caught), "istanbul_status": rc})
+                        "outage_max_gap_s": gap, "rejoined": bool(caught), "istanbul_status": rc,
+                        "round_changes": [(b["h"], b["round"], b["dt_s"]) for b in rr["blocks_after_round_change"]], "max_round": rr["max_round"]})
             log("kill", out[-1])
         upto = min(m.head() for m in self.nodes)
         _, bad = agree(self.nodes, upto)
         ok = all(o.get("rejoined") and o.get("others_advanced_while_down", -1) >= 0 for o in out) and not bad
         self.res["measure"]["kills"] = out
         self.check(f"kills:{n.name}", ok, {"kills": out, "disagreements": bad[:5]})
+        self.progress_check(f"after kills of {n.name}")
 
 
 def stage1(r, then_rolling=False):
@@ -612,6 +712,9 @@ def stage1(r, then_rolling=False):
     ref, bad = agree(r.nodes, h)
     auth = authors(r.nodes[0], 1, h)
     r.res["measure"]["go_only_timing"] = timing(ref, auth, r.impl_of)
+    rc0 = [(x, ref[x][5], ref[x][2] - ref[x - 1][2], ref[x][3]) for x in sorted(ref)[1:] if ref[x][5]]
+    r.res["measure"]["go_only_round_changes"] = {"blocks": len(ref) - 1, "after_round_change": rc0}
+    log("go-only history: blocks committed after a round change (h, round, dt, txs)", rc0[:20])
     r.check("go-only-history-agrees", not bad, {"head": h})
     v1 = r.nodes[0]
     r.flag_report(v1, "go-validator-1")
@@ -655,10 +758,10 @@ def stage1(r, then_rolling=False):
         # validator-1 is Go after the stage-1 rollbacks: put the earlier ones back on Rust first
         for j in range(k):
             if r.nodes[j].impl != "rust":
-                r.swap(r.nodes[j], "rust", f"validator-{j + 1} go->rust (stage {k + 1} setup)")
-        r.swap(n, "rust", f"validator-{k + 1} go->rust (stage {k + 1})")
-        r.swap(n, "go", f"validator-{k + 1} rust->go rollback (stage {k + 1})")
-        r.swap(n, "rust", f"validator-{k + 1} go->rust again (stage {k + 1})")
+                r.swap(r.nodes[j], "rust", f"validator-{j + 1} go->rust (stage {k + 1} setup)", expect_seal=(j in VALIDATORS))
+        r.swap(n, "rust", f"validator-{k + 1} go->rust (stage {k + 1})", expect_seal=(k in VALIDATORS))   # node 2 follows only
+        r.swap(n, "go", f"validator-{k + 1} rust->go rollback (stage {k + 1})", expect_seal=(k in VALIDATORS))
+        r.swap(n, "rust", f"validator-{k + 1} go->rust again (stage {k + 1})", expect_seal=(k in VALIDATORS))
         time.sleep(300)
         h = min(r.heads())
         _, bad = agree(r.nodes, h)
