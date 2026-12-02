@@ -370,6 +370,7 @@ pub fn geth(f: &Flags) -> i32 {
     if cfg.eth.multitenancy && !node.plugin_manager().is_enabled(quorum_node::plugin::SECURITY_PLUGIN_INTERFACE_NAME) {
         fatal("multitenancy requires RPC Security Plugin to be configured");
     }
+    crate::gauges::start(&eth);
     // unlock the accounts given with --unlock
     if let Some(list) = &f.unlock {
         unlock_accounts(&node, f, list);

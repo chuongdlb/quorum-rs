@@ -8,6 +8,7 @@ license.workspace = true
 quorum-common.workspace = true
 quorum-rlp.workspace = true
 quorum-ethdb = { path = "../ethdb" }
+quorum-metrics = { path = "../metrics" }
 quorum-trie = { path = "../trie" }
 quorum-types = { path = "../types" }
 quorum-params = { path = "../params" }

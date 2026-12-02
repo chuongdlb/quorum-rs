@@ -268,6 +268,8 @@ impl TxPool {
     /// NewTxPool creates a new transaction pool to gather, sort and filter inbound
     /// transactions from the network.
     pub fn new(config: TxPoolConfig, chainconfig: Arc<ChainConfig>, chain: Arc<dyn TxPoolChain>) -> Arc<TxPool> {
+        // Go registers its metrics at package initialisation
+        let _ = crate::metrics::pool();
         // Sanitize the input to ensure no vulnerable gas prices are set
         let config = config.sanitize();
 
@@ -408,6 +410,7 @@ impl TxPool {
                         for tx in &list {
                             self.remove_tx(&mut g, &tx.hash(), true);
                         }
+                        crate::metrics::pool().queued_eviction.mark(list.len() as i64);
                     }
                 }
             }
@@ -625,6 +628,7 @@ impl TxPool {
         let hash = tx.hash();
         if self.all.get(&hash).is_some() {
             log::trace!("Discarding already known transaction hash={:?}", hash);
+            crate::metrics::pool().known_tx.mark(1);
             return Err(Error::AlreadyKnown);
         }
         // Make the local flag. If it's from local source or it's from the network but the
@@ -634,6 +638,7 @@ impl TxPool {
         // If the transaction fails basic validation, discard it
         if let Err(e) = self.validate_tx(g, tx, is_local) {
             log::trace!("Discarding invalid transaction hash={:?} err={}", hash, e);
+            crate::metrics::pool().invalid_tx.mark(1);
             return Err(e);
         }
         // If the transaction pool is full, discard underpriced transactions
@@ -641,6 +646,7 @@ impl TxPool {
             // If the new transaction is underpriced, don't accept it
             if (!self.chainconfig.is_quorum || self.chainconfig.is_gas_price_enabled(&self.chain.current_block().number())) && !is_local && g.priced.underpriced(tx) {
                 log::trace!("Discarding underpriced transaction hash={:?} price={}", hash, tx.gas_price());
+                crate::metrics::pool().underpriced_tx.mark(1);
                 return Err(Error::Underpriced);
             }
             // New transaction is better than our worse ones, make room for it. If it's a local
@@ -653,11 +659,13 @@ impl TxPool {
             // Special case, we still can't make the room for the new remote one.
             if !is_local && !success {
                 log::trace!("Discarding overflown transaction hash={:?}", hash);
+                crate::metrics::pool().overflowed_tx.mark(1);
                 return Err(Error::TxPoolOverflow);
             }
             // Kick out the underpriced remote transactions.
             for tx in drop {
                 log::trace!("Discarding freshly underpriced transaction hash={:?} price={}", tx.hash(), tx.gas_price());
+                crate::metrics::pool().underpriced_tx.mark(1);
                 self.remove_tx(g, &tx.hash(), false);
             }
         }
@@ -667,12 +675,14 @@ impl TxPool {
             // Nonce already pending, check if required price bump is met
             let (inserted, old) = g.pending.get_mut(&from).unwrap().add(tx.clone(), self.config.price_bump);
             if !inserted {
+                crate::metrics::pool().pending_discard.mark(1);
                 return Err(Error::ReplaceUnderpriced);
             }
             // New transaction is better, replace old one
             if let Some(old) = &old {
                 self.all.remove(&old.hash());
                 g.priced.removed(1);
+                crate::metrics::pool().pending_replace.mark(1);
             }
             self.all.add(tx.clone(), is_local);
             g.priced.put(tx.clone(), is_local);
@@ -709,12 +719,14 @@ impl TxPool {
         let (inserted, old) = list.add(tx.clone(), self.config.price_bump);
         if !inserted {
             // An older transaction was better, discard this
+            crate::metrics::pool().queued_discard.mark(1);
             return Err(Error::ReplaceUnderpriced);
         }
         // Discard any previous transaction and mark this
         if let Some(old) = &old {
             self.all.remove(&old.hash());
             g.priced.removed(1);
+            crate::metrics::pool().queued_replace.mark(1);
         }
         // If the transaction isn't in lookup set but it's expected to be there, show the error
         // log.
@@ -755,12 +767,14 @@ impl TxPool {
             // An older transaction was better, discard this
             self.all.remove(hash);
             g.priced.removed(1);
+            crate::metrics::pool().pending_discard.mark(1);
             return false;
         }
         // Otherwise discard any previous transaction and mark this
         if let Some(old) = &old {
             self.all.remove(&old.hash());
             g.priced.removed(1);
+            crate::metrics::pool().pending_replace.mark(1);
         }
         // Set the potentially new pending nonce and notify any subsystems of the new tx
         g.pending_nonces.as_ref().expect("txpool state not initialised").set(addr, tx.nonce().wrapping_add(1));
@@ -822,12 +836,14 @@ impl TxPool {
             // If the transaction is known, pre-set the error slot
             if self.all.get(&tx.hash()).is_some() {
                 errs[i] = Some(Error::AlreadyKnown);
+                crate::metrics::pool().known_tx.mark(1);
                 continue;
             }
             // Exclude transactions with invalid signatures as soon as possible and cache
             // senders in transactions before obtaining lock
             if sender(&*self.signer, tx).is_err() {
                 errs[i] = Some(Error::InvalidSender);
+                crate::metrics::pool().invalid_tx.mark(1);
                 continue;
             }
             // Accumulate all unknown transactions for deeper processing
@@ -875,6 +891,7 @@ impl TxPool {
                 Err(e) => errs.push(Some(e)),
             }
         }
+        crate::metrics::pool().valid_tx.mark(dirty.accounts.len() as i64);
         (errs, dirty)
     }
 
@@ -1251,6 +1268,7 @@ impl TxPool {
                     self.all.remove(&tx.hash());
                 }
                 log::trace!("Removed unpayable queued transactions count={}", drops.len());
+                crate::metrics::pool().queued_nofunds.mark(drops.len() as i64);
             }
 
             // Gather all executable transactions and promote them
@@ -1274,6 +1292,7 @@ impl TxPool {
                     self.all.remove(&hash);
                     log::trace!("Removed cap-exceeding queued transaction hash={:?}", hash);
                 }
+                crate::metrics::pool().queued_rate_limit.mark(caps.len() as i64);
             }
             // Mark all the items dropped as removed
             g.priced.removed(forwards.len() + drops.len() + caps.len());
@@ -1295,6 +1314,7 @@ impl TxPool {
             return;
         }
 
+        let pending_before_cap = pending;
         // Assemble a spam order to penalize large transactors first
         let mut spammers: Prque<Address> = Prque::new(None);
         for (addr, list) in &g.pending {
@@ -1334,6 +1354,7 @@ impl TxPool {
                 }
             }
         }
+        crate::metrics::pool().pending_rate_limit.mark(pending_before_cap as i64 - pending as i64);
     }
 
     /// `list.Cap(list.Len() - 1)` of the truncatePending loops, with the lookup and nonce
@@ -1385,6 +1406,7 @@ impl TxPool {
                     self.remove_tx(g, &tx.hash(), true);
                 }
                 drop -= size;
+                crate::metrics::pool().queued_rate_limit.mark(size as i64);
                 continue;
             }
             // Otherwise drop only last few transactions
@@ -1395,6 +1417,7 @@ impl TxPool {
                 }
                 self.remove_tx(g, &tx.hash(), true);
                 drop -= 1;
+                crate::metrics::pool().queued_rate_limit.mark(1);
             }
         }
     }
@@ -1429,6 +1452,7 @@ impl TxPool {
                 self.all.remove(&hash);
             }
             g.priced.removed(olds.len() + drops.len());
+            crate::metrics::pool().pending_nofunds.mark(drops.len() as i64);
 
             for tx in &invalids {
                 let hash = tx.hash();

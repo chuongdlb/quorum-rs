@@ -368,6 +368,8 @@ impl BlockChain {
         tx_lookup_limit: Option<u64>,
         quorum_chain_config: Option<QuorumChainConfig>,
     ) -> Result<Arc<BlockChain>, Error> {
+        // Go registers its metrics at package initialisation
+        let _ = crate::metrics::chain();
         let cache_config = cache_config.unwrap_or_default();
         let quorum_chain_config = quorum_chain_config.unwrap_or_default();
 
@@ -2246,6 +2248,7 @@ impl BlockChain {
                 }
             }
             // Process block using the parent state as reference point
+            let substart = std::time::Instant::now();
             let result = self.processor.process(&cur, &statedb, &private_state_repo, self.vm_config.clone());
             let (receipts, private_receipts, logs, used_gas) = match result {
                 Ok(r) => r,
@@ -2255,8 +2258,21 @@ impl BlockChain {
                     return (it.index(), Err(e));
                 }
             };
+            // Update the metrics touched during block processing. The state database keeps no
+            // per-phase durations (Go fills them only with --metrics.expensive and updates the
+            // timers with zero otherwise, which is what is exported here)
+            let cm = crate::metrics::chain();
+            let zero = std::time::Duration::ZERO;
+            cm.account_read.update(zero);
+            cm.storage_read.update(zero);
+            cm.account_update.update(zero);
+            cm.storage_update.update(zero);
+            cm.snapshot_account_read.update(zero);
+            cm.snapshot_storage_read.update(zero);
+            cm.block_execution.update(substart.elapsed());
 
             // Validate the state using the default validator
+            let substart = std::time::Instant::now();
             if let Err(e) = self.validator.validate_state(&cur, &statedb, &receipts, used_gas) {
                 self.report_block(&cur, Some(&receipts), &e);
                 followup_interrupt.store(1, Ordering::SeqCst);
@@ -2267,13 +2283,25 @@ impl BlockChain {
             let proctime = start.elapsed();
             self.last_proc_micros.store(proctime.as_micros() as u64, Ordering::Relaxed);
 
+            // Update the metrics touched during block validation
+            cm.account_hash.update(zero);
+            cm.storage_hash.update(zero);
+            cm.block_validation.update(substart.elapsed());
+
             // Write the block to the chain and get the status.
+            let substart = std::time::Instant::now();
             let status = self.write_block_with_state_locked(&cur, &all_receipts, &logs, &statedb, &*private_state_repo, false, Some(&private_receipts));
             followup_interrupt.store(1, Ordering::SeqCst);
             let status = match status {
                 Ok(s) => s,
                 Err(e) => return (it.index(), Err(e)),
             };
+            // Update the metrics touched during block commit
+            cm.account_commit.update(zero);
+            cm.storage_commit.update(zero);
+            cm.snapshot_commit.update(zero);
+            cm.block_write.update(substart.elapsed());
+            cm.block_insert.update_since(start);
 
             // (the private bloom of the block went into the batch of write_block_with_state_locked)
 
@@ -2669,6 +2697,10 @@ impl BlockChain {
             } else {
                 log::info!("{}", line);
             }
+            let cm = crate::metrics::chain();
+            cm.block_reorg_add.mark(new_chain.len() as i64);
+            cm.block_reorg_drop.mark(old_chain.len() as i64);
+            cm.block_reorg.mark(1);
         } else {
             log::error!("Impossible reorg, please file an issue oldnum={} oldhash={:x} newnum={} newhash={:x}", old_block.number_u64(), old_block.hash(), new_block.number_u64(), new_block.hash());
         }

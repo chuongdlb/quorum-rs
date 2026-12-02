@@ -15,6 +15,7 @@ pub mod config;
 pub mod events;
 pub mod feed;
 pub mod lru;
+pub mod metrics;
 pub mod mps;
 pub mod privatecache;
 pub mod private_state_manager;
