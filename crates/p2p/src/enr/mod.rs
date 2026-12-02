@@ -340,3 +340,8 @@ pub(crate) fn decode_string_bytes(raw: &[u8]) -> Result<Vec<u8>, String> {
     }
     Ok(v)
 }
+
+/// Decodes an RLP string into a Go byte-slice type named `gotype`.
+pub(crate) fn decode_typed_bytes_pub(raw: &[u8], gotype: &str) -> Result<Vec<u8>, String> {
+    entries::decode_typed_bytes(raw, gotype)
+}

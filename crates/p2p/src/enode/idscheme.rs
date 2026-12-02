@@ -105,7 +105,7 @@ impl Entry for S256Raw {
         Ok(quorum_rlp::encode(&self.0[..]))
     }
     fn decode_value(&mut self, raw: &[u8]) -> Result<(), String> {
-        self.0 = super::super::enr::decode_string_bytes(raw)?;
+        self.0 = crate::enr::decode_typed_bytes_pub(raw, "enode.s256raw")?;
         Ok(())
     }
 }

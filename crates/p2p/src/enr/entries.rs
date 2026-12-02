@@ -24,7 +24,7 @@ macro_rules! uint_entry {
 }
 
 /// Rewrites the Go type name in an RLP decode error ("... for uint16" -> "... for enr.TCP").
-fn retype(e: quorum_rlp::Error, from: &str, to: &str) -> String {
+pub(crate) fn retype(e: quorum_rlp::Error, from: &str, to: &str) -> String {
     let s = e.to_string();
     match s.find(&format!(" for {from}")) {
         Some(i) => format!("{} for {}{}", &s[..i], to, &s[i + 5 + from.len()..]),
@@ -73,6 +73,11 @@ impl Entry for Hostname {
         self.0 = decode::<String>(raw).map_err(|e| retype(e, "string", "enr.Hostname"))?;
         Ok(())
     }
+}
+
+/// Decodes an RLP string into a Go `[]byte`-kinded type called `gotype` (e.g. `net.IP`).
+pub(crate) fn decode_typed_bytes(raw: &[u8], gotype: &str) -> Result<Vec<u8>, String> {
+    decode::<Vec<u8>>(raw).map_err(|e| retype(e, "[]uint8", gotype))
 }
 
 /// Go `%v` of a `[]byte`-based type without a `String` method (`enr.IP`, `enr.IPv4`, ...).
@@ -133,7 +138,7 @@ impl Entry for Ip {
         })
     }
     fn decode_value(&mut self, raw: &[u8]) -> Result<(), String> {
-        let b = decode_string_bytes(raw)?;
+        let b = decode_typed_bytes(raw, "net.IP")?;
         self.0 = match b.len() {
             4 => IpAddr::V4(Ipv4Addr::new(b[0], b[1], b[2], b[3])),
             16 => IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(&b[..]).unwrap())),
@@ -161,7 +166,7 @@ impl Entry for Ipv4 {
         Ok(encode(&self.0.octets()[..]))
     }
     fn decode_value(&mut self, raw: &[u8]) -> Result<(), String> {
-        let b = decode_string_bytes(raw)?;
+        let b = decode_typed_bytes(raw, "net.IP")?;
         if b.len() != 4 {
             return Err(format!("invalid IPv4 address, want 4 bytes: {}", go_bytes_v(&b)));
         }
@@ -188,7 +193,7 @@ impl Entry for Ipv6 {
         Ok(encode(&self.0.octets()[..]))
     }
     fn decode_value(&mut self, raw: &[u8]) -> Result<(), String> {
-        let b = decode_string_bytes(raw)?;
+        let b = decode_typed_bytes(raw, "net.IP")?;
         if b.len() != 16 {
             return Err(format!("invalid IPv6 address, want 16 bytes: {}", go_bytes_v(&b)));
         }
