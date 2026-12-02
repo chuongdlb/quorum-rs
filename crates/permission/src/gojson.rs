@@ -199,7 +199,7 @@ impl<'a> P<'a> {
                 b'"' => {
                     let raw = String::from_utf8_lossy(&self.b[start..self.i]).into_owned();
                     self.i += 1;
-                    return Ok((String::from_utf8_lossy(&out).into_owned(), raw));
+                    return Ok((go_lossy(&out), raw));
                 }
                 b'\\' => {
                     self.i += 1;
@@ -244,6 +244,27 @@ impl<'a> P<'a> {
                     out.push(c);
                     self.i += 1;
                 }
+            }
+        }
+    }
+}
+
+/// Go's `unquote` replaces every byte that does not start a valid UTF-8 sequence with U+FFFD, one
+/// replacement per byte (`String::from_utf8_lossy` replaces a whole truncated sequence by one).
+fn go_lossy(b: &[u8]) -> String {
+    let mut out = String::with_capacity(b.len());
+    let mut rest = b;
+    loop {
+        match std::str::from_utf8(rest) {
+            Ok(s) => {
+                out.push_str(s);
+                return out;
+            }
+            Err(e) => {
+                let (ok, bad) = rest.split_at(e.valid_up_to());
+                out.push_str(std::str::from_utf8(ok).unwrap());
+                out.push('\u{FFFD}');
+                rest = &bad[1..];
             }
         }
     }

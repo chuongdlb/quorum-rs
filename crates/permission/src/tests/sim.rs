@@ -330,7 +330,32 @@ impl Subscription for SimSub {
 }
 
 /// A chain, a funded guardian account in a keystore, and the backend.
+/// Serializes the tests that run a chain: the core permission hooks of the oracle tests are
+/// process-global, and a chain of another test would call them.
+pub struct ChainToken;
+
+static CHAIN_BUSY: (Mutex<bool>, std::sync::Condvar) = (Mutex::new(false), std::sync::Condvar::new());
+
+impl ChainToken {
+    fn acquire() -> ChainToken {
+        let mut busy = CHAIN_BUSY.0.lock().unwrap_or_else(|e| e.into_inner());
+        while *busy {
+            busy = CHAIN_BUSY.1.wait(busy).unwrap_or_else(|e| e.into_inner());
+        }
+        *busy = true;
+        ChainToken
+    }
+}
+
+impl Drop for ChainToken {
+    fn drop(&mut self) {
+        *CHAIN_BUSY.0.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        CHAIN_BUSY.1.notify_one();
+    }
+}
+
 pub struct SimChain {
+    pub _token: ChainToken,
     pub backend: Arc<SimBackend>,
     pub am: Arc<Manager>,
     pub guardian_key: PrivateKey,
@@ -339,30 +364,54 @@ pub struct SimChain {
     pub dir: PathBuf,
 }
 
+impl Drop for SimChain {
+    /// The scratch directory goes with the chain when the test succeeds (kept on a panic).
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
 /// Go's `eth.Config{Genesis: &core.Genesis{Config: params.AllEthashProtocolChanges, GasLimit: 10000000000,
 /// Alloc: {guardian: 100000000000000}}}`; `tweak` lets a test adapt the chain configuration.
 pub fn new_sim_chain(tweak: impl FnOnce(&mut ChainConfig)) -> SimChain {
+    build_sim_chain(tweak, None, &[]).0
+}
+
+/// `new_sim_chain` with a fixed guardian key and more funded, unlocked accounts (the differential
+/// oracle derives all keys from names so Go and Rust see the same addresses). Returns the chain
+/// and the extra accounts' keys in the order given.
+pub fn build_sim_chain(tweak: impl FnOnce(&mut ChainConfig), guardian: Option<PrivateKey>, extra: &[PrivateKey]) -> (SimChain, Vec<(PrivateKey, Address)>) {
+    let token = ChainToken::acquire();
     let dir = std::env::temp_dir().join(format!("permission-test-{}-{:x}", std::process::id(), rand_u64()));
     std::fs::create_dir_all(&dir).unwrap();
     let ks = KeyStore::new_plaintext(dir.join("keystore").to_str().unwrap());
-    let guardian_key = quorum_crypto::generate_key();
+    let guardian_key = guardian.unwrap_or_else(quorum_crypto::generate_key);
     let acct = ks.import_ecdsa(&guardian_key, "foo").expect("import guardian");
     ks.timed_unlock(&acct, "foo", Duration::from_secs(0)).expect("unlock guardian");
     let guardian = acct.address;
+    let mut alloc = BTreeMap::new();
+    alloc.insert(guardian, GenesisAccount { balance: U256::from(100_000_000_000_000u64), ..Default::default() });
+    let mut others = vec![];
+    for k in extra {
+        let a = ks.import_ecdsa(k, "foo").expect("import account");
+        ks.timed_unlock(&a, "foo", Duration::from_secs(0)).expect("unlock account");
+        alloc.insert(a.address, GenesisAccount { balance: U256::from(100_000_000_000_000u64), ..Default::default() });
+        others.push((k.clone(), a.address));
+    }
     let am = Arc::new(Manager::new(ManagerConfig { insecure_unlock_allowed: true }, vec![ks as Arc<dyn WalletBackend>]));
 
     let mut cfg = quorum_params::ALL_ETHASH_PROTOCOL_CHANGES.clone();
     tweak(&mut cfg);
     let chain_id = cfg.chain_id.unwrap_or(U256::from(1u64));
-    let mut alloc = BTreeMap::new();
-    alloc.insert(guardian, GenesisAccount { balance: U256::from(100_000_000_000_000u64), ..Default::default() });
     let db = new_memory_database();
     let gspec = Genesis { config: Some(cfg.clone()), gas_limit: 10_000_000_000, alloc, ..Default::default() };
     gspec.must_commit(&db);
     let engine: Arc<dyn Engine> = Ethash::new_faker();
     let chain = BlockChain::new(db.clone(), None, Arc::new(cfg), engine.clone(), VmConfig::default(), None, None, None).expect("new chain");
     let backend = SimBackend::new(chain, db, engine, am.clone());
-    SimChain { backend, am, guardian_key, guardian, chain_id, dir }
+    (SimChain { _token: token, backend, am, guardian_key, guardian, chain_id, dir }, others)
 }
 
 pub fn rand_u64() -> u64 {

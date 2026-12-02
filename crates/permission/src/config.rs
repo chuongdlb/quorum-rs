@@ -165,6 +165,21 @@ fn big_of(v: &J) -> Result<Option<BigInt>, String> {
     }
 }
 
+/// What Go leaves in a `*big.Int` field after `UnmarshalJSON` failed (observed with the Go oracle,
+/// `diff_permission_config_corpus`): `UnmarshalText` scans the integer prefix into the value before it
+/// notices the trailing text, so `4.5` leaves 4 and `1e1` leaves 1 (and the error stops the decoder);
+/// a string, boolean, object or array leaves a zero value.
+fn big_after_error(v: &J) -> Option<BigInt> {
+    match v {
+        J::Num(t) => {
+            let end = t.find(|c: char| !(c.is_ascii_digit() || c == '-')).unwrap_or(t.len());
+            Some(t[..end].parse::<BigInt>().unwrap_or_else(|_| BigInt::from(0)))
+        }
+        J::Null => None,
+        _ => Some(BigInt::from(0)),
+    }
+}
+
 /// `json.Unmarshal(blob, &permConfig)` with the partial result Go leaves behind on an error
 /// (see the module documentation). The second value is the error Go would have logged.
 pub fn decode_permission_config(blob: &[u8]) -> (PermissionConfig, Option<String>) {
@@ -237,11 +252,17 @@ pub fn decode_permission_config(blob: &[u8]) -> (PermissionConfig, Option<String
             },
             "subOrgDepth" => match big_of(val) {
                 Ok(v) => c.sub_org_depth = v,
-                Err(e) => return (c, Some(e)),
+                Err(e) => {
+                    c.sub_org_depth = big_after_error(val);
+                    return (c, Some(e));
+                }
             },
             "subOrgBreadth" => match big_of(val) {
                 Ok(v) => c.sub_org_breadth = v,
-                Err(e) => return (c, Some(e)),
+                Err(e) => {
+                    c.sub_org_breadth = big_after_error(val);
+                    return (c, Some(e));
+                }
             },
             _ => {}
         }
@@ -296,6 +317,19 @@ pub fn validate_permission_config(mut c: PermissionConfig) -> Result<PermissionC
 
 /// `ParsePermissionConfig` of the bytes of the file.
 pub fn parse_permission_config_bytes(blob: &[u8]) -> Result<PermissionConfig, String> {
+    // Go's decoder nests up to 10000 levels (goroutine stacks grow); the recursive parser needs a
+    // stack for that, wherever the caller runs.
+    let blob = blob.to_vec();
+    std::thread::Builder::new()
+        .name("permission-config".into())
+        .stack_size(512 << 20)
+        .spawn(move || parse_permission_config_inner(&blob))
+        .map_err(|e| format!("cannot parse the permission configuration: {e}"))?
+        .join()
+        .unwrap_or_else(|_| Err("cannot parse the permission configuration: parser crashed".into()))
+}
+
+fn parse_permission_config_inner(blob: &[u8]) -> Result<PermissionConfig, String> {
     let (c, err) = decode_permission_config(blob);
     if let Some(e) = err {
         quorum_p2p::log::error_v("error unmarshalling the file", &[("err", e.into()), ("file", PERMISSION_MODEL_CONFIG.into())]);

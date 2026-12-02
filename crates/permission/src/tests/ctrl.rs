@@ -72,10 +72,21 @@ pub fn permission_ctrl(v2: bool) -> Fx {
 
 pub fn permission_ctrl_with(v2: bool, tweak: impl FnOnce(&mut quorum_params::ChainConfig)) -> Fx {
     let sim = Arc::new(new_sim_chain(tweak));
+    permission_ctrl_on(sim, v2, false)
+}
+
+/// `commit`: the deployed contracts are committed to the chain (the Go tests keep them pending;
+/// the transaction pool and the block import read the head state). `gas_price_zero`: a Quorum
+/// chain (IsQuorum) only accepts transactions with a zero gas price.
+pub fn permission_ctrl_on(sim: Arc<SimChain>, v2: bool, commit: bool) -> Fx {
     let version = if v2 { Version::V2 } else { Version::V1 };
     let backend: Arc<dyn ContractBackend> = sim.backend.clone();
     let mut auth = guardian_opts(sim.guardian_key.clone(), &sim.chain_id).expect("guardian transactor");
+    auth.gas_price = Some(U256::ZERO);
     let deployed = deploy_model(version, &mut auth, backend.clone(), sim.guardian).expect("deploy the permission contracts");
+    if commit {
+        sim.backend.commit();
+    }
     let pconfig = PermissionConfig {
         permissions_model: if v2 { PERMISSION_V2 } else { PERMISSION_V1 }.to_string(),
         upgrdable_address: deployed.upgr,
