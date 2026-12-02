@@ -301,6 +301,7 @@ pub fn geth(f: &Flags) -> i32 {
         }
         // Set the gas price to the limits from the CLI and start mining
         eth.tx_pool.set_gas_price(cfg.eth.miner_gas_price);
+        wait_for_first_consensus_peer(&node, &eth);
         if let Err(e) = eth.start_mining(cfg.eth.miner_threads) {
             fatal(format!("Failed to start mining: {e}"));
         }
@@ -318,6 +319,45 @@ pub fn geth(f: &Flags) -> i32 {
         }
     };
     code
+}
+
+/// How long a BFT validator with configured static peers waits for its first eth peer before it
+/// starts proposing (W-4).
+const FIRST_PEER_WAIT: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// DEVIATION FROM GO (audit 4, W-4; accepted by the owner: "protocol level strict, node level
+/// flexible"). Go starts mining right after `stack.Start()` with nothing that orders the first
+/// proposal after the first peer: the PRE-PREPARE of block 1 is gossiped to the eth peers
+/// registered at that instant, and Go's slower start-up (about 2 ms between the p2p server start
+/// and the first proposal, against the 3 ms the first static dial needs) is what lets its first
+/// proposal reach a peer in most starts. QBFT restarts the round-change timer of a validator in
+/// `StateAcceptRequest` on every block proposal request, so under a steady transaction stream a
+/// lost first PRE-PREPARE that reached nobody is not recovered (no F+1 ROUND-CHANGE). A BFT
+/// (IBFT/QBFT) validator that has static peers therefore waits, for at most `FIRST_PEER_WAIT`,
+/// until one of them is registered as an eth peer (the registration that makes it a gossip target
+/// for consensus messages) before it starts the miner. Without static peers (a single validator)
+/// it proposes at once; clique, raft and non-mining nodes are not affected. Only the moment at
+/// which the validator starts sealing changes; every message it sends is one a Go node could send.
+/// The stalls that remain are Go's own (see tests/w4_start_race.py).
+fn wait_for_first_consensus_peer(node: &Arc<quorum_node::node::Node>, eth: &Arc<Ethereum>) {
+    if eth.consensus.istanbul.is_none() {
+        return;
+    }
+    let Some(handler) = eth.handler.as_ref() else { return };
+    let own = quorum_p2p::enode::pubkey_to_id_v4(&node.get_node_key().public_key());
+    if !node.config().static_nodes().iter().any(|n| n.id() != own) {
+        return;
+    }
+    let started = std::time::Instant::now();
+    while handler.peers.len() == 0 && started.elapsed() < FIRST_PEER_WAIT {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let peers = handler.peers.len();
+    if peers > 0 {
+        log::info!("Starting the miner after the first eth peer registered peers={} waited={:?}", peers, started.elapsed());
+    } else {
+        log::info!("Starting the miner without an eth peer, the wait for one timed out waited={:?}", started.elapsed());
+    }
 }
 
 /// Go `utils.RegisterRaftService`: the flags are read here (not by `quorum_raft`), as in Go.
