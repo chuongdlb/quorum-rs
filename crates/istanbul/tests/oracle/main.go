@@ -265,6 +265,14 @@ func main() {
 			}
 			fmt.Println(redecode(kind, data))
 		}
+	case "chain-verify":
+		chainVerify(a)
+	case "chain-snaps":
+		chainSnaps(a)
+	case "chain-headers":
+		chainHeaders(a)
+	case "chain-config":
+		chainConfig(a)
 	default:
 		fmt.Fprintln(os.Stderr, "unknown command")
 		os.Exit(2)

@@ -244,3 +244,105 @@ pub fn proposer_policy_id_from_toml(doc: &str) -> Result<u64, String> {
     }
     Ok(0)
 }
+
+fn set_bft_config(c: &mut Config, bft: &quorum_params::BFTConfig) {
+    if bft.block_period_seconds != 0 {
+        c.block_period = bft.block_period_seconds;
+    }
+    if let Some(e) = bft.empty_block_period_seconds {
+        c.empty_block_period = e;
+    }
+    if bft.request_timeout_seconds != 0 {
+        c.request_timeout = bft.request_timeout_seconds.wrapping_mul(1000);
+    }
+    if bft.epoch_length != 0 {
+        c.epoch = bft.epoch_length;
+    }
+    if bft.proposer_policy != 0 {
+        c.proposer_policy = ProposerPolicy::new(bft.proposer_policy);
+    }
+    if bft.ceil2_nby3_block.is_some() {
+        c.ceil2_nby3_block = bft.ceil2_nby3_block;
+    }
+}
+
+/// The istanbul half of Go `eth/ethconfig.CreateConsensusEngine`: the engine `Config` for a
+/// chain configuration, or `None` when the chain does not use IBFT/QBFT (clique has to be
+/// checked by the caller first, like Go does).
+///
+/// Go also stores the IBFT/QBFT section it derives from the transitions back into the shared
+/// chain config; this function does not write to the chain config.
+pub fn from_chain_config(chain_config: &quorum_params::ChainConfig, allowed_future_block_time: u64) -> Option<Config> {
+    use quorum_params::{BFTConfig, IBFT};
+    let mut config = Config::default();
+    if !chain_config.transitions.is_empty() {
+        config.transitions = chain_config.transitions.clone();
+    }
+    // If Istanbul is requested, set it up
+    if let Some(ist) = &chain_config.istanbul {
+        if ist.epoch != 0 {
+            config.epoch = ist.epoch;
+        }
+        config.proposer_policy = ProposerPolicy::new(ist.proposer_policy);
+        config.ceil2_nby3_block = ist.ceil2_nby3_block;
+        config.allowed_future_block_time = allowed_future_block_time;
+        config.test_qbft_block = ist.test_qbft_block;
+        return Some(config);
+    }
+    let from_transitions = |algorithm: &str| -> Option<BFTConfig> {
+        let mut found = None;
+        chain_config.get_transition_value(&U256::ZERO, |t| {
+            if t.algorithm.eq_ignore_ascii_case(algorithm) {
+                found = Some(BFTConfig {
+                    epoch_length: t.epoch_length,
+                    block_period_seconds: t.block_period_seconds,
+                    empty_block_period_seconds: t.empty_block_period_seconds,
+                    validator_contract_address: t.validator_contract_address,
+                    request_timeout_seconds: t.request_timeout_seconds,
+                    ..BFTConfig::ZERO
+                });
+            }
+        });
+        found
+    };
+    let ibft_bft: Option<BFTConfig> = match &chain_config.ibft {
+        Some(i) => Some(i.bft().clone()),
+        None if !chain_config.transitions.is_empty() => from_transitions(IBFT),
+        None => None,
+    };
+    if let Some(bft) = ibft_bft {
+        set_bft_config(&mut config, &bft);
+        config.test_qbft_block = None;
+        if bft.validator_contract_address != Address::default() {
+            config.validator_contract = bft.validator_contract_address;
+        }
+        return Some(config);
+    }
+    let qbft: Option<quorum_params::QBFTConfig> = match &chain_config.qbft {
+        Some(q) => Some(q.clone()),
+        None if !chain_config.transitions.is_empty() => {
+            from_transitions(QBFT).map(|bft| quorum_params::QBFTConfig { bft: Some(bft), ..Default::default() })
+        }
+        None => None,
+    };
+    if let Some(q) = qbft {
+        let bft = q.bft().clone();
+        set_bft_config(&mut config, &bft);
+        config.test_qbft_block = Some(U256::ZERO);
+        if bft.validator_contract_address != Address::default() {
+            config.validator_contract = bft.validator_contract_address;
+        }
+        config.block_reward = q.block_reward.as_ref().map(|r| r.0);
+        config.beneficiary_mode = q.beneficiary_mode.clone();
+        config.mining_beneficiary = q.mining_beneficiary;
+        config.validator_selection_mode = q.validator_selection_mode.clone();
+        config.validators = q.validators.clone().unwrap_or_default();
+        if let Some(m) = q.max_request_timeout_seconds {
+            if m > 0 {
+                config.max_request_timeout_seconds = m;
+            }
+        }
+        return Some(config);
+    }
+    None
+}

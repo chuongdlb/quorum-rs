@@ -7,8 +7,13 @@
 //!   [`events`], [`errors`], [`backend`]
 //! * `istanbul/common` -> [`common`]
 
+pub mod api;
 pub mod backend;
+pub mod backend_snapshot;
+pub mod istanbul_backend;
+pub mod lru;
 pub mod common;
+pub mod contract;
 pub mod config;
 pub mod engine_util;
 pub mod errors;

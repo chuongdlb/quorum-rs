@@ -18,6 +18,10 @@ sentinel_error!(
     /// Returned if the engine is already started.
     pub ERR_STARTED_ENGINE, "started engine");
 
+// `core.ErrBlacklistedHash` (the core crate is not a dependency of this one; the backend
+// returns this equal-text instance for blacklisted proposals).
+sentinel_error!(pub ERR_BLACKLISTED_HASH, "blacklisted hash");
+
 // istanbul/common/errors.go
 sentinel_error!(pub ERR_INVALID_PROPOSAL, "invalid proposal");
 sentinel_error!(pub ERR_INVALID_SIGNATURE, "invalid signature");

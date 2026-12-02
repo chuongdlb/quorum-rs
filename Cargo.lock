@@ -1997,6 +1997,7 @@ dependencies = [
  "quorum-consensus",
  "quorum-crypto",
  "quorum-ethdb",
+ "quorum-p2p",
  "quorum-params",
  "quorum-rlp",
  "quorum-rpc",
