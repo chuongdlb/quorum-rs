@@ -193,6 +193,10 @@ class Node:
         script = START.replace("API", API).replace("REMOVEDB", "geth removedb --datadir /data/quorum;" if removedb else "")
         sh(["docker", "run", "-d", "--platform", "linux/amd64", "--name", self.ctr, "--hostname", self.name,
             "--network", NET, "--network-alias", self.name, "--ip", self.ip,
+            # The chart's per-node Service is ClusterIP, so its name resolves whether or not the pod
+            # runs. Docker's DNS answers only for running containers; a node started before its peers
+            # (or restarted while a peer is down) would drop those static nodes at parse time.
+            *[a for j in range(5) for a in ("--add-host", f"goquorum-node-validator-{j + 1}:{SUBNET}.{11 + j}")],
             "--cpus", "1", "--memory", "2g", "--memory-swap", "2g",
             "-p", f"127.0.0.1:{self.port}:8545",
             "-e", f"POD_IP={self.ip}", "-e", "PRIVATE_CONFIG=ignore", "-e", "QUORUM_CONSENSUS=istanbul", "-e", "QUORUM_NETWORK_ID=10",
@@ -420,6 +424,8 @@ class Rehearsal:
         self.check("go-network-rpc-up", ok)
         ok = wait(lambda: [len(n.rpc("admin_peers")) for n in self.nodes] == EXPECTED_PEERS, 180)
         self.check("go-network-topology(peers-3-4-4-4-3)", ok, [len(n.rpc("admin_peers")) for n in self.nodes])
+        if not ok:
+            raise RuntimeError("the Go network does not have the owner's topology; nothing after this would mean anything")
         self.watch = Watch(self.nodes)
         self.watch.start()
         self.stream = Stream([self.nodes[0], self.nodes[1]])

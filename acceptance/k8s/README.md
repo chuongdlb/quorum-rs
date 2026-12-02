@@ -11,20 +11,23 @@ The footprint measurement method it also carries (CRITERIA §3.5: meter sidecar,
 
 | image | from | contents |
 |---|---|---|
-| `quorum-rs:<commit>` | `Dockerfile.rust`, `git archive` of the commit | `cargo build --release --locked -p quorum-geth -p quorum-evm` (+ `bootnode` if present), on `rust:1.100.1-bookworm`; runtime `debian:bookworm-slim` |
+| `quorum-rs:<commit>` | `Dockerfile.rust`, `git archive` of the commit | `cargo build --release --locked -p quorum-geth` (+ `bootnode` if present), on `rust:1.100.1-bookworm`; `strip --strip-debug`; runtime `debian:bookworm-slim`; OCI labels title/description/revision/version |
 | `goquorum-ref:<commit>` | `Dockerfile.go`, `git archive` of GoQuorum 5ffacc482 (unmodified) | `go run build/ci.go install -static` with go1.20.14 (the oracle's toolchain); runtime `alpine:3.20` |
 | `kbench:<hash>` | `Dockerfile.bench` | `hub.py`, `meter.py`, `driver.py`, `collector.py` and the two input generators (`bgen`, `igen`, static) |
 | `kbench-compat:dev` | `Dockerfile.compat` | python + `libpcsclite1`; runs `compat/check.py` and `interop/run.py` under Linux with bind-mounted binaries |
 
 All images:
-- are built for `linux/amd64`;
+- are built for `PLATFORM` (default `linux/amd64`);
 - pin every base image by digest;
-- run as uid 10001 with `/work` owned by that uid;
 - contain no keys or secrets.
 
+Users: `quorum-rs` runs as **root**, the same as the production Go image `quorumengineering/quorum:24.4` (production data volumes are CSI Azure Files with modes 0777 and no uid/gid). `RUNTIME_USER=<uid>` builds a non-root variant. `goquorum-ref` and `kbench` run as uid 10001 with `/work` owned by that uid (test network only).
+
+Size at 25bea79 (built 2026-12-02, `--locked`, linux/amd64): `quorum-rs:25bea79` 170 MB, of which the stripped `geth` is 31.7 MB, the debian base 85.3 MB and the apt layer (`ca-certificates libpcsclite1`) 9.7 MB (`docker history`). The earlier f6a92aa image was 366 MB with an unstripped 164 MB `geth` (release profile `debug = 1`) and `evm`. The image's `sh` is dash and has `cp`, `mkdir`, `rm`, `cat`, which the owner's `/bin/sh -c` start script uses.
+
 ```
-GOQ=/path/to/goquorum ./build-images.sh f6a92aa 5ffacc482
-REGISTRY=myregistry.azurecr.io GOQ=... ./build-images.sh <commit>   # also pushes; writes images.env
+GOQ=/path/to/goquorum ./build-images.sh 25bea79 5ffacc482
+REGISTRY=myregistry.azurecr.io GOQ=... ./build-images.sh <commit>   # never pushes; writes images.env and push.txt
 ```
 
 Build time on the 12-core Mac with an empty cache:
@@ -133,7 +136,7 @@ Expected run times, measured locally with `PAIRS=1` on the loaded Mac; a quiet c
 The local network uses the same images and the same supervisor/meter pairs, on a private bridge network with no published port:
 
 ```
-export RUST_IMAGE=quorum-rs:f6a92aa GO_IMAGE=goquorum-ref:5ffacc482 BENCH_IMAGE=kbench:dev
+set -a; . k8s-build/images.env; set +a   # RUST_IMAGE, GO_IMAGE, BENCH_IMAGE written by build-images.sh
 docker compose -p kbench -f compose.yaml up -d
 WORKLOADS="K-W4 K-SYNC K-RPC K-NET-qbft" PAIRS=1 TX_LIMIT=600 RPC_SECONDS=20 SESSION=s1 \
   docker compose -p kbench -f compose.yaml run --rm driver
