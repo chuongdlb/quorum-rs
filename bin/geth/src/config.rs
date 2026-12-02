@@ -455,7 +455,7 @@ pub fn set_eth_config(f: &Flags, cfg: &mut EthConfig) -> Result<(), String> {
         if let Some(v) = f.raftport {
             cfg.raft_port = v;
         }
-        cfg.raft_join_existing = f.raftjoinexisting.unwrap_or(false);
+        cfg.raft_join_existing = f.raftjoinexisting.is_some();
     }
     cfg.istanbul_request_timeout = f.istanbul_requesttimeout;
     cfg.istanbul_block_period = f.istanbul_blockperiod;

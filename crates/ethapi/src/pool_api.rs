@@ -93,9 +93,28 @@ impl PublicDebugApi {
         Ok(format!("0x{}", hex::encode(quorum_consensus::ethash::seed_hash(number))))
     }
 
+    /// `TestSignCliqueBlock` fetches the given block number, and attempts to sign it as a clique
+    /// header with the given address, returning the address of the recovered signature.
+    pub fn test_sign_clique_block(&self, ctx: &CallContext, address: Address, number: u64) -> Result<Address, ApiError> {
+        let block = self.b.block_by_number(ctx, BlockNumber(number as i64)).ok().flatten().ok_or_else(|| err(format!("block #{} not found", number)))?;
+        let mut header = block.header();
+        header.extra = vec![0u8; 32 + 65];
+        let encoded = quorum_clique::clique_rlp(&header);
+        // Look up the wallet containing the requested signer
+        let account = quorum_accounts::Account { address, url: Default::default() };
+        let wallet = self.b.account_manager().find(&account).map_err(|e| err(e.to_string()))?;
+        let signature = wallet.sign_data(&account, quorum_accounts::MIMETYPE_CLIQUE, &encoded).map_err(|e| err(e.to_string()))?;
+        let seal_hash = quorum_clique::seal_hash(&header);
+        log::info!("test signing of clique block Sealhash={} signature={}", hex::encode(seal_hash.0), hex::encode(&signature));
+        let pubkey = quorum_crypto::ecrecover(&seal_hash.0, &signature).map_err(|e| err(e.to_string()))?;
+        Ok(Address::from_slice(&quorum_common::keccak256(&pubkey[1..]).0[12..]))
+    }
+
     pub fn service(self) -> Service {
         let a = self.clone();
+        let b = self.clone();
         Service::named("*ethapi.PublicDebugAPI")
+            .method_ctx("testSignCliqueBlock", move |c: CallContext, a2: Address, n: u64| b.test_sign_clique_block(&c, a2, n))
             .method_ctx("getBlockRlp", move |c: CallContext, n: u64| a.get_block_rlp(&c, n))
             .method_ctx("seedHash", move |c: CallContext, n: u64| self.seed_hash(&c, n))
     }

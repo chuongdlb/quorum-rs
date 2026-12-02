@@ -94,6 +94,28 @@ impl PrivateAccountApi {
         wallet.open(&passphrase.unwrap_or_default()).map_err(|e| err(e.to_string()))
     }
 
+    /// `InitializeWallet` initializes a new wallet at the provided URL, by generating and returning
+    /// a new private key (a BIP-39 mnemonic) and seeding the smartcard wallet with it.
+    pub fn initialize_wallet(&self, url: String) -> Result<String, ApiError> {
+        let wallet = self.am.wallet(&url).map_err(|e| err(e.to_string()))?;
+        if wallet.url().scheme == quorum_accounts::scwallet::SCHEME {
+            // Go draws 256 bits of entropy, turns them into a BIP-39 mnemonic and seeds the card
+            return Err(err("smartcard initialization needs BIP-39 mnemonic generation, which this node does not have"));
+        }
+        Err(err("specified wallet does not support initialization"))
+    }
+
+    /// `Unpair` deletes a pairing between wallet and geth.
+    pub fn unpair(&self, url: String, pin: String) -> Result<(), ApiError> {
+        let wallet = self.am.wallet(&url).map_err(|e| err(e.to_string()))?;
+        let _ = pin;
+        if wallet.url().scheme == quorum_accounts::scwallet::SCHEME {
+            // the `Wallet` trait has no `unpair`; the smartcard wallet's own method is not reachable here
+            return Err(err("unpairing a smartcard wallet is not available through the account manager of this node"));
+        }
+        Err(err("specified wallet does not support pairing"))
+    }
+
     /// `DeriveAccount` requests a HD wallet to derive a new account, optionally pinning it for
     /// later reuse.
     pub fn derive_account(&self, url: String, path: String, pin: Option<bool>) -> Result<Account, ApiError> {
@@ -329,6 +351,8 @@ impl PrivateAccountApi {
         reg!("listAccounts", a, move |_c: CallContext| a.list_accounts());
         reg!("listWallets", a, move |_c: CallContext| a.list_wallets());
         reg!("openWallet", a, move |_c: CallContext, u: String, p: Option<String>| a.open_wallet(u, p));
+        reg!("initializeWallet", a, move |_c: CallContext, u: String| a.initialize_wallet(u));
+        reg!("unpair", a, move |_c: CallContext, u: String, p: String| a.unpair(u, p));
         reg!("deriveAccount", a, move |_c: CallContext, u: String, p: String, pin: Option<bool>| a.derive_account(u, p, pin));
         reg!("newAccount", a, move |_c: CallContext, p: String| a.new_account(p));
         reg!("importRawKey", a, move |_c: CallContext, k: String, p: String| a.import_raw_key(k, p));

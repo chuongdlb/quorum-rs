@@ -226,8 +226,8 @@ pub struct Flags {
     pub raft: Option<bool>,
     #[arg(long)]
     pub raftblocktime: Option<u64>,
-    #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
-    pub raftjoinexisting: Option<bool>,
+    #[arg(long)]
+    pub raftjoinexisting: Option<i64>,
     #[arg(long)]
     pub raftport: Option<u16>,
     #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
@@ -277,7 +277,7 @@ pub struct Flags {
     pub verbosity: Option<i64>,
     #[arg(long)]
     pub vmodule: Option<String>,
-    #[arg(long)]
+    #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
     pub exitwhensynced: Option<bool>,
 }
 

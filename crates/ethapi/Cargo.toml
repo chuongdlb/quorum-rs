@@ -19,6 +19,7 @@ quorum-consensus = { path = "../consensus" }
 quorum-private = { path = "../private" }
 quorum-multitenancy = { path = "../multitenancy" }
 quorum-accounts = { path = "../accounts" }
+quorum-clique = { path = "../clique" }
 quorum-rpc = { path = "../rpc" }
 quorum-trie = { path = "../trie" }
 serde.workspace = true
@@ -33,4 +34,3 @@ futures-util = { version = "0.3", default-features = false, features = ["std", "
 
 [dev-dependencies]
 quorum-node = { path = "../node" }
-quorum-clique = { path = "../clique" }

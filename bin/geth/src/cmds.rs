@@ -269,6 +269,12 @@ pub fn geth(f: &Flags) -> i32 {
     use quorum_node::Lifecycle;
     let sigfd = install_signals();
     let (node, cfg) = make_config_node(f).unwrap_or_else(|e| fatal(e));
+    if let Err(e) = refuse_unported_flags(f, &cfg) {
+        fatal(e);
+    }
+    // Quorum (Go `makeFullNode`): the connection to the private transaction manager is initialised
+    // a second time before the Ethereum service is registered (the PTM sees both probes)
+    crate::run::initialise_privacy(f).unwrap_or_else(|e| fatal(format!("Error initialising Private Transaction Manager: {e}")));
     let eth = Ethereum::new_with_network(&node, &cfg.eth, None).unwrap_or_else(|e| fatal(e));
     node.register_apis(eth.apis());
     node.register_lifecycle(eth.clone() as Arc<dyn Lifecycle>);
@@ -408,21 +414,43 @@ mod validate_tests {
     }
 }
 
-/// The flags that are parsed (so that command lines and configs of the Go node are accepted)
-/// but have no effect in this port: there is no raft, permissioning or chain sync yet.
-fn warn_unported_flags(f: &Flags, cfg: &crate::config::GethConfig) {
-    let mut names: Vec<&str> = Vec::new();
-    let mut add = |on: bool, n: &'static str| {
-        if on {
-            names.push(n)
+/// The flags (and config keys) that are parsed so that command lines and configs of the Go node
+/// are understood, but whose feature this node does not have. A node that is asked for such a
+/// feature must not start without it (a raft node that never mints, a node without permissioning
+/// that the operator thinks is permissioned): the first one found is fatal.
+///
+/// Fatal: `--raft`, `--raftblocktime`, `--raftjoinexisting`, `--raftport`, `--raftdnsenable`,
+/// `--raftlogdir` and `[Eth] RaftMode` (no raft service), a datadir (or raft log dir) that has
+/// `raft-wal`, `raft-snap` or `raft-state` (a raft node's datadir), `--permissioned` /
+/// `[Node] EnableNodePermission` (no permissioning service), `--exitwhensynced` (not
+/// implemented: it would run forever), and a `--syncmode` other than `full` on an empty chain
+/// (`Ethereum::new_with_network`). The `--qlight.*` flags are not parsed at all (clap rejects them).
+pub fn refuse_unported_flags(f: &Flags, cfg: &crate::config::GethConfig) -> Result<(), String> {
+    let raft = f.raft.unwrap_or(false) || cfg.eth.raft_mode || f.raftblocktime.is_some() || f.raftjoinexisting.is_some() || f.raftport.is_some() || f.raftdnsenable.unwrap_or(false) || f.raftlogdir.is_some();
+    if raft {
+        return Err("raft consensus (--raft, --raftblocktime, --raftjoinexisting, --raftport, --raftdnsenable, --raftlogdir, [Eth] RaftMode) is not supported by this node yet: refusing to start without it".into());
+    }
+    let dirs = [Some(cfg.node.data_dir.clone()), Some(cfg.node.raft_log_dir.clone())];
+    for d in dirs.iter().flatten().filter(|d| !d.is_empty()) {
+        for marker in ["raft-wal", "raft-snap", "raft-state"] {
+            if std::path::Path::new(d).join(marker).exists() {
+                return Err(format!("{d}/{marker} is the datadir of a raft node and raft consensus is not supported by this node yet: refusing to start"));
+            }
         }
-    };
-    add(f.raft.unwrap_or(false) || cfg.eth.raft_mode, "--raft*");
-    add(f.permissioned.unwrap_or(false), "--permissioned");
-    add(f.emitcheckpoints.unwrap_or(false), "--emitcheckpoints");
-    add(f.exitwhensynced.unwrap_or(false), "--exitwhensynced");
-    if !names.is_empty() {
-        log::warn!("Ignoring flags that are not supported by this node (no raft, permissioning or chain sync): {}", names.join(" "));
+    }
+    if f.permissioned.unwrap_or(false) || cfg.node.enable_node_permission || cfg.eth.permissioned {
+        return Err("--permissioned / EnableNodePermission is not supported by this node yet (no permissioning service): refusing to start without it".into());
+    }
+    if f.exitwhensynced.unwrap_or(false) {
+        return Err("--exitwhensynced is not supported by this node".into());
+    }
+    Ok(())
+}
+
+/// The flags that are parsed but have no effect on a command that does not network (import).
+fn warn_unported_flags(f: &Flags, _cfg: &crate::config::GethConfig) {
+    if f.emitcheckpoints.unwrap_or(false) {
+        log::warn!("Ignoring flags that are not supported by this node: --emitcheckpoints");
     }
 }
 

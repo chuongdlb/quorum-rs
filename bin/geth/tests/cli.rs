@@ -114,3 +114,42 @@ fn unknown_toml_keys_are_warned_about() {
     assert!(stdout.contains("NetworkId = 5") && stdout.contains("GasFloor = 5"), "{stdout}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A node that is asked for a feature it does not have must not start (audit 3, H-2).
+#[test]
+fn flags_of_missing_features_are_refused() {
+    use quorum_geth::cmds::refuse_unported_flags;
+    let cfg_of = |args: &[&str]| {
+        let cli = parse(args);
+        let mut cfg = GethConfig { eth: EthConfig::default(), node: default_node_config() };
+        set_node_config(&cli.flags, &mut cfg.node).unwrap();
+        set_eth_config(&cli.flags, &mut cfg.eth).unwrap();
+        (cli, cfg)
+    };
+    for args in [
+        vec!["--raft"],
+        vec!["--raftblocktime", "50"],
+        vec!["--raftjoinexisting", "2"],
+        vec!["--raftport", "50401"],
+        vec!["--raftdnsenable"],
+        vec!["--raftlogdir", "/x"],
+        vec!["--permissioned"],
+        vec!["--exitwhensynced"],
+    ] {
+        let (cli, cfg) = cfg_of(&args);
+        let e = refuse_unported_flags(&cli.flags, &cfg).expect_err(&format!("{args:?} must be refused"));
+        assert!(e.contains("not supported"), "{args:?}: {e}");
+    }
+    // a raft config key
+    let (cli, mut cfg) = cfg_of(&["--nodiscover"]);
+    assert!(refuse_unported_flags(&cli.flags, &cfg).is_ok());
+    cfg.eth.raft_mode = true;
+    assert!(refuse_unported_flags(&cli.flags, &cfg).is_err());
+    // the datadir of a raft node
+    let d = std::env::temp_dir().join(format!("quorum-geth-raft-{}", std::process::id()));
+    std::fs::create_dir_all(d.join("raft-wal")).unwrap();
+    let (cli, cfg) = cfg_of(&["--datadir", d.to_str().unwrap()]);
+    let e = refuse_unported_flags(&cli.flags, &cfg).unwrap_err();
+    assert!(e.contains("raft-wal") && e.contains("datadir of a raft node"), "{e}");
+    let _ = std::fs::remove_dir_all(&d);
+}
