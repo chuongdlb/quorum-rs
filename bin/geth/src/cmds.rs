@@ -60,36 +60,15 @@ pub fn init_genesis(f: &Flags, path: &str) -> i32 {
     0
 }
 
-fn read_passwords(f: &Flags) -> Vec<String> {
-    match &f.password {
-        None => Vec::new(),
-        Some(file) => {
-            let text = std::fs::read_to_string(file).unwrap_or_else(|e| fatal(format!("Failed to read password file '{file}': {e}")));
-            text.trim_end_matches('\n').split('\n').map(|l| l.trim_end_matches('\r').to_string()).collect()
-        }
-    }
-}
-
-fn prompt_password(prompt: &str) -> String {
-    eprint!("{prompt}: ");
-    let _ = std::io::stderr().flush();
-    let mut s = String::new();
-    let _ = std::io::stdin().read_line(&mut s);
-    s.trim_end_matches(['\r', '\n']).to_string()
-}
-
-/// A new password from the list or confirmed twice on the terminal (Go `GetPassPhraseWithList`).
+/// A new password from the list or confirmed twice on the terminal (Go `GetPassPhraseWithList` of `account new`
+/// and `account import`).
 fn new_password(f: &Flags) -> String {
-    let list = read_passwords(f);
-    if let Some(p) = list.first() {
-        return p.clone();
-    }
-    let a = prompt_password("Your new account is locked with a password. Please give a password. Do not forget this password.\nPassword");
-    let b = prompt_password("Repeat password");
-    if a != b {
-        fatal("Passwords do not match");
-    }
-    a
+    crate::prompt::get_pass_phrase_with_list(
+        "Your new account is locked with a password. Please give a password. Do not forget this password.",
+        true,
+        0,
+        &crate::prompt::make_password_list(f),
+    )
 }
 
 /// The keystore backend of the node. Use [`ks`] to reach the `KeyStore`.
@@ -118,6 +97,22 @@ pub fn account(f: &Flags, cmd: &AccountCmd) -> i32 {
         }
         _ => None,
     };
+    // Go `accountUpdate` and `importWallet`: the arguments are checked before the node is made
+    if let AccountCmd::Update { args } = cmd {
+        if args.is_empty() {
+            fatal("No accounts specified to update");
+        }
+    }
+    let wallet_json = match cmd {
+        AccountCmd::WalletImport { args } => {
+            let keyfile = args.first().cloned().unwrap_or_default();
+            if keyfile.is_empty() {
+                fatal("keyfile must be given as argument");
+            }
+            Some(std::fs::read(&keyfile).unwrap_or_else(|e| fatal(format!("Could not read wallet file: open {keyfile}: {}", quorum_node::errors::go_io_error(&e)))))
+        }
+        _ => None,
+    };
     // Go `accountCreate` does not make a node: it reads the configuration and stores the key
     // in the key directory, so it neither locks the datadir nor creates anything else in it
     if let AccountCmd::New = cmd {
@@ -136,6 +131,30 @@ pub fn account(f: &Flags, cmd: &AccountCmd) -> i32 {
             0
         }
         AccountCmd::New => unreachable!("handled above"),
+        AccountCmd::Update { args } => {
+            let kb = keystore_of(&node);
+            // Go `accountUpdate`: the password is always asked for (`--password` is not declared by the command)
+            for addr in args {
+                let (account, old_password) = unlock_account(ks(&kb), addr, 0, &[]);
+                let new_password = crate::prompt::get_pass_phrase_with_list("Please give a new password. Do not forget this password.", true, 0, &[]);
+                if let Err(e) = ks(&kb).update(&account, &old_password, &new_password) {
+                    fatal(format!("Could not update the account: {e}"));
+                }
+            }
+            0
+        }
+        AccountCmd::WalletImport { .. } => {
+            let key_json = wallet_json.expect("the wallet was read above");
+            let kb = keystore_of(&node);
+            let passphrase = crate::prompt::get_pass_phrase_with_list("", false, 0, &crate::prompt::make_password_list(f));
+            match ks(&kb).import_pre_sale_key(&key_json, &passphrase) {
+                Ok(a) => {
+                    println!("Address: {{{}}}", hex::encode(a.address.as_bytes()));
+                    0
+                }
+                Err(e) => fatal(e),
+            }
+        }
         AccountCmd::Import { .. } => {
             let key = import_key.expect("the key was read above");
             let kb = keystore_of(&node);
@@ -429,6 +448,14 @@ pub fn geth(f: &Flags) -> i32 {
     // a second time before the Ethereum service is registered (the PTM sees both probes)
     crate::run::initialise_privacy(f).unwrap_or_else(|e| fatal(format!("Error initialising Private Transaction Manager: {e}")));
     let eth = Ethereum::new_with_network(&node, &cfg.eth, None).unwrap_or_else(|e| fatal(e));
+    // Quorum (Go `makeConfigNode`): permissioning for the qlight P2P server
+    if cfg.eth.quorum_light_server && f.qlight_server_p2p_permissioning.is_some() {
+        let prefix = f.qlight_server_p2p_permissioning_prefix.clone().unwrap_or_else(|| "qlight".to_string());
+        let fbp = quorum_p2p::permission::FileBasedPermissioning::with_prefix(&prefix);
+        if let Some(q) = node.qserver() {
+            q.set_is_node_permissioned(Arc::new(move |n, name, current, datadir, direction| fbp.is_node_permissioned_enode(n, name, current, datadir, direction)));
+        }
+    }
     node.register_apis(eth.apis());
     node.register_lifecycle(eth.clone() as Arc<dyn Lifecycle>);
     // Quorum: `if cfg.Node.IsPermissionEnabled() { utils.RegisterPermissionService(stack, ctx.Bool(utils.RaftDNSEnabledFlag.Name), backend.ChainConfig().ChainID) }`
@@ -448,14 +475,6 @@ pub fn geth(f: &Flags) -> i32 {
     }
     // Go `geth()`, after `makeFullNode` (so after the raft service was registered, which may fail first)
     if let Err(e) = refuse_unported_flags(f, &cfg) {
-    // Quorum (Go `makeConfigNode`): permissioning for the qlight P2P server
-    if cfg.eth.quorum_light_server && f.qlight_server_p2p_permissioning.is_some() {
-        let prefix = f.qlight_server_p2p_permissioning_prefix.clone().unwrap_or_else(|| "qlight".to_string());
-        let fbp = quorum_p2p::permission::FileBasedPermissioning::with_prefix(&prefix);
-        if let Some(q) = node.qserver() {
-            q.set_is_node_permissioned(Arc::new(move |n, name, current, datadir, direction| fbp.is_node_permissioned_enode(n, name, current, datadir, direction)));
-        }
-    }
         fatal(e);
     }
     if let Err(e) = node.start() {
@@ -792,17 +811,89 @@ fn wait_for_signal(rfd: libc::c_int) {
     }
 }
 
-fn unlock_accounts(node: &quorum_node::Node, f: &Flags, list: &str) {
-    let kb = keystore_of(node);
-    let passwords = read_passwords(f);
-    for (i, addr) in list.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).enumerate() {
-        let a = quorum_common::hexutil::decode(addr).ok().filter(|b| b.len() == 20).unwrap_or_else(|| fatal(format!("Could not list accounts: invalid address {addr}")));
-        let account = quorum_accounts::Account { address: quorum_common::Address::from_slice(&a), url: Default::default() };
-        let pw = passwords.get(i).or(passwords.last()).cloned().unwrap_or_default();
-        if let Err(e) = ks(&kb).unlock(&account, &pw) {
-            fatal(format!("Failed to unlock account {addr} ({e})"));
+/// Go `utils.MakeAddress`.
+fn make_address(ks: &KeyStore, account: &str) -> Result<quorum_accounts::Account, String> {
+    // If the specified account is a valid address, return it
+    if quorum_common::is_hex_address(account) {
+        return Ok(quorum_accounts::Account { address: quorum_common::Address::from_hex(account), url: Default::default() });
+    }
+    // Otherwise try to interpret the account as a keystore index
+    let index = match account.parse::<i64>() {
+        Ok(i) if i >= 0 => i as usize,
+        _ => return Err(format!("invalid account address or index {}", quorum_common::math::go_quote(account))),
+    };
+    log::warn!("-------------------------------------------------------------------");
+    log::warn!("Referring to accounts by order in the keystore folder is dangerous!");
+    log::warn!("This functionality is deprecated and will be removed in the future!");
+    log::warn!("Please use explicit addresses! (can search via `geth account list`)");
+    log::warn!("-------------------------------------------------------------------");
+    let accs = ks.accounts();
+    if accs.len() <= index {
+        return Err(format!("index {} higher than number of accounts {}", index, accs.len()));
+    }
+    Ok(accs[index].clone())
+}
+
+/// Go `unlockAccount`: tries unlocking the specified account a few times (3 prompts at most).
+fn unlock_account(ks: &KeyStore, address: &str, i: usize, passwords: &[String]) -> (quorum_accounts::Account, String) {
+    let account = make_address(ks, address).unwrap_or_else(|e| fatal(format!("Could not list accounts: {e}")));
+    let mut err = None;
+    for trials in 0..3 {
+        let prompt = format!("Unlocking account {} | Attempt {}/{}", address, trials + 1, 3);
+        let password = crate::prompt::get_pass_phrase_with_list(&prompt, false, i, passwords);
+        match ks.unlock(&account, &password) {
+            Ok(()) => {
+                log::info!("Unlocked account address={}", account.address.hex());
+                return (account, password);
+            }
+            Err(quorum_accounts::Error::AmbiguousAddr(_)) => {
+                log::info!("Unlocked account address={}", account.address.hex());
+                return (ambiguous_addr_recovery(ks, &account.address, &password), password);
+            }
+            Err(quorum_accounts::Error::Decrypt) => err = Some(quorum_accounts::Error::Decrypt),
+            Err(e) => {
+                // No need to prompt again if the error is not decryption-related.
+                err = Some(e);
+                break;
+            }
         }
-        log::info!("Unlocked account address={}", addr);
+    }
+    // All trials expended to unlock account, bail out
+    fatal(format!("Failed to unlock account {} ({})", address, err.expect("a failed trial")))
+}
+
+/// Go `ambiguousAddrRecovery`.
+fn ambiguous_addr_recovery(ks: &KeyStore, addr: &quorum_common::Address, auth: &str) -> quorum_accounts::Account {
+    let matches: Vec<_> = ks.accounts().into_iter().filter(|a| a.address == *addr).collect();
+    println!("Multiple key files exist for address {}:", hex::encode(addr.as_bytes()));
+    for a in &matches {
+        println!("   {}", a.url);
+    }
+    println!("Testing your password against all of them...");
+    let matched = matches.iter().find(|a| ks.unlock(a, auth).is_ok()).cloned().unwrap_or_else(|| fatal("None of the listed files could be unlocked."));
+    println!("Your password unlocked {}", matched.url);
+    println!("In order to avoid this warning, you need to remove the following duplicate key files:");
+    for a in &matches {
+        if *a != matched {
+            println!("   {}", a.url);
+        }
+    }
+    matched
+}
+
+/// Go `unlockAccounts`.
+fn unlock_accounts(node: &quorum_node::Node, f: &Flags, list: &str) {
+    // If insecure account unlocking is not allowed and the node's APIs are exposed to external: skip unlocking
+    if list.split(',').all(|s| s.trim().is_empty()) {
+        return;
+    }
+    if !node.config().insecure_unlock_allowed && node.config().ext_rpc_enabled() {
+        fatal("Account unlock with HTTP access is forbidden!");
+    }
+    let kb = keystore_of(node);
+    let passwords = crate::prompt::make_password_list(f);
+    for (i, addr) in list.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).enumerate() {
+        unlock_account(ks(&kb), addr, i, &passwords);
     }
 }
 

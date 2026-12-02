@@ -616,6 +616,7 @@ pub fn set_eth_config(f: &Flags, cfg: &mut EthConfig) -> Result<(), String> {
     }
     // Quorum forces preimages on (`if true || ...` in Go)
     cfg.preimages = true;
+    log::info!("Enabling recording of key preimages since archive mode is used");
     if let Some(v) = f.txlookuplimit {
         cfg.tx_lookup_limit = v;
     }

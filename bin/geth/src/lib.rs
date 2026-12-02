@@ -11,4 +11,5 @@ pub mod gauges;
 pub mod monitoring;
 pub mod node_backend;
 pub mod permission_service;
+pub mod prompt;
 pub mod run;

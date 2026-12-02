@@ -51,6 +51,10 @@ pub enum AccountCmd {
     New,
     /// Import a private key into a new account
     Import { args: Vec<String> },
+    /// Update an existing account
+    Update { args: Vec<String> },
+    /// `geth wallet import`: import an Ethereum presale wallet
+    WalletImport { args: Vec<String> },
 }
 
 #[derive(Args, Debug, Default, Clone)]

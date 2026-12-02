@@ -106,7 +106,7 @@ impl Exit {
 /// The commands of the Go binary this port does not have.
 const UNPORTED_COMMANDS: &[&str] = &[
     "attach", "console", "db", "dump", "dumpgenesis", "export-preimages", "import-preimages", "js", "license", "makecache", "makedag", "mpsdbupgrade", "show-deprecated-flags", "snapshot",
-    "version-check", "wallet",
+    "version-check",
 ];
 
 /// Global flags of the Go binary (`app.Flags`) that this port does not have.
@@ -143,7 +143,9 @@ pub enum Cmd {
     Init,
     AccountList,
     AccountNew,
+    AccountUpdate,
     AccountImport,
+    WalletImport,
     Import,
     Export,
     Version,
@@ -152,14 +154,16 @@ pub enum Cmd {
 }
 
 impl Cmd {
-    pub const ALL: [Cmd; 9] = [Cmd::Init, Cmd::AccountList, Cmd::AccountNew, Cmd::AccountImport, Cmd::Import, Cmd::Export, Cmd::Version, Cmd::Dumpconfig, Cmd::Removedb];
+    pub const ALL: [Cmd; 11] = [Cmd::Init, Cmd::AccountList, Cmd::AccountNew, Cmd::AccountUpdate, Cmd::AccountImport, Cmd::WalletImport, Cmd::Import, Cmd::Export, Cmd::Version, Cmd::Dumpconfig, Cmd::Removedb];
 
     pub fn name(self) -> &'static str {
         match self {
             Cmd::Init => "init",
             Cmd::AccountList => "account list",
             Cmd::AccountNew => "account new",
+            Cmd::AccountUpdate => "account update",
             Cmd::AccountImport => "account import",
+            Cmd::WalletImport => "wallet import",
             Cmd::Import => "import",
             Cmd::Export => "export",
             Cmd::Version => "version",
@@ -171,7 +175,8 @@ impl Cmd {
     fn usage(self) -> String {
         let args = match self {
             Cmd::Init => " <genesisPath>",
-            Cmd::AccountImport => " <keyFile>",
+            Cmd::AccountImport | Cmd::WalletImport => " <keyFile>",
+            Cmd::AccountUpdate => " <address>",
             Cmd::Import => " <filename> (<filename 2> ... <filename N>) ",
             Cmd::Export => " <filename> [<blockNumFirst> <blockNumLast>]",
             _ => "",
@@ -187,7 +192,8 @@ pub fn declared(cmd: Cmd) -> Vec<&'static str> {
     match cmd {
         Cmd::Init | Cmd::Removedb => vec!["datadir"],
         Cmd::AccountList => vec!["datadir", "keystore"],
-        Cmd::AccountNew | Cmd::AccountImport => vec!["datadir", "keystore", "password", "lightkdf"],
+        Cmd::AccountNew | Cmd::AccountImport | Cmd::WalletImport => vec!["datadir", "keystore", "password", "lightkdf"],
+        Cmd::AccountUpdate => vec!["datadir", "keystore", "lightkdf"],
         Cmd::Import => IMPORT_FLAGS.to_vec(),
         Cmd::Export => vec!["datadir", "cache", "syncmode"],
         Cmd::Version => vec![],
@@ -377,7 +383,7 @@ pub fn parse_args(args: Vec<String>) -> Result<Cli, Exit> {
             "version" => Some(Cmd::Version),
             "dumpconfig" => Some(Cmd::Dumpconfig),
             "removedb" => Some(Cmd::Removedb),
-            "account" => None,
+            "account" | "wallet" => None,
             "help" | "h" => return Err(help_top(vec![argv0, "--help".to_string()])),
             n if UNPORTED_COMMANDS.contains(&n) => return Err(Exit::err(format!("command not supported by this port: {n}"))),
             n => return Err(Exit::err(format!("invalid command: {n:?}"))),
@@ -385,17 +391,25 @@ pub fn parse_args(args: Vec<String>) -> Result<Cli, Exit> {
         let (cmd, post) = match cmd {
             Some(c) => (c, post),
             None => {
-                // `account` declares no flag of its own: the first argument is the sub-command
-                let s = scan(&post, &meta, &|_| false, true).map_err(|n| Exit::undefined(&n, "geth account command [command options] [arguments...]", true))?;
+                // `account` and `wallet` declare no flag of their own: the first argument is the sub-command
+                let wallet = name == "wallet";
+                let parent = if wallet { "wallet" } else { "account" };
+                let s = scan(&post, &meta, &|_| false, true).map_err(|n| Exit::undefined(&n, &format!("geth {parent} command [command options] [arguments...]"), true))?;
                 if s.help || s.positionals.is_empty() {
-                    return Err(Exit { code: 0, stdout: "NAME:\n   geth account - Manage accounts\n\nUSAGE:\n   geth account command [command options] [arguments...]\n\nCOMMANDS:\n   list    Print summary of existing accounts\n   new     Create a new account\n   import  Import a private key into a new account\n".to_string(), stderr: String::new() });
+                    let text = if wallet {
+                        "NAME:\n   geth wallet - \n    geth wallet import /path/to/my/presale.wallet\n\nwill prompt for your password and imports your ether presale account.\nIt can be used non-interactively with the --password option taking a\npasswordfile as argument containing the wallet password in plaintext.\n\nUSAGE:\n   geth wallet command [command options] [arguments...]\n\nCOMMANDS:\n   ACCOUNT COMMANDS:\n     import  Import Ethereum presale wallet\n"
+                    } else {
+                        "NAME:\n   geth account - Manage accounts\n\nUSAGE:\n   geth account command [command options] [arguments...]\n\nCOMMANDS:\n   list    Print summary of existing accounts\n   new     Create a new account\n   update  Update an existing account\n   import  Import a private key into a new account\n"
+                    };
+                    return Err(Exit { code: 0, stdout: text.to_string(), stderr: String::new() });
                 }
-                let sub = match s.positionals[0].as_str() {
-                    "list" => Cmd::AccountList,
-                    "new" => Cmd::AccountNew,
-                    "import" => Cmd::AccountImport,
-                    "update" => return Err(Exit::err("command not supported by this port: account update")),
-                    other => return Err(Exit { code: 3, stdout: String::new(), stderr: format!("No help topic for '{other}'\n") }),
+                let sub = match (wallet, s.positionals[0].as_str()) {
+                    (false, "list") => Cmd::AccountList,
+                    (false, "new") => Cmd::AccountNew,
+                    (false, "import") => Cmd::AccountImport,
+                    (false, "update") => Cmd::AccountUpdate,
+                    (true, "import") => Cmd::WalletImport,
+                    (_, other) => return Err(Exit { code: 3, stdout: String::new(), stderr: format!("No help topic for '{other}'\n") }),
                 };
                 (sub, s.positionals[1..].to_vec())
             }
@@ -419,6 +433,8 @@ pub fn parse_args(args: Vec<String>) -> Result<Cli, Exit> {
             Cmd::AccountList => Command::Account { cmd: AccountCmd::List },
             Cmd::AccountNew => Command::Account { cmd: AccountCmd::New },
             Cmd::AccountImport => Command::Account { cmd: AccountCmd::Import { args: p } },
+            Cmd::AccountUpdate => Command::Account { cmd: AccountCmd::Update { args: p } },
+            Cmd::WalletImport => Command::Account { cmd: AccountCmd::WalletImport { args: p } },
             Cmd::Import => Command::Import { args: p },
             Cmd::Export => Command::Export { args: p },
             Cmd::Version => Command::Version,
