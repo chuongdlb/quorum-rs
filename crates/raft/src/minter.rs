@@ -515,7 +515,7 @@ impl Work {
                         quorum_log::Value::Str("tx".into()),
                         quorum_log::Value::Str(format!("{:#x}", tx.hash())),
                         quorum_log::Value::Str("time".into()),
-                        quorum_log::Value::Plain(format!("{:?}", txn_start.elapsed())),
+                        quorum_log::ToLogValue::to_log_value(&txn_start.elapsed()),
                     ],
                 );
                 Ok(x)
