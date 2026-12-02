@@ -290,3 +290,15 @@ fn parse_errors_exit_with_one_like_go() {
     assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(run(&["--help"]).status.code(), Some(0));
 }
+
+/// Go reads `--nodiscover` with `ctx.GlobalIsSet`: given at all, whatever its value, it disables
+/// discovery (`--nodiscover=false` too; measured on the Go 24.4.1 binary: `NoDiscovery = true`).
+#[test]
+fn nodiscover_false_still_disables_discovery_like_go() {
+    for (arg, set) in [("--nodiscover=false", true), ("--nodiscover", true), ("--nodiscover=true", true), ("--maxpeers=3", false)] {
+        let cli = parse(&[arg.to_string()]);
+        let mut n = default_node_config();
+        set_node_config(&cli.flags, &mut n).unwrap();
+        assert_eq!(n.p2p.no_discovery, set, "{arg}");
+    }
+}

@@ -203,7 +203,8 @@ pub fn set_node_config(f: &Flags, cfg: &mut NodeConfig) -> Result<(), String> {
     if let Some(n) = f.maxpendpeers {
         cfg.p2p.max_pending_peers = n;
     }
-    if f.nodiscover == Some(true) {
+    // `ctx.GlobalIsSet(NoDiscoverFlag.Name)`: given at all, whatever its value, so `--nodiscover=false` still disables discovery
+    if f.nodiscover.is_some() {
         cfg.p2p.no_discovery = true;
     }
     if let Some(v) = f.v5disc {
