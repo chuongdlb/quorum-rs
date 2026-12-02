@@ -23,7 +23,7 @@ scwallet, external), `multitenancy`, `tests` (fixture runners); `bin/` holds `ev
 
 | Item | Ported | Check | Evidence |
 |---|---|---|---|
-| TestState (GeneralStateTests + Legacy, trie+snap; Go: 70,328 pass / 2 skip) | partial (unverified; `crates/tests`, `crates/state`, `crates/snapshot`) | F-FIX-1, F-FIX-2 | |
+| TestState (GeneralStateTests + Legacy, trie+snap; Go: 70,328 pass / 2 skip) | partial | F-FIX-1, F-FIX-2 | F-FIX-1 FAIL: `/trie` 35,164 pass + 2 skip identical, `/snap` 35,164 reported skip (= FAIL per §1.1). F-FIX-2 PASS: 360 files compared, 13,590 (root, trace) pairs identical to Go, 21 files truncated at 200 MB on both sides, stub control fails (AUDIT-1 §5, `38f3ffc`) |
 | TestBlockchain (Go: 3,404 / 5) | no | F-FIX-1 | FAIL: all 3,409 ids absent (auditor re-run at quorum-rs `38f3ffc`, AUDIT-1 §5: `fixtures --suite all`, `tools/compare_fixture_outcomes.py`) |
 | TestTransaction (Go: 93 / 18) | yes (F-FIX-1) | F-FIX-1 | PASS: 93 pass + 18 skip identical to Go (auditor re-run at quorum-rs `38f3ffc`, AUDIT-1 §5: `fixtures --suite all`, `tools/compare_fixture_outcomes.py`) |
 | TestVM (Go: 609 / 0) | yes (F-FIX-1) | F-FIX-1 | PASS: 609 identical (auditor re-run at quorum-rs `38f3ffc`, AUDIT-1 §5: `fixtures --suite all`, `tools/compare_fixture_outcomes.py`) |
@@ -43,10 +43,10 @@ scwallet, external), `multitenancy`, `tests` (fixture runners); `bin/` holds `ev
 
 | Item | Ported | Check | Evidence |
 |---|---|---|---|
-| rlp | partial | F-DIFF-rlp | FAIL (AUDIT-1 W-1, D-1, probe `probes/rlp-typed`, 295,299 typed inputs from D4/D5/D6/D10 + mutations): a list whose last tx/receipt element has too few fields is silently truncated (Go rejects); 29,180 error texts differ |
+| rlp | partial | F-DIFF-rlp | FAIL (AUDIT-1 W-1, `probes/rlp-typed`, 295,299 typed inputs from D4/D5/D6/D10 + mutations): a list whose last element (tx, header, log, access tuple, stored receipt) has too few fields is silently truncated where Go rejects. Error wording differs (D-1), node level and not counted |
 | hexutil / JSON | partial (unverified) | F-DIFF-hex | |
 | keccak, secp256k1, ecies, blake2b F, bn256, bls12-381, ripemd/sha256/modexp precompiles | partial (unverified) | F-DIFF-crypto | |
-| tx/receipt/header/block/bloom encodings incl. Quorum private + PMT | partial | F-DIFF-types | FAIL (W-1, D-1). Real Go data: all 173,811 accepted inputs re-encode and hash identically; header/body/receipt/tx JSON of every block of D1–D10 identical (P-1). PMT not covered (no PMT in the corpus) |
+| tx/receipt/header/block/bloom encodings incl. Quorum private + PMT | partial | F-DIFF-types | FAIL (W-1). Real Go data: all 173,811 accepted inputs re-encode and hash identically; header/body/receipt/tx JSON of every block of D1–D10 identical (P-1). PMT not covered (no PMT in the corpus) |
 | trie roots, proofs, stack trie, iterator | partial | F-DIFF-trie | partial PASS (AUDIT-1 P-3, `probes/trie-walk`): NodeIterator, LeafProof, Prove/VerifyProof (incl. absence) identical on the real state of D2, D4, D7 (head + blocks 1/50/120) and D10 (72,545 nodes); missing-node error identical. Stack trie and commit node sets not probed |
 | state transition incl. private state / MPS / revert reason | partial (unverified; `crates/core`) | F-DIFF-state | |
 | genesis (all fixture genesis files) | partial (unverified; `crates/core/genesis.rs`) | F-DIFF-genesis | |
@@ -54,49 +54,53 @@ scwallet, external), `multitenancy`, `tests` (fixture runners); `bin/` holds `ev
 
 ### Command-line tools
 
+Scope revision 2026-12-02 (CRITERIA §0): CLI surface, help, flags and the auxiliary tools are **node level: not a pass criterion**. The rows stay for the record; the marks in the Check column say what remains strict.
+
 | Item | Ported | Check | Evidence |
 |---|---|---|---|
-| geth: 44 command paths, 208 global flags | no | F-CLI-1, F-CLI-2, F-CLI-3 | |
-| geth console / attach / js | no | F-CLI-4 | |
-| evm: compile, disasm, run, statetest, transition (t8n) | partial | F-CLI-1, F-CLI-3 | not the full F-CLI check. Worker differentials re-run with real arguments at `38f3ffc` (AUDIT-1 V-1b): `bin/evm/cli_diff.sh` 83/83, `t8n_diff.sh` 129/129 identical to Go evm; precompile edge cases via `evm --json run` 231/231 identical (`probes/precompiles/run.py`). The scripts themselves pass with no arguments and always exit 0 (V-1) |
-| clef: init, attest, setpw, delpw, newaccount, gendoc + account_* API + rules | no | F-CLI-1, F-CLI-3, F-CLI-4 | |
-| abigen | no | F-CLI-1, F-CLI-3 | |
-| puppeth | no | F-CLI-4 | |
-| faucet | no | F-CLI-1 + scripted session | |
-| devp2p (30 command paths) | no | F-CLI-1, F-CLI-3, F-P2P-2 | |
-| p2psim + p2p/simulations REST | no | F-CLI-1 + scripted session | |
-| checkpoint-admin | no | F-CLI-1 + local-chain session | |
-| ethkey | no | F-CLI-1, F-CLI-3 | |
-| rlpdump | partial (unverified; `bin/rlpdump`) | F-CLI-1, F-CLI-3 | |
-| bootnode | no | F-CLI-1, F-CLI-3, F-P2P-2 | |
-| abidump | no | F-CLI-1, F-CLI-3 | |
-| mobile bindings (gomobile) | no | owner decision (CRITERIA §4) | |
+| geth: 44 command paths, 208 global flags | no | F-CLI-1, F-CLI-2, F-CLI-3 (node level: not a pass criterion, except `init` genesis and `export` RLP) | |
+| geth console / attach / js | no | F-CLI-4 (node level / out of scope: not a pass criterion) | |
+| evm: compile, disasm, run, statetest, transition (t8n) | partial | F-CLI-1, F-CLI-3 (statetest/t8n protocol output strict via F-FIX-2; rest node level) | not the full F-CLI check. Worker differentials re-run with real arguments at `38f3ffc` (AUDIT-1 V-1b): `bin/evm/cli_diff.sh` 83/83, `t8n_diff.sh` 129/129 identical to Go evm; precompile edge cases via `evm --json run` 231/231 identical (`probes/precompiles/run.py`). The scripts themselves pass with no arguments and always exit 0 (V-1) |
+| clef: init, attest, setpw, delpw, newaccount, gendoc + account_* API + rules | no | F-CLI-1, F-CLI-3, F-CLI-4 (node level / out of scope: not a pass criterion) | |
+| abigen | no | F-CLI-1, F-CLI-3 (node level / out of scope: not a pass criterion) | |
+| puppeth | no | F-CLI-4 (node level / out of scope: not a pass criterion) | |
+| faucet | no | F-CLI-1 + scripted session (node level / out of scope: not a pass criterion) | |
+| devp2p (30 command paths) | no | F-CLI-1, F-CLI-3, F-P2P-2 (node level / out of scope: not a pass criterion) | |
+| p2psim + p2p/simulations REST | no | F-CLI-1 + scripted session (node level / out of scope: not a pass criterion) | |
+| checkpoint-admin | no | F-CLI-1 + local-chain session (node level / out of scope: not a pass criterion) | |
+| ethkey | no | F-CLI-1, F-CLI-3 (node level / out of scope: not a pass criterion) | |
+| rlpdump | partial (unverified; `bin/rlpdump`) | F-CLI-1, F-CLI-3 (node level / out of scope: not a pass criterion) | |
+| bootnode | no | F-CLI-1, F-CLI-3, F-P2P-2 (F-P2P-2 strict; CLI node level) | |
+| abidump | no | F-CLI-1, F-CLI-3 (node level / out of scope: not a pass criterion) | |
+| mobile bindings (gomobile) | no | owner decision (CRITERIA §4) (node level / out of scope: not a pass criterion) | |
 
 ### JSON-RPC (per namespace; F-RPC-1 surface + F-RPC-2 replay)
 
+Scope revision 2026-12-02 (CRITERIA §1.5): error texts, arity messages, GraphQL, les and rarely used debug methods are node level. Method names and successful result shapes stay a criterion for every method the harness uses (C-COMPAT script, W5/W6, §5 interop, F-QUORUM).
+
 | Namespace (methods) | Ported | Check | Evidence |
 |---|---|---|---|
-| eth (65 + ethash 4) incl. Quorum privacy methods, subscriptions | no | F-RPC-1, F-RPC-2 | |
-| net (3) | no | F-RPC-1, F-RPC-2 | |
-| web3 (2) | no | F-RPC-1, F-RPC-2 | |
-| debug (48) incl. tracers | no | F-RPC-1, F-RPC-2 | |
-| admin (18 + plugin 1) | no | F-RPC-1, F-RPC-2 | |
-| miner (6) | no | F-RPC-1, F-RPC-2 | |
-| personal (15) | no | F-RPC-1, F-RPC-2 | |
-| txpool (3) | no | F-RPC-1, F-RPC-2 | |
-| istanbul (12) | no | F-RPC-1, F-RPC-2 | |
-| clique (8) | no | F-RPC-1, F-RPC-2 | |
-| raft (8) | no | F-RPC-1, F-RPC-2 | |
-| quorumExtension (6) | no | F-RPC-1, F-QUORUM | |
-| quorumPermission (25) | no | F-RPC-1, F-QUORUM | |
-| qlight (3) + qlight proxy variants | no | F-RPC-1, F-QUORUM | |
-| les (11), vflux (4), les-client eth (4) | no | F-RPC-1, F-P2P-3 | |
-| consensus / catalyst (4) | no | F-RPC-1 | |
-| plugin@account (2), plugin@helloworld (1) | no | not testable here (plugins) | |
-| account (clef, 8) | no | F-RPC-1, F-CLI-4 | |
-| rpc_modules | no | F-RPC-1 | |
-| GraphQL | no | F-RPC-3 | |
-| HTTP / WS / IPC transports, batch, CORS/vhosts | partial (unverified; `crates/rpc`) | F-RPC-2 | |
+| eth (65 + ethash 4) incl. Quorum privacy methods, subscriptions | no | F-RPC-1, F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| net (3) | no | F-RPC-1, F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| web3 (2) | no | F-RPC-1, F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| debug (48) incl. tracers | no | F-RPC-1, F-RPC-2 (node level except methods the harness uses) | |
+| admin (18 + plugin 1) | no | F-RPC-1, F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| miner (6) | no | F-RPC-1, F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| personal (15) | no | F-RPC-1, F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| txpool (3) | no | F-RPC-1, F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| istanbul (12) | no | F-RPC-1, F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| clique (8) | no | F-RPC-1, F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| raft (8) | no | F-RPC-1, F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| quorumExtension (6) | no | F-RPC-1, F-QUORUM (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| quorumPermission (25) | no | F-RPC-1, F-QUORUM (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| qlight (3) + qlight proxy variants | no | F-RPC-1, F-QUORUM (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| les (11), vflux (4), les-client eth (4) | no | F-RPC-1, F-P2P-3 (out of scope / node level) | |
+| consensus / catalyst (4) | no | F-RPC-1 (out of scope / node level) | |
+| plugin@account (2), plugin@helloworld (1) | no | not testable here (plugins) (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| account (clef, 8) | no | F-RPC-1, F-CLI-4 (out of scope / node level) | |
+| rpc_modules | no | F-RPC-1 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
+| GraphQL | no | F-RPC-3 (out of scope / node level) | |
+| HTTP / WS / IPC transports, batch, CORS/vhosts | partial (unverified; `crates/rpc`) | F-RPC-2 (F-RPC-1 node level; names + success shapes for harness-used methods strict) | |
 
 ### Consensus, networking, storage
 
@@ -117,7 +121,7 @@ scwallet, external), `multitenancy`, `tests` (fixture runners); `bin/` holds `ev
 | DNS discovery | partial (unverified; `crates/p2p/dnsdisc`) | F-P2P-4 | |
 | NAT (none/extip; upnp/pmp) | partial (unverified; `crates/p2p/nat`) | extip only; upnp/pmp not testable here | |
 | permissioned-nodes / disallowed-nodes enforcement | partial (unverified; `crates/p2p/permission.rs`) | F-QUORUM (permissioning) | |
-| LevelDB schema (core/rawdb) | partial | F-DISK-1 | F-DISK-1 not runnable (no Rust geth). Read direction only: every key of D1–D10/D9b read and decoded identically to Go (AUDIT-1 P-1, `probes/rawdb-sweep`) |
+| LevelDB schema (core/rawdb) | partial | F-DISK-1 | F-DISK-1 not runnable (no Rust geth). Read direction only: every key of D1–D10/D9b read identically to Go; typed classes (headers, bodies, receipts, TD, canonical/number/tx-lookup, private roots, snapshot accounts, config) decoded identically, the rest (code, preimages, snapshot slots, private blooms, bloombits, clique) compared by raw value hash (AUDIT-1 P-1, `probes/rawdb-sweep`) |
 | freezer / ancient | partial | F-DISK-1 (100k-block chain) | F-DISK-1 not runnable. Read direction only: all 100,150 canonical blocks of D1 (10,122 frozen) read identically to Go (P-1) |
 | snapshot journal, trie cache | partial (unverified; `crates/snapshot`) | F-DISK-1 | |
 | keystore v3 | partial (unverified; `crates/accounts/keystore`) | F-DISK-2 | |
@@ -168,7 +172,7 @@ The rows stay `no` until a Rust `geth` passes `compat/check.py`.
 | D1-clique-freezer | no | C-COMPAT A–E | |
 | D2-qbft-full-snap | no | C-COMPAT A–E | |
 | D3-ibft | no | C-COMPAT A–E | |
-| D4-raft | no | C-COMPAT A–E (needs approval for the 0.0.0.0 raft bind) | |
+| D4-raft | no | C-COMPAT A–E (0.0.0.0 raft bind approved by the lead 2026-12-02 for oracle and candidate; the D4 archive built with `gobin-raftlo` stays as recorded) | |
 | D5-private-pe | no | C-COMPAT A–E | |
 | D6-mps | no | C-COMPAT A–E | |
 | D7-qbft-archive | no | C-COMPAT A–E | |
@@ -177,7 +181,26 @@ The rows stay `no` until a Rust `geth` passes `compat/check.py`.
 | D9b-qbft-unclean-snap | no | C-COMPAT A–E | |
 | D10-keystore-txjournal | no | C-COMPAT A–E | |
 
+## Interoperability: Go and Rust nodes in one network (CRITERIA §5, added 2026-12-02)
+
+No row can run yet: there is no Rust `geth`, no `eth`/istanbul/raft protocol crate, and the
+harness (`interop/run.py`, two-instance mock PTM, per-height digests) is not written.
+
+| Check | Ported | Evidence |
+|---|---|---|
+| I-CLIQUE (2 Go + 2 Rust signers) | no | |
+| I-IBFT (2 + 2 validators, round change) | no | |
+| I-QBFT (2 + 2, IBFT→QBFT transition, validator contract) | no | |
+| I-RAFT (2 Go + 1 Rust and 1 + 2, membership, leader kill) | no | |
+| I-SYNC-FULL (Go from Rust, Rust from Go) | no | |
+| I-SYNC-SNAP (snap/1 both ways) | no | |
+| I-PRIV (private txs Go↔Rust via mock PTM, PE, PMT, non-party) | no | |
+| I-MPS (per-PSI roots across implementations) | no | |
+| I-QLIGHT (server/client both ways) | no | |
+
 ## Footprint (CRITERIA §3; decided only from interleaved runs, `bench/compare.py`)
+
+Thresholds and workloads are unchanged by the 2026-12-02 scope revision. The Rust node may use different flags or config for the same workload; the flags used are recorded with each result (CRITERIA §3.2).
 
 | Workload | Candidate runs? | CPU verdict | RSS verdict | Evidence |
 |---|---|---|---|---|

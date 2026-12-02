@@ -8,8 +8,13 @@ and, added later by the owner (marked important):
 
 > this must backward compatiabe with existing blockchain data produced by go version
 
-This file turns these into mechanical pass/fail checks: §1 function, §2 backward
-compatibility with Go-produced data, §3 footprint. §1 and §3 were written and committed
+and, clarified by the owner on 2026-12-02:
+
+> functioning the same is at the blockchain protocol level, at the node level you can be flexible
+
+This file turns these into mechanical pass/fail checks. There are four top-level criteria:
+§1 function, §2 backward compatibility with Go-produced data, §3 footprint, and §5 Go/Rust
+interoperability in one network. §1 and §3 were written and committed
 **before any Rust result existed** (the only crates present when they were written were
 `crates/common` and `crates/rlp`); §2 was added on 2026-12-02 when no Rust `geth` binary
 existed (`bin/` empty, no crate above `ethdb`/`trie`/`vm`), so it too precedes every result it
@@ -17,6 +22,27 @@ judges. Changing a threshold, a fixture list, a workload or a
 comparison rule after Rust results exist requires a commit that says why, and the auditor
 re-runs every check affected. A weaker rule may never be adopted because a Rust result missed
 the stronger one.
+
+**Scope revision of 2026-12-02** (commit after quorum-rs `b94319d`; reason: the owner's
+clarification above, not any Rust result).
+- *Strict* (Go is the specification, bit for bit) covers, as in PORTING.md "Scope":
+  - encodings and hashes, crypto and the EVM;
+  - state and storage roots, including private state, PE, MPS and PMT;
+  - genesis and fork rules;
+  - block validity and sealing for every engine;
+  - everything on the wire (RLPx, discovery, `eth`/`snap`, istanbul/QBFT, raft, qlight,
+    requests to the PTM);
+  - Go data compatibility (§2).
+- *Node level* covers CLI flags and help text, config handling, log and metrics formats, error
+  wording, admin/debug conveniences, rarely used debug RPC methods, and the auxiliary tools and
+  layers PORTING.md lists as out of scope. These checks are kept below for the record but are
+  marked **node level: not a pass criterion**. They are not deleted, and nothing above or below
+  was weakened for a strict item.
+- At node level the candidate must still work: a running node must not lack a function it
+  needs. JSON-RPC method names and the shape of successful results remain a criterion for
+  every method the acceptance harness uses (§1.5).
+- Go/Rust interoperability in one network was a row inside §1.6/§1.7. It is now the top-level
+  criterion §5.
 
 Terms:
 
@@ -163,6 +189,15 @@ independent: the Go program is the only source of expected values).
 
 ### 1.4 Command-line tools (F-CLI)
 
+**Scope (2026-12-02): node level: not a pass criterion**, except the strict parts of F-CLI-3:
+- protocol data printed by `evm statetest`/`t8n` (post-state roots, logs hash, receipts and
+  allocs; F-FIX-2 already covers the roots);
+- the RLP stream of `geth export`;
+- the genesis hash and state produced by `geth init`.
+
+Help text, flag names and defaults, `dumpconfig` TOML, error messages and the other tools'
+output are listed only for information.
+
 | Binary | Commands (from `cli-source-*.json` / help walk) |
 |---|---|
 | geth | 44 command paths: account {list,new,update,import,plugin {list,new,import}}, attach, console, db {inspect,stats,compact,get,delete,put,dumptrie,freezer-index}, dump, dumpconfig, dumpgenesis, export, export-preimages, import, import-preimages, init, js, license, makecache, makedag, mpsdbupgrade, removedb, show-deprecated-flags, snapshot {prune-state,verify-state,traverse-state,traverse-rawstate}, version, version-check, wallet {import}; 208 global flags (incl. all Quorum flags: raft*, istanbul.*, ptm.*, qlight.*, plugins*, permissioned, multitenancy, privacymarker.enable, revertreason, vm.calltimeout, emitcheckpoints) |
@@ -197,6 +232,21 @@ Checks:
 
 ### 1.5 JSON-RPC (F-RPC)
 
+**Scope (2026-12-02).**
+- **Criterion**: method names and namespaces, and the shape and values of *successful*
+  results, for every method the acceptance harness uses. These are the C-COMPAT RPC script
+  (§2.2), the W5/W6 load and read sets, the §5 interop harness and the F-QUORUM private-tx
+  script.
+- **Node level, not a pass criterion**:
+  - F-RPC-1 (arity and error texts);
+  - error codes and messages in F-RPC-2;
+  - debug tracers other than the default struct logger;
+  - admin/debug conveniences;
+  - GraphQL (F-RPC-3; out of scope per PORTING.md).
+
+  F-RPC-2 is kept as a replay, but only its success-path answers for harness-used methods
+  decide.
+
 Namespaces and method counts from `inventory/rpc-methods.tsv` (reflection over the registered
 types; numbers are methods incl. subscriptions): eth 65 (+4 ethash, +23 qlight-proxy variants,
 +4 les-client), net 3, web3 2, debug 48 (+1 les), admin 18 (+1 plugin), miner 6, personal 15,
@@ -228,6 +278,9 @@ objects; volatile list grows.
 
 ### 1.6 Consensus engines (F-CONS)
 
+Strict. The mixed-network rows below are carried out by the §5 harness; this table keeps the
+per-engine specifics (voting, transitions, raft membership).
+
 | Engine | Check |
 |---|---|
 | ethash | BlockchainTests (F-FIX), `geth makecache 0` and `makedag 0` output sha256 equal, PoW verification of the 1.1 fixtures |
@@ -247,11 +300,11 @@ permissioned-nodes.json and disallowed-nodes.json enforcement.
 
 - **F-P2P-1**: `devp2p rlpx eth-test <candidate enode> cmd/devp2p/internal/ethtest/testdata/chain.rlp genesis.json` — the Go eth conformance suite (eth/65 and eth/66 tests) must give the same per-test result list for the candidate node as for the Go node.
 - **F-P2P-2**: `devp2p discv4 test` and `devp2p discv5 test` against the candidate's discovery listener (127.0.0.1): identical result list to Go.
-- **F-P2P-3**: mixed networks of §1.6 exercise eth/istanbul/raft wire compatibility; plus a Go
-  node syncing (full and snap) a 5,000-block chain from a Rust node and vice versa; les client
-  (Go) served by Rust les server and vice versa; qlight client/server both directions.
-- **F-P2P-4**: DNS discovery: `devp2p dns sign/to-txt` byte-identical; candidate resolves a
-  local enrtree (served from files, no network) to the same node set.
+- **F-P2P-3**: moved to §5 (top-level interoperability criterion). The les client/server leg
+  is **out of scope** (light client, PORTING.md). qlight stays strict and is part of §5.
+- **F-P2P-4**: DNS discovery: the candidate resolves a local enrtree (served from files, no
+  network) to the same node set (strict; the tree format is wire data). `devp2p dns
+  sign/to-txt` output identity is node level (auxiliary tool).
 - UPnP/NAT-PMP need a gateway that does not exist on this machine: **not testable here** (§4).
 
 ### 1.8 On-disk formats (F-DISK)
@@ -272,13 +325,20 @@ These rows are the unit-level side of §2; §2 is the top-level criterion for Go
   `geth db inspect` same categories and counts. Freezer: a 100,000-block chain (beyond the
   90,000 immutability threshold) is imported by the candidate, then read by Go
   (`db freezer-index`, export) and vice versa.
-- **F-DISK-2 keystore**: KeyStoreTests fixtures; keys created by the candidate (`account new`,
-  `personal_newAccount`, `ethkey generate`) decrypt with Go and vice versa; JSON field order and
-  formatting identical where Go writes it.
-- **F-DISK-3 config**: `dumpconfig` output re-read with `--config` by the other binary yields
-  identical `dumpconfig`.
+- **F-DISK-2 keystore**: KeyStoreTests fixtures. Keys created by the candidate (`account new`,
+  `personal_newAccount`) decrypt with Go and vice versa (strict: rule 10 data). JSON field order
+  and formatting identity, and `ethkey`, are node level: not a pass criterion.
+- **F-DISK-3 config**: node level: not a pass criterion (config handling is flexible). The
+  candidate must accept the TOML files of the existing Go datadirs that §2 uses.
 
 ### 1.9 Quorum features (F-QUORUM)
+
+**Scope (2026-12-02).**
+- Strict: the PTM request logs (requests to Tessera are wire data), public and private state
+  roots, receipts, and the hashes of PMT and inner txs.
+- Node level, not a pass criterion: "identical error text" in the rows below, checkpoint log
+  line content, and RPC answers other than the success shapes of §1.5.
+- Out of scope per PORTING.md: plugins, and therefore multitenancy via the security plugin.
 
 | Feature | Check |
 |---|---|
@@ -297,6 +357,13 @@ These rows are the unit-level side of §2; §2 is the top-level criterion for Go
 
 ### 1.10 Other node subsystems (F-NODE)
 
+**Scope (2026-12-02):**
+- **out of scope / node level**: GraphQL, ethstats, metrics and expvar names, pprof, the light
+  client modes, hardware wallets and smartcards;
+- **must work** (a running node needs them; behaviour judged through §2 and §5, not byte
+  identity): txpool admission and replacement, mining/sealing, and the full and snap sync
+  modes.
+
 GraphQL, ethstats client (`--ethstats` against a local mock ethstats server; messages
 compared), metrics (`--metrics`, `/debug/metrics/prometheus`, expvar: same metric names),
 pprof endpoints, txpool behaviour (replacement, price bumps, queue limits; `txpool_*`
@@ -305,6 +372,11 @@ light), gas price oracle, account backends: keystore (yes), external signer (cle
 USB hardware wallets and smartcards (**not testable here**: no devices).
 
 ### 1.11 Non-node tools and bindings (F-TOOLS)
+
+**Scope (2026-12-02): out of scope** (PORTING.md "Auxiliary tools and layers"). This covers
+clef, abigen, puppeth, faucet, p2psim, checkpoint-admin, ethkey, rlpdump, abidump and mobile.
+- `evm statetest`/`t8n` stay strict through F-FIX-2 and §1.4. The rest of `evm` is node level.
+- `bootnode`'s discovery behaviour stays strict through F-P2P-2.
 
 clef (rules engine JS, 4byte db, attestation, audit log), abigen, puppeth, faucet, devp2p,
 p2psim (+ `p2p/simulations` REST API), checkpoint-admin (needs a deployed oracle contract on a
@@ -394,8 +466,15 @@ phase B/B′ can catch it) and, on D5/D6, `compat/mutants/no-ptm` (real Go geth 
 private transaction manager).
 
 The criterion passes iff C-COMPAT passes on all eleven datadirs (D1–D10 and D9b). Running Rust on raft datadirs
-binds rafthttp on 0.0.0.0 (Go behaviour); that run needs the orchestrator's explicit approval
-of that bind, otherwise the raft rows stay open (not passed).
+binds rafthttp on 0.0.0.0, as Go does.
+
+The lead decided on 2026-12-02 that:
+- the Rust node binds the raft transport like Go;
+- the compat and bench harnesses may run raft workloads with the **unmodified** Go oracle on
+  its default bind (0.0.0.0) on this machine.
+
+The loopback-patched oracle (`gobin-raftlo/geth`) is no longer required. Results already
+recorded with it stay valid as recorded.
 
 ### 2.3 What would make these checks vacuous, and the guard
 
@@ -451,11 +530,20 @@ W3, whose idle CPU is the quantity of interest.
 | W5 | single QBFT validator (blockperiod 1 s) + `bench/load.py`: 6,000 presigned raw txs from 10 senders at 50 tx/s via eth_sendRawTransaction, concurrently 20 eth_call/s and 5 eth_getLogs/s; then wait until all mined | per-tx receipt (status, gasUsed, contractAddress, logs without block fields), final state root, answers to a fixed post-load read set; mid-load reads: zero JSON-RPC errors |
 | W6-qbft / W6-raft | 4-node network on 127.0.0.1 (QBFT 4 validators blockperiod 1 s; raft 4 nodes), W5 load spread over the 4 nodes' RPC endpoints, 6,000 txs at 50 tx/s (120 s) then all txs mined | as W5 on every node + all nodes report the same hash at every height. W6-raft: raft credits the ethash block reward to the minter (`raft/minter.go:344`) and the number of blocks depends on timing, so the state root is excluded from the raft digest and replaced by the storage roots (`eth_getProof` storageHash) of the two fixed contracts; balances of the minter are not compared (see §4) |
 
+The Rust node may use different command-line flags or config for the same workload, since
+flags are node level. The workload, its inputs, the functional digest and the network
+constraints below stay identical, and the flags used are recorded with every result.
+
 Network constraints for node workloads: `--nodiscover --nat none --ipcdisable`, HTTP on
 127.0.0.1 with random high ports, p2p `ListenAddr` set to 127.0.0.1 through a TOML config
 (`--port` alone listens on all interfaces), `PRIVATE_CONFIG=ignore`. **Raft** binds its
-rafthttp listener to `0.0.0.0:<raftport>` hard-coded (`raft/handler.go:630`); see BASELINE.md
-for how that is handled.
+rafthttp listener to `0.0.0.0:<raftport>` hard-coded (`raft/handler.go:630`).
+- Since 2026-12-02 (lead's decision), raft workloads may run the unmodified oracle on that
+  bind, and the Rust node binds the same way.
+- The W3-raft/W6-raft baselines recorded with the loopback-patched `gobin-raftlo` stay as
+  recorded.
+- A footprint verdict compares the candidate against the oracle under the same bind condition:
+  both on 0.0.0.0 (the default), or both loopback-patched.
 
 ### 3.3 Decision rule and noise
 
@@ -530,5 +618,82 @@ for how that is handled.
 - The archives live only in `scratch/auditor/datadirs/`; `compat/expected/*.json` are bound to
   those exact archives (sha256 in `ARCHIVES.sha256`). Rebuilding a datadir changes its sha and
   requires re-recording its expected file (before any Rust result is judged against it).
-- Raft C-COMPAT rows for the candidate need the 0.0.0.0 rafthttp bind (Go behaviour) to be
-  approved, or a loopback-patched candidate equivalent to `gobin-raftlo`.
+- ~~Raft C-COMPAT rows for the candidate need the 0.0.0.0 rafthttp bind (Go behaviour) to be
+  approved, or a loopback-patched candidate equivalent to `gobin-raftlo`.~~ Closed 2026-12-02:
+  the lead approved the 0.0.0.0 bind for both the oracle and the candidate (§2.2, §3.2).
+- Node-level items (§0 scope revision) are no longer pass criteria. They remain listed so that
+  a later owner decision can restore them without re-deriving the inventory.
+- §5 needs harness code that does not exist yet:
+  - `interop/run.py`;
+  - a two-key, two-instance mode of `compat/mock_ptm.py`;
+  - a per-height digest collector.
+
+  Until they exist, every §5 row is open. The design below was fixed before any Rust node
+  existed.
+
+## 5. Interoperability: Go and Rust nodes in one network (top-level criterion, added 2026-12-02)
+
+Owner's clarification: "functioning the same is at the blockchain protocol level". The
+strongest protocol-level test is a network in which Go and Rust nodes run together, and
+neither side can tell the other apart. This criterion is separate from §1–§3 and must pass on
+its own. It subsumes the mixed-network rows of §1.6 and F-P2P-3.
+
+### 5.1 Harness (`interop/run.py`, to be written; same constraints as §3.2)
+
+- Everything runs on 127.0.0.1: random high ports, `--nodiscover`, static peers given through
+  `static-nodes.json`, and p2p `ListenAddr` 127.0.0.1 via TOML.
+- Raft uses the default 0.0.0.0 rafthttp bind on both binaries (lead's decision of
+  2026-12-02).
+- Every process is started by the harness, its PID recorded, and it is killed at the end
+  (including on failure).
+- Nodes:
+  - Go nodes run the oracle `gobin/geth`;
+  - Rust nodes run the candidate `geth`;
+  - each node gets its own datadir, created by its own binary with `geth init` from the same
+    genesis (both must give the same genesis hash; otherwise FAIL before start).
+- Load: `bench/load.py`, a W5-style stream of presigned raw txs (transfers, contract deploys,
+  storage writes, log-emitting calls, failing calls). The txs are spread round-robin over
+  **all** nodes' RPC, so every node's txpool and miner/proposer sees txs. The rate is 20 tx/s
+  for 120 s, then the harness waits until every tx is mined.
+- **Per-height digest collector.** After the run, for every height h ≤ min(head), each node is
+  asked over JSON-RPC (method names and success shapes are a criterion here, §1.5) for:
+  - `eth_getBlockByNumber(h,false)`: hash, parentHash, stateRoot, receiptsRoot,
+    transactionsRoot, logsBloom, extraData, miner;
+  - `eth_getTransactionReceipt` for every tx: status, cumulativeGasUsed, gasUsed, logs,
+    contractAddress;
+  - for private txs, also the private receipt, and `eth_getStorageAt` on the private contract.
+
+  The digest is sha256 over the sorted canonical JSON per height. Engine-specific seal fields
+  (committed seals, raft signature) are inside `extraData` and the hash, so they are covered.
+- Network sizes stay small: the machine is shared, and §3 footprint runs must not overlap
+  these.
+
+### 5.2 Checks (all must pass; one run each, plus a repeat with Go/Rust roles swapped)
+
+| Id | Setup | PASS iff |
+|---|---|---|
+| I-CLIQUE | 2 Go + 2 Rust signers, period 1 s, in-turn and out-of-turn signing; one `clique_propose` vote cast from a Rust node to add a fifth (Go) signer | every node reports the same hash, state root and receipts at every height ≤ min head; ≥ 60 blocks sealed by **each** implementation; the vote takes effect at the same block on all nodes |
+| I-IBFT | 2 Go + 2 Rust validators (legacy istanbul), blockperiod 1 s; then stop one Go proposer for 30 s and restart it | as I-CLIQUE; blocks proposed by both implementations; the round change after the stop completes and the network continues with 3 of 4; the restarted node catches up to the same hashes |
+| I-QBFT | as I-IBFT with QBFT; plus a genesis `transitions` entry that switches IBFT→QBFT at block 30 and changes blockperiod at block 60; a second run with a validator contract | as I-IBFT across both transition blocks; the validator set read from the contract is the same on all nodes |
+| I-RAFT | 3-node cluster, 2 Go + 1 Rust, then 1 Go + 2 Rust; `raft_addPeer` of a fourth node (other implementation) as learner, then promotion; kill the leader | blocks minted by either implementation's leader are applied by all; after the leader kill a new leader (any implementation) mints; same hash at every height. The state root is excluded as in W6-raft (minter reward) and replaced by the fixed contracts' storage roots |
+| I-SYNC-FULL | a 5,000-block chain built by Rust nodes (I-QBFT output kept); a fresh Go node full-syncs from a Rust-only peer set; then the reverse (fresh Rust node from Go-only peers on a Go-built chain) | the syncing node reaches the same head hash; `eth_getBlockByNumber`/receipts equal at every height; the Go node's `geth snapshot verify-state` on its synced datadir succeeds |
+| I-SYNC-SNAP | as I-SYNC-FULL with `--syncmode snap` (served over `snap/1`) | same head; the state at head dumps identically (`geth dump` by Go on both datadirs) |
+| I-PRIV | QBFT 1 Go + 1 Rust validator, each with its own mock PTM instance (own key; the two instances share one locked store, which plays the part of Tessera's party-to-party push); `privacyEnhancementsBlock` and `privacyPrecompileBlock` active; private contract deployed from the Go node `privateFor` the Rust node's key, called from the Rust node `privateFor` the Go key; PSV/PP flags 1 and 3; one PMT pair (`--privacymarker.enable`); a third Go node that is *not* a party | public state roots equal at every height on all three nodes; the private state root and private receipts of each party are equal between the Go and Rust party; the non-party has the empty private state for that contract; both PTM request logs contain the same request sequence for the mirrored operations (wire data) |
+| I-MPS | as I-PRIV with `--multitenancy` and two PSIs per node (mock PTM `--groups`) | per-PSI private roots equal between Go and Rust nodes for the same PSI |
+| I-QLIGHT | Go qlight server + Rust qlight client, and the reverse | the client follows the server's head; private state for the client's PSI equal |
+
+### 5.3 What would make these vacuous, and the guard
+
+- A network in which only one implementation ever seals or proposes. Guard: the per-node
+  sealed-block count (miner/extraData signer, raft minter id) must be ≥ 60 for each
+  implementation, or ≥ 1 leadership term for raft.
+- Empty blocks only. Guard: every tx sent has a status-1 receipt (or the expected status 0 for
+  the deliberately failing calls), and ≥ 50 % of the blocks hold txs.
+- One side running in a mode where it accepts blocks without validation. Guard: a negative
+  control run (`interop/controls/`). A Rust node is fed a block with a wrong state root
+  through a third, deliberately broken Go peer built with `-overlay`. It must reject the block
+  and not advance, as a Go node does.
+- Comparing nodes that never peered. Guard: `admin_peers` on every node lists the
+  other-implementation peers, and the sync rows use peer sets that contain only the other
+  implementation.
+
