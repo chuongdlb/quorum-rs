@@ -223,14 +223,14 @@ Candidate runs (dated; adapter `interop/adapters/rust.py`; results in
 
 | Check | Ported | Evidence |
 |---|---|---|
-| I-CLIQUE (2 Go + 2 Rust signers) | yes (`70119e5`) | passes with Go A / Rust B and with Rust A / Go B (§5.2) |
-| I-IBFT (2 + 2 validators, round change) | yes (`70119e5`) | passes with Go A / Rust B and with Rust A / Go B (§5.2) |
-| I-QBFT (2 + 2, IBFT→QBFT transition, validator contract) | partial | I-QBFT passes both ways (`70119e5`). I-QBFT-CONTRACT at `1de35da`: passes with Go A / Rust B (W-3 fixed); fails swapped, with a start-up stall at block 1 in 2 of 2 runs (W-4) |
+| I-CLIQUE (2 Go + 2 Rust signers) | yes (`70119e5`; not re-run at `1de35da`) | passes with Go A / Rust B and with Rust A / Go B (§5.2) |
+| I-IBFT (2 + 2 validators, round change) | yes (`70119e5`; not re-run at `1de35da`) | passes with Go A / Rust B and with Rust A / Go B (§5.2) |
+| I-QBFT (2 + 2, IBFT→QBFT transition, validator contract) | partial | I-QBFT passes both ways (`70119e5`). I-QBFT-CONTRACT at `1de35da`: passes with Go A / Rust B (W-3 fixed); fails swapped, with a start-up stall at block 1 in 2 of 2 runs (W-4; also present at `70119e5`) |
 | I-RAFT (2 Go + 1 Rust and 1 + 2, membership, leader kill) | no | |
 | I-SYNC-FULL (Go from Rust, Rust from Go) | yes (`70119e5`) | AUDIT-4 A.2; also sync through a reorg, bad-block drop and handshake rejection (AUDIT-4 B) |
 | I-SYNC-SNAP (snap/1 both ways) | partial | Rust serves snap/1 to a Go snap syncer (`70119e5`). The Rust snap syncer is not ported |
 | I-PRIV (private txs Go↔Rust via mock PTM, PE, PMT, non-party) | no (L-1 only) | All state checks pass; the row fails on the PTM start-up probe count (AUDIT-4 L-1). Private tx and PMT propagation both ways: AUDIT-4 B |
-| I-MPS (per-PSI roots across implementations) | yes (`70119e5`) | passes with Go A / Rust B and with Rust A / Go B (AUDIT-4 A.2) |
+| I-MPS (per-PSI roots across implementations) | yes (`70119e5`; not re-run at `1de35da`) | passes with Go A / Rust B and with Rust A / Go B (AUDIT-4 A.2) |
 | I-QLIGHT (server/client both ways) | no | |
 
 ## Footprint (CRITERIA §3; decided only from interleaved runs, `bench/compare.py`)
