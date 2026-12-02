@@ -461,3 +461,166 @@ mod genesis_tests {
         }
     }
 }
+
+/// Port of `core/chain_makers_test.go` (`ExampleGenerateChain`; the `// Output:` block is asserted
+/// as a plain test).
+mod chain_makers_tests {
+    use super::*;
+    use crate::blockchain::BlockChain;
+    use crate::chain_makers::{generate_chain, BlockGen};
+    use quorum_common::U256;
+    use quorum_params::ChainConfig;
+    use quorum_vm::Config as VmConfig;
+
+    #[test]
+    fn example_generate_chain() {
+        let key1 = quorum_crypto::hex_to_ecdsa("b71c71a67e1177ad4e901695e1b4b9ee17ae16c6668d313eac2f96dbcda3f291").unwrap();
+        let key2 = quorum_crypto::hex_to_ecdsa("8a1f9a8f95be41cd7ccb6168179afb4504aefe388d1e14474d32c45c72ce7b7a").unwrap();
+        let key3 = quorum_crypto::hex_to_ecdsa("49a7b37aa6f6645917e7b807e9d1c00d4fa71f18343b0d4122a4d2df64dd6fee").unwrap();
+        let addr1 = quorum_crypto::pubkey_to_address(&key1.public_key());
+        let addr2 = quorum_crypto::pubkey_to_address(&key2.public_key());
+        let addr3 = quorum_crypto::pubkey_to_address(&key3.public_key());
+        let db = new_memory_database();
+
+        // Ensure that key1 has some funds in the genesis block.
+        let mut alloc = crate::genesis::GenesisAlloc::new();
+        alloc.insert(addr1, crate::genesis::GenesisAccount { balance: U256::from(1000000u64), ..Default::default() });
+        let config = ChainConfig { homestead_block: Some(U256::ZERO), ..Default::default() };
+        let gspec = Genesis { config: Some(config.clone()), alloc, ..Default::default() };
+        let genesis = Arc::new(gspec.must_commit(&db));
+        let config = Arc::new(config);
+        let engine: Arc<dyn Engine> = Ethash::new_faker();
+
+        // This call generates a chain of 5 blocks. The function runs for each block and adds
+        // different features to gen based on the block index.
+        let signer = quorum_types::HomesteadSigner;
+        let tx = |nonce: u64, to, value: u64, key: &quorum_crypto::PrivateKey| {
+            let t = quorum_types::Transaction::new_transaction(nonce, to, U256::from(value), quorum_params::TX_GAS, U256::ZERO, Vec::new());
+            Arc::new(quorum_types::sign_tx(&t, &signer, key).unwrap())
+        };
+        let mut gen = |i: usize, gen: &mut BlockGen| match i {
+            0 => {
+                // In block 1, addr1 sends addr2 some ether.
+                gen.add_tx(tx(gen.tx_nonce(&addr1), addr2, 10000, &key1));
+            }
+            1 => {
+                // In block 2, addr1 sends some more ether to addr2. addr2 passes it on to addr3.
+                let tx1 = tx(gen.tx_nonce(&addr1), addr2, 1000, &key1);
+                let tx2 = tx(gen.tx_nonce(&addr2), addr3, 1000, &key2);
+                gen.add_tx(tx1);
+                gen.add_tx(tx2);
+            }
+            2 => {
+                // Block 3 is empty but was mined by addr3.
+                gen.set_coinbase(addr3);
+                gen.set_extra(b"yeehaw".to_vec());
+            }
+            3 => {
+                // Block 4 includes blocks 2 and 3 as uncle headers (with modified extra data).
+                let mut b2 = gen.prev_block(1).header();
+                b2.extra = b"foo".to_vec();
+                gen.add_uncle(b2);
+                let mut b3 = gen.prev_block(2).header();
+                b3.extra = b"foo".to_vec();
+                gen.add_uncle(b3);
+            }
+            _ => {}
+        };
+        let (chain, _) = generate_chain(Some(config.clone()), &genesis, &engine, &db, 5, Some(&mut gen));
+
+        // Import the chain. This runs all block validation rules.
+        let blockchain = BlockChain::new(db.clone(), None, config, engine, VmConfig::default(), None, None, None).unwrap();
+        let (i, r) = blockchain.insert_chain(&chain);
+        if let Err(e) = r {
+            panic!("insert error (block {}): {e}", chain[i].number_u64());
+        }
+
+        let (state, _) = blockchain.state().unwrap();
+        let out = format!(
+            "last block: #{}\nbalance of addr1: {}\nbalance of addr2: {}\nbalance of addr3: {}\n",
+            blockchain.current_block().number(),
+            state.get_balance(&addr1),
+            state.get_balance(&addr2),
+            state.get_balance(&addr3)
+        );
+        assert_eq!(out, "last block: #5\nbalance of addr1: 989000\nbalance of addr2: 10000\nbalance of addr3: 19687500000000001000\n");
+        blockchain.stop();
+    }
+}
+
+/// Port of `core/rlp_test.go` (the benchmark is not ported).
+mod rlp_tests {
+    use super::*;
+    use crate::chain_makers::{generate_chain, BlockGen};
+    use quorum_common::{Address, Hash, U256};
+    use quorum_params::TEST_CHAIN_CONFIG;
+    use quorum_types::{Block, Body};
+
+    fn get_block(transactions: usize, uncles: usize, data_size: usize) -> Arc<Block> {
+        let mut aa = [0u8; 20];
+        aa[18] = 0xaa;
+        aa[19] = 0xaa;
+        let aa = Address::from(aa);
+        // Generate a canonical chain to act as the main dataset
+        let engine: Arc<dyn Engine> = Ethash::new_faker();
+        let db = new_memory_database();
+        // A sender who makes transactions, has some funds
+        let key = quorum_crypto::hex_to_ecdsa("b71c71a67e1177ad4e901695e1b4b9ee17ae16c6668d313eac2f96dbcda3f291").unwrap();
+        let address = quorum_crypto::pubkey_to_address(&key.public_key());
+        let mut alloc = crate::genesis::GenesisAlloc::new();
+        alloc.insert(address, crate::genesis::GenesisAccount { balance: U256::from(1000000000u64), ..Default::default() });
+        let gspec = Genesis { config: Some(TEST_CHAIN_CONFIG.clone()), alloc, ..Default::default() };
+        let genesis = Arc::new(gspec.must_commit(&db));
+
+        // We need to generate as many blocks +1 as uncles
+        let mut gen = |n: usize, b: &mut BlockGen| {
+            if n == uncles {
+                // Add transactions and stuff on the last block
+                for i in 0..transactions {
+                    let t = quorum_types::Transaction::new_transaction(i as u64, aa, U256::ZERO, 50000, U256::from(1u64), vec![0u8; data_size]);
+                    b.add_tx(Arc::new(quorum_types::sign_tx(&t, &quorum_types::HomesteadSigner, &key).unwrap()));
+                }
+                for i in 0..uncles {
+                    b.add_uncle(Header { parent_hash: b.prev_block(n as isize - 1 - i as isize).hash(), number: U256::from((n - i) as u64), ..Default::default() });
+                }
+            }
+        };
+        let (blocks, _) = generate_chain(Some(Arc::new(TEST_CHAIN_CONFIG.clone())), &genesis, &engine, &db, uncles + 1, Some(&mut gen));
+        blocks.last().unwrap().clone()
+    }
+
+    /// TestRlpIterator tests that individual transactions can be picked out from blocks without
+    /// full unmarshalling/marshalling
+    #[test]
+    fn test_rlp_iterator() {
+        for (txs, uncles, datasize) in [(0, 0, 0), (0, 2, 0), (10, 0, 0), (10, 2, 0), (10, 2, 50)] {
+            test_rlp_iterator_case(txs, uncles, datasize);
+        }
+    }
+
+    fn test_rlp_iterator_case(txs: usize, uncles: usize, datasize: usize) {
+        let desc = format!("{txs} txs [{datasize} datasize] and {uncles} uncles");
+        let body_rlp = quorum_rlp::encode(&get_block(txs, uncles, datasize).body());
+        let mut it = quorum_rlp::ListIterator::new(&body_rlp).unwrap();
+        // Check that txs exist
+        assert!(it.next(), "expected two elems, got zero");
+        let txdata = it.value();
+        // Check that uncles exist
+        assert!(it.next(), "expected two elems, got one");
+        // No more after that
+        assert!(!it.next(), "expected only two elems, got more");
+        let mut tx_it = quorum_rlp::ListIterator::new(txdata).unwrap();
+        let mut got_hashes: Vec<Hash> = Vec::new();
+        while tx_it.next() {
+            got_hashes.push(quorum_crypto::keccak256(tx_it.value()));
+        }
+        let exp_body: Body = quorum_rlp::decode(&body_rlp).unwrap();
+        let exp_hashes: Vec<Hash> = exp_body.transactions.iter().map(|t| t.hash()).collect();
+        assert_eq!(got_hashes.len(), exp_hashes.len(), "testcase {desc}: length wrong");
+        // also sanity check against input
+        assert_eq!(got_hashes.len(), txs, "testcase {desc}: length wrong");
+        for (i, got) in got_hashes.iter().enumerate() {
+            assert_eq!(*got, exp_hashes[i], "testcase {desc}: hash wrong");
+        }
+    }
+}
