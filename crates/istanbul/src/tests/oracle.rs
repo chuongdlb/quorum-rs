@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 
 pub const GO_BIN_DIR: &str = "/Users/henry/source/quorum-rs-toolchain/go1.20/go/bin";
 pub const GOPATH: &str = "/Users/henry/source/quorum-rs-toolchain/gopath";
+pub const GOQUORUM: &str = "/Users/henry/source/quorum";
 pub const GOCACHE: &str = "/Users/henry/source/quorum-rs-toolchain/gocache";
 
 pub fn oracle_disabled(test: &str) -> bool {
@@ -25,9 +26,23 @@ pub fn oracle_bin() -> &'static Path {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/oracle");
         let out = std::env::temp_dir().join(format!("istanbul-go-oracle-{}", std::process::id()));
         let path = format!("{}:{}", GO_BIN_DIR, std::env::var("PATH").unwrap_or_default());
+        // The core hooks are added to the Go core packages with a build overlay: the
+        // GoQuorum checkout is not touched.
+        let go_core = |sub: &str| Path::new(GOQUORUM).join("consensus/istanbul").join(sub).join("zz_oracle_hooks.go");
+        let overlay = std::env::temp_dir().join(format!("istanbul-go-overlay-{}.json", std::process::id()));
+        let json = format!(
+            "{{\"Replace\":{{{:?}:{:?},{:?}:{:?}}}}}",
+            go_core("qbft/core").to_str().unwrap(),
+            src.join("overlay/qbft_hooks.go.txt").to_str().unwrap(),
+            go_core("ibft/core").to_str().unwrap(),
+            src.join("overlay/ibft_hooks.go.txt").to_str().unwrap(),
+        );
+        std::fs::write(&overlay, json).unwrap();
         let st = Command::new("go")
             .args(["build", "-o"])
             .arg(&out)
+            .arg("-overlay")
+            .arg(&overlay)
             .arg(".")
             .current_dir(&src)
             .env("PATH", path)

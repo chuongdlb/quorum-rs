@@ -1,3 +1,4 @@
+mod core_diff;
 mod go_gen;
 mod go_datadir;
 mod engine_unit;

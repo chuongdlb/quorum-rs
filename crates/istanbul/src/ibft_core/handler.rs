@@ -123,7 +123,7 @@ impl Core {
     }
 
     /// The body of Go's `select` cases: a real event arrived, process interesting content.
-    fn dispatch(&self, s: &mut CoreState, event: &AnyEvent) {
+    pub(crate) fn dispatch(&self, s: &mut CoreState, event: &AnyEvent) {
         if let Some(ev) = downcast::<RequestEvent>(event) {
             let r = Request { proposal: ev.proposal.clone() };
             if let Err(err) = self.handle_request(s, &r) {

@@ -265,6 +265,8 @@ func main() {
 			}
 			fmt.Println(redecode(kind, data))
 		}
+	case "core-server":
+		coreServer(a)
 	case "gen":
 		gen(a)
 	case "chain-verify":

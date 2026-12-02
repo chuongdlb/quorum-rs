@@ -25,7 +25,7 @@ use super::core::{BigRound, Core, CoreState};
 use super::errors::*;
 use super::events::{BacklogEvent, StopEvent, TimeoutEvent};
 use super::types::Request;
-use crate::events::{downcast, FinalCommittedEvent, MessageEvent, RequestEvent, Subscription};
+use crate::events::{downcast, AnyEvent, FinalCommittedEvent, MessageEvent, RequestEvent, Subscription};
 use crate::qbft_types::{self, Msg, QbftMessage};
 
 /// A running handler thread (Go `handlerWg` entry).
@@ -131,54 +131,7 @@ impl Core {
                 break;
             }
 
-            if let Some(ev) = downcast::<RequestEvent>(&event) {
-                // we are block proposer and look to get our block proposal validated by other
-                // validators
-                let r = Request::new(ev.proposal.clone());
-                let mut st = self.current_mutex.lock().unwrap();
-                if let Err(err) = self.handle_request(&mut st, r.clone()) {
-                    if err == ERR_FUTURE_MESSAGE() {
-                        // store request for later treatment
-                        self.store_request_msg(&st, r);
-                    }
-                }
-            } else if let Some(ev) = downcast::<MessageEvent>(&event) {
-                // we received a message from another validator
-                let res = {
-                    let mut st = self.current_mutex.lock().unwrap();
-                    self.handle_encoded_msg(&mut st, ev.code, &ev.payload)
-                };
-                if res.is_err() {
-                    continue;
-                }
-
-                // if successfully processed, we gossip message to other validators
-                let _ = self.backend.gossip(&self.val_set(), ev.code, &ev.payload);
-            } else if let Some(ev) = downcast::<BacklogEvent>(&event) {
-                // we process again a future message that was backlogged
-                // no need to check signature as it was already node when we first received
-                // message
-                let res = {
-                    let mut st = self.current_mutex.lock().unwrap();
-                    self.handle_decoded_message(&mut st, ev.msg.clone())
-                };
-                if res.is_err() {
-                    continue;
-                }
-
-                let data = quorum_rlp::encode(&ev.msg);
-
-                // if successfully processed, we gossip message to other validators
-                let _ = self.backend.gossip(&self.val_set(), ev.msg.code(), &data);
-            } else if downcast::<TimeoutEvent>(&event).is_some() {
-                // we received a round change timeout
-                let mut st = self.current_mutex.lock().unwrap();
-                self.handle_timeout_msg(&mut st);
-            } else if downcast::<FinalCommittedEvent>(&event).is_some() {
-                // our block proposal got committed
-                let mut st = self.current_mutex.lock().unwrap();
-                let _ = self.handle_final_committed(&mut st);
-            }
+            self.dispatch(&event);
             // StopEvent: only wakes the loop (the quit flag is checked above)
         }
 
@@ -188,6 +141,59 @@ impl Core {
         self.sync_pending_hash(&st);
         drop(st);
         drop(sub);
+    }
+
+    /// The body of Go's `select` cases: handles one event (a real event arrived, process the
+    /// interesting content).
+    pub(crate) fn dispatch(&self, event: &AnyEvent) {
+        if let Some(ev) = downcast::<RequestEvent>(event) {
+            // we are block proposer and look to get our block proposal validated by other
+            // validators
+            let r = Request::new(ev.proposal.clone());
+            let mut st = self.current_mutex.lock().unwrap();
+            if let Err(err) = self.handle_request(&mut st, r.clone()) {
+                if err == ERR_FUTURE_MESSAGE() {
+                    // store request for later treatment
+                    self.store_request_msg(&st, r);
+                }
+            }
+        } else if let Some(ev) = downcast::<MessageEvent>(event) {
+            // we received a message from another validator
+            let res = {
+                let mut st = self.current_mutex.lock().unwrap();
+                self.handle_encoded_msg(&mut st, ev.code, &ev.payload)
+            };
+            if res.is_err() {
+                return;
+            }
+
+            // if successfully processed, we gossip message to other validators
+            let _ = self.backend.gossip(&self.val_set(), ev.code, &ev.payload);
+        } else if let Some(ev) = downcast::<BacklogEvent>(event) {
+            // we process again a future message that was backlogged
+            // no need to check signature as it was already node when we first received
+            // message
+            let res = {
+                let mut st = self.current_mutex.lock().unwrap();
+                self.handle_decoded_message(&mut st, ev.msg.clone())
+            };
+            if res.is_err() {
+                return;
+            }
+
+            let data = quorum_rlp::encode(&ev.msg);
+
+            // if successfully processed, we gossip message to other validators
+            let _ = self.backend.gossip(&self.val_set(), ev.msg.code(), &data);
+        } else if downcast::<TimeoutEvent>(event).is_some() {
+            // we received a round change timeout
+            let mut st = self.current_mutex.lock().unwrap();
+            self.handle_timeout_msg(&mut st);
+        } else if downcast::<FinalCommittedEvent>(event).is_some() {
+            // our block proposal got committed
+            let mut st = self.current_mutex.lock().unwrap();
+            let _ = self.handle_final_committed(&mut st);
+        }
     }
 
     /// Go `handleEncodedMsg`: decodes, verifies the signatures of and handles a message.
