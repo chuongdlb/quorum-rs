@@ -81,8 +81,14 @@ pub fn p() -> Option<Arc<dyn PrivateTransactionManager>> {
 }
 
 /// Assigns `private.P`.
+///
+/// In Go the privacy marker precompile (`core/vm`) reads `private.P` directly. Here the VM has no
+/// dependency on this crate and reaches the PTM through a hook, so setting the process's PTM
+/// installs that hook as well: one call does both and the hook cannot be forgotten (without it
+/// every privacy marker transaction would be skipped silently).
 pub fn set_p(ptm: Option<Arc<dyn PrivateTransactionManager>>) {
     *P.write().unwrap() = ptm;
+    install_vm_fetcher();
 }
 
 /// Go `GetLegacyEnvironmentConfig`.
@@ -182,11 +188,19 @@ struct VmFetcher;
 
 impl quorum_vm::contracts_quorum::PrivateTransactionFetcher for VmFetcher {
     fn fetch_private_transaction(&self, data: &[u8]) -> Result<Option<Transaction>, String> {
-        Ok(fetch_private_transaction(data)?.map(|(tx, _, _)| tx))
+        match fetch_private_transaction(data) {
+            Ok(r) => Ok(r.map(|(tx, _, _)| tx)),
+            Err(e) => {
+                // the precompile (`core/vm/contracts_quorum.go`) logs this at error level
+                log::error!("Failed to retrieve inner transaction from private transaction manager err={}", e);
+                Err(e)
+            }
+        }
     }
 }
 
-/// Registers the PTM client with the VM (call once at start-up, like Go's static reference).
+/// Registers the PTM client with the VM. [`set_p`] (and so [`initialise_connection`]) already
+/// does this; the function stays public and idempotent.
 pub fn install_vm_fetcher() {
     quorum_vm::contracts_quorum::set_private_transaction_fetcher(Some(Box::new(VmFetcher)));
 }

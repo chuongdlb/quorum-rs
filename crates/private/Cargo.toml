@@ -22,3 +22,6 @@ rustls-pki-types = { version = "1", features = ["std"] }
 rustls-native-certs = "0.8"
 
 
+
+[dev-dependencies]
+quorum-crypto = { path = "../crypto" }
