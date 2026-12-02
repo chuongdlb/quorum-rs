@@ -180,21 +180,21 @@ fn short(id: &str) -> &str {
 }
 
 /// A resettable one-shot timer (Go `time.Timer` that starts stopped).
-struct Timer {
+pub(crate) struct Timer {
     sleep: std::pin::Pin<Box<tokio::time::Sleep>>,
 }
 
 impl Timer {
-    fn stopped() -> Timer {
+    pub(crate) fn stopped() -> Timer {
         Timer { sleep: Box::pin(sleep(Duration::from_secs(86400 * 365))) }
     }
-    fn reset(&mut self, d: Duration) {
+    pub(crate) fn reset(&mut self, d: Duration) {
         self.sleep.as_mut().reset(TokioInstant::now() + d);
     }
-    fn stop(&mut self) {
+    pub(crate) fn stop(&mut self) {
         self.sleep.as_mut().reset(TokioInstant::now() + Duration::from_secs(86400 * 365));
     }
-    async fn fired(&mut self) {
+    pub(crate) async fn fired(&mut self) {
         self.sleep.as_mut().await
     }
 }
