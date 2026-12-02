@@ -29,3 +29,4 @@ pub mod chain_makers;
 pub mod bloombits;
 pub mod bloom_indexer;
 pub mod chain_indexer;
+pub mod forkid;
