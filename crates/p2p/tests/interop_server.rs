@@ -250,3 +250,32 @@ async fn rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode() {
     let _ = (v4, v5);
     srv.stop().await;
 }
+
+/// Rule 10: Go reads `<datadir>/geth/trusted-nodes.json`. The Rust node's ID is listed in a
+/// Go-format file; when it connects, Go flags the peer as trusted (`admin_peers`
+/// `network.trusted`). A control run without the file shows the flag is false otherwise.
+#[tokio::test(flavor = "multi_thread")]
+async fn go_reads_trusted_nodes_json() {
+    // Control: no trusted-nodes.json.
+    {
+        let geth = Geth::start(&[]);
+        let srv = start_rust(vec![]).await;
+        let mut sub = srv.subscribe_events();
+        srv.add_peer(go_node(&geth)).await;
+        wait_event(&mut sub, PEER_EVENT_TYPE_ADD, 15).await;
+        assert!(go_peer_count_is(&geth, 1).await);
+        assert_eq!(geth.peers()[0]["network"]["trusted"], json!(false));
+        srv.stop().await;
+    }
+    // The Rust node is listed in trusted-nodes.json before Go starts.
+    let srv = start_rust(vec![]).await;
+    let mut sub = srv.subscribe_events();
+    let file = serde_json::to_string_pretty(&vec![srv.self_node().url_v4()]).unwrap();
+    let geth = Geth::start_ex(&[], true, None, &[("trusted-nodes.json", file)]);
+    srv.add_peer(go_node(&geth)).await;
+    wait_event(&mut sub, PEER_EVENT_TYPE_ADD, 15).await;
+    assert!(go_peer_count_is(&geth, 1).await, "{}", geth.log());
+    let gp = geth.peers();
+    assert_eq!(gp[0]["network"]["trusted"], json!(true), "{gp}");
+    srv.stop().await;
+}

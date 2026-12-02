@@ -21,6 +21,7 @@ pub mod protocol;
 pub mod qlight_transport;
 pub mod rlpx;
 pub mod server;
+pub mod tracker;
 pub mod transport;
 pub mod url;
 pub mod util;

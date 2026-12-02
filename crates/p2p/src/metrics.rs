@@ -18,7 +18,15 @@ pub trait Gauge: Send + Sync {
     fn dec(&self, n: i64);
 }
 
+/// Go `metrics.Histogram` (only `Update` is used by p2p).
+pub trait Histogram: Send + Sync {
+    fn update(&self, v: i64);
+}
+
 struct Noop;
+impl Histogram for Noop {
+    fn update(&self, _v: i64) {}
+}
 impl Meter for Noop {
     fn mark(&self, _n: i64) {}
 }
@@ -31,6 +39,11 @@ impl Gauge for Noop {
 pub trait MeterFactory: Send + Sync {
     fn meter(&self, name: &str) -> Arc<dyn Meter>;
     fn gauge(&self, name: &str) -> Arc<dyn Gauge>;
+    /// `metrics.GetOrRegisterHistogramLazy` with a resetting exponentially decaying sample
+    /// (1028 reservoir, alpha 0.015), the sampler `p2p/tracker` uses.
+    fn histogram(&self, _name: &str) -> Arc<dyn Histogram> {
+        Arc::new(Noop)
+    }
 }
 
 static FACTORY: OnceLock<Arc<dyn MeterFactory>> = OnceLock::new();
@@ -55,6 +68,13 @@ pub fn meter(name: &str) -> Arc<dyn Meter> {
 pub fn gauge(name: &str) -> Arc<dyn Gauge> {
     match FACTORY.get() {
         Some(f) => f.gauge(name),
+        None => Arc::new(Noop),
+    }
+}
+
+pub fn histogram(name: &str) -> Arc<dyn Histogram> {
+    match FACTORY.get() {
+        Some(f) => f.histogram(name),
         None => Arc::new(Noop),
     }
 }
