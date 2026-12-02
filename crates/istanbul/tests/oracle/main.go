@@ -267,6 +267,8 @@ func main() {
 		}
 	case "core-server":
 		coreServer(a)
+	case "net-server":
+		netServer(a)
 	case "gen":
 		gen(a)
 	case "chain-verify":
