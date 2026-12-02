@@ -15,6 +15,7 @@ pub mod hd;
 pub mod keystore;
 pub mod manager;
 pub mod pluggable;
+pub mod scwallet;
 pub mod usbwallet;
 pub mod url;
 mod accounts;
