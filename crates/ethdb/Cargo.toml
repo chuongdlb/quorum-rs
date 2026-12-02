@@ -16,3 +16,5 @@ snap = "1"
 cc = "1"
 
 [dev-dependencies]
+tiny-keccak.workspace = true
+hex.workspace = true
