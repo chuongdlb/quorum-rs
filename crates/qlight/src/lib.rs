@@ -11,6 +11,10 @@
 //! Not ported (plugin system, out of scope per PORTING.md): the token manager plugin
 //! (`client-security-plugin`, `ReloadPlugin`) of the token holder.
 
+pub mod client_cache;
+pub mod server;
 pub mod types;
+pub use client_cache::*;
+pub use server::*;
 
 pub use types::*;
