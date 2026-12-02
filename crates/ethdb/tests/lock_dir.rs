@@ -12,7 +12,9 @@ fn base() -> std::path::PathBuf {
         Ok(d) if !d.is_empty() => std::path::PathBuf::from(d),
         _ => std::env::temp_dir(),
     };
-    let d = b.join(format!("lockdir-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let d = b.join(format!("lockdir-{}-{}", std::process::id(), COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+    let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
 }
