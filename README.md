@@ -2,7 +2,7 @@
 
 A Rust port of [GoQuorum](https://github.com/Consensys/quorum) 24.4.1 (go-ethereum 1.10.3 fork).
 
-**Status: work in progress. This is not yet a working node.** The table below is the source of
+**Status: work in progress. A read-only node runs on Go data directories; it does not yet produce blocks or sync.** The table below is the source of
 truth for what exists; anything not listed as verified must be assumed missing.
 
 ## Goal
@@ -42,8 +42,8 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 | `p2p` (enode, ENR, NAT, RLPx, discovery v4/v5, DNS discovery, server, dial, Quorum permission files, qlight TLS transport, nodestate, tracker) | `crates/p2p` | yes except `p2p/simulations`; gaps listed below | 227 tests re-run by the lead, incl. live interop with Go `geth`, `bootnode` and `devp2p` (dial both ways, discovery v4/v5, qlight TLS), node database and nodestate records read and written both ways |
 | `eth` (wire protocol eth/65+66 so far; sync in progress) | `crates/eth` | in progress | no |
 | `rpc` (server, client, HTTP/WS/IPC, subscriptions) | `crates/rpc` | yes, gaps listed below | 102 tests: 182-request replay byte-identical to Go on stream/HTTP/WS; 168 raw requests against a live Go `geth` with 0 mismatches; Rust client against the Go node |
-| `internal/ethapi` (RPC methods, filters) | `crates/ethapi` | in progress | no |
-| `node`, `cmd/geth` | `crates/node`, `bin/geth` | in progress | no |
+| `internal/ethapi` (eth, net, web3, txpool, personal and private-transaction methods, filters, struct-logger tracing) | `crates/ethapi` | yes for reads; calls that need the miner's pending state do not work yet | see `cmd/geth` row |
+| `node`, `cmd/geth` (`init`, `account`, `import`, `export`, `dumpconfig`, read-only node) | `crates/node`, `bin/geth` | read-only node: no block production, no sync, no raft yet | re-run by the lead: on 10 Go data directories the Rust node gives Go's recorded answer for every request of the compatibility script (e.g. 262 on the private-transaction directory, 0 differences; the protocol list of `admin_nodeInfo` is excluded), and Go gives the same answers after the Rust node has stopped; `init` produces the same database as Go; exports are byte-identical both ways |
 | `accounts` (keystore, ABI, bind runtime, external signer, pluggable, usbwallet, scwallet) | `crates/accounts` | yes except the `abigen` generators and the simulated backend; gaps listed below | 131 tests re-run by the lead: Go-dumped ABI vectors + 3,000 random cases, keystore of a real Go node read and written both ways, hardware wallets against scripted transcripts only (never on real devices) |
 | `private` (Tessera, Constellation, qlight proxy), `multitenancy` | `crates/private`, `crates/multitenancy` | yes, gaps listed below | 79 and 9 tests re-run by the lead: requests compared with the Go client against a mock transaction manager, TLS against a Go server, 8,000 random URL/token cases against Go |
 | `miner`, `raft`, `permission`, `extension`, `qlight` | matching crates | no | no |
