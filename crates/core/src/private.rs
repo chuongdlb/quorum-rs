@@ -66,28 +66,3 @@ pub fn is_sender(data: &EncryptedPayloadHash) -> Result<bool, String> {
         None => Err("Private transaction manager not available".into()),
     }
 }
-
-/// `private.FetchPrivateTransaction` for the privacy marker precompile: the payload the private
-/// transaction manager returns for the hash in the marker transaction's data, JSON decoded.
-/// `Ok(None)` is Go's nil transaction (this node is not a participant).
-struct PtmFetcher;
-
-impl quorum_vm::contracts_quorum::PrivateTransactionFetcher for PtmFetcher {
-    fn fetch_private_transaction(&self, data: &[u8]) -> Result<Option<quorum_types::Transaction>, String> {
-        let received = receive(&EncryptedPayloadHash::from_bytes(data))?;
-        match received.data {
-            None => Ok(None),
-            Some(payload) => serde_json::from_slice::<quorum_types::Transaction>(&payload).map(Some).map_err(|e| e.to_string()),
-        }
-    }
-}
-
-/// Installs the fetcher the privacy marker precompile uses, once per process (the first chain
-/// created does it). Go has it built into the `private` package (`private.FetchPrivateTransaction`);
-/// the vm crate cannot depend on the private transaction manager, so core provides it. An embedder
-/// that wants another fetcher installs it with `quorum_vm::contracts_quorum::set_private_transaction_fetcher`
-/// after creating the chain.
-pub fn install_privacy_marker_fetcher() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| quorum_vm::contracts_quorum::set_private_transaction_fetcher(Some(Box::new(PtmFetcher))));
-}

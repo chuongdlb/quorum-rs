@@ -54,7 +54,17 @@ fn hex_u64(s: &str) -> u64 {
 const PTM_KEYS: [&str; 2] = ["BULeR8JyUWhiuuCMU/HLA0Q5pzkYT+cHII3ZKBey3Bo=", "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc="];
 
 /// Starts the mock PTM of the harness on the datadir's store and points `private::P` at it.
-fn start_ptm(compat: &Path, store: &Path, log: &Path, mps: bool) -> Child {
+/// The mock PTM process; killed and reaped when dropped (also when the check panics).
+struct PtmProcess(Child);
+
+impl Drop for PtmProcess {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn start_ptm(compat: &Path, store: &Path, log: &Path, mps: bool) -> PtmProcess {
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut cmd = Command::new("python3");
     cmd.arg(compat.join("mock_ptm.py")).args(["--port", &port.to_string(), "--store"]).arg(store).arg("--log").arg(log);
@@ -66,7 +76,7 @@ fn start_ptm(compat: &Path, store: &Path, log: &Path, mps: bool) -> Child {
     } else {
         cmd.args(["--keys", PTM_KEYS[0]]);
     }
-    let child = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().expect("spawn mock ptm");
+    let child = PtmProcess(cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().expect("spawn mock ptm"));
     let url = format!("http://127.0.0.1:{port}");
     let mut up = false;
     for _ in 0..100 {
@@ -219,9 +229,8 @@ fn main() {
     chain.stop();
     drop(db);
 
-    if let Some(c) = ptm.as_mut() {
-        let _ = c.kill();
-    }
+    // `process::exit` skips destructors: stop the mock PTM first
+    drop(ptm.take());
     println!("{id}: {} checks passed, {} failed", rep.pass, rep.fail);
     std::process::exit(if rep.fail == 0 { 0 } else { 1 });
 }

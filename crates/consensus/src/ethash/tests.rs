@@ -285,13 +285,8 @@ fn calc_difficulty_basic_tests() {
     // tests/testdata/BasicTests/difficulty.json of ethereum/tests
     let dir = std::env::var("QUORUM_ETHEREUM_TESTS").unwrap_or_else(|_| "/Users/henry/source/quorum-rs-toolchain/ethereum-tests".to_string());
     let path = Path::new(&dir).join("BasicTests").join("difficulty.json");
-    let data = match std::fs::read(&path) {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("skipping: {e}");
-            return;
-        }
-    };
+    // rule 11: a missing fixture is a failure, not a pass
+    let data = std::fs::read(&path).unwrap_or_else(|e| panic!("fixture {} is missing ({e}); set QUORUM_ETHEREUM_TESTS to a checkout of ethereum/tests", path.display()));
     let tests: std::collections::BTreeMap<String, serde_json::Value> = serde_json::from_slice(&data).unwrap();
     let config = quorum_params::ChainConfig { homestead_block: Some(U256::from(1150000u64)), ..Default::default() };
     assert!(!tests.is_empty());
