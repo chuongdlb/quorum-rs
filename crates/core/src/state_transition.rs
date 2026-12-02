@@ -415,9 +415,20 @@ impl<'a> StateTransition<'a> {
     fn gas_used(&self) -> u64 {
         self.initial_gas - self.gas
     }
+}
 
-    // Quorum - Privacy Enhancements - the pmcStateTransitionAPI interface
+/// `pmcStateTransitionAPI`: what the private message handler needs of the state transition (a
+/// trait so that the handler can be tested with a stub).
+trait PmcStateTransitionApi {
+    fn set_tx_privacy_metadata(&mut self, pm: Option<TxPrivacyMetadata>);
+    fn is_privacy_enhancements_enabled(&self) -> bool;
+    fn revert_to_snapshot(&self, snapshot: i32);
+    fn get_state_privacy_metadata(&self, addr: &Address) -> Result<Option<StatePrivacyMetadata>, String>;
+    fn calculate_merkle_root(&self) -> Result<Hash, String>;
+    fn affected_contracts(&self) -> Vec<Address>;
+}
 
+impl PmcStateTransitionApi for StateTransition<'_> {
     fn set_tx_privacy_metadata(&mut self, pm: Option<TxPrivacyMetadata>) {
         self.evm.set_tx_privacy_metadata(pm)
     }
@@ -448,14 +459,14 @@ struct PrivateMessageHandler {
 }
 
 impl PrivateMessageHandler {
-    fn must_verify(&self, st: &StateTransition) -> bool {
+    fn must_verify(&self, st: &dyn PmcStateTransitionApi) -> bool {
         self.has_private_payload && self.received_privacy_metadata.is_some() && st.is_privacy_enhancements_enabled()
     }
 
     /// checks the privacy metadata in the state transition context
     /// returns vmError if there is an error in the EVM execution
     /// returns consensusErr if there is an error in the consensus execution
-    fn prepare(&mut self, st: &mut StateTransition) -> (Option<Error>, Option<Error>) {
+    fn prepare(&mut self, st: &mut dyn PmcStateTransitionApi) -> (Option<Error>, Option<Error>) {
         if let Some(md) = &self.received_privacy_metadata {
             if !st.is_privacy_enhancements_enabled() && md.privacy_flag.is_not_standard_private() {
                 // This situation is only possible if the current node has been upgraded (both
@@ -487,10 +498,10 @@ impl PrivateMessageHandler {
     /// of affected contract will have changed by the time the evm actually executes transaction
     /// failed = true will make sure receipt is marked as "failure". Return error will crash the
     /// node and only use when that's the case.
-    fn verify(&self, st: &mut StateTransition, vmerr: Option<&VmError>) -> (bool, Option<Error>) {
+    fn verify(&self, st: &mut dyn PmcStateTransitionApi, vmerr: Option<&VmError>) -> (bool, Option<Error>) {
         let md = self.received_privacy_metadata.as_ref().unwrap();
         // convenient function to return error. It has the same signature as the main function
-        let return_error = |st: &StateTransition, an_error: Option<String>| -> (bool, Option<Error>) {
+        let return_error = |st: &dyn PmcStateTransitionApi, an_error: Option<String>| -> (bool, Option<Error>) {
             st.revert_to_snapshot(self.snapshot);
             let err = an_error.map(|e| {
                 let v = vmerr.map_or("<nil>".to_string(), |v| v.to_string());
@@ -544,3 +555,7 @@ impl PrivateMessageHandler {
         (false, None)
     }
 }
+
+#[cfg(test)]
+#[path = "state_transition_pmh_tests.rs"]
+mod state_transition_pmh_tests;
