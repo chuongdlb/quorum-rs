@@ -6,7 +6,7 @@ use quorum_common::http::{self as cfgmod, Config};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// A response: status, header fields (names as sent by the server) and the complete body.
@@ -59,7 +59,7 @@ pub struct Request {
 
 enum Kind {
     Unix { path: String, dial_timeout: Option<Duration>, header_timeout: Option<Duration> },
-    Tcp { timeout: Option<Duration>, tls: Option<Arc<rustls::ClientConfig>> },
+    Tcp { timeout: Option<Duration>, tls: Option<Arc<rustls::ClientConfig>>, tls_error: Option<Arc<Mutex<Option<String>>>> },
 }
 
 /// Go `engine.Client`: the transport and the base URL requests are made against.
@@ -79,7 +79,7 @@ fn secs(n: u64) -> Option<Duration> {
 impl Client {
     /// A plain HTTP client against `base_url` (Go `&engine.Client{HttpClient: &http.Client{}, BaseURL: url}`).
     pub fn with_base_url(base_url: &str) -> Client {
-        Client { kind: Kind::Tcp { timeout: None, tls: None }, base_url: base_url.to_string() }
+        Client { kind: Kind::Tcp { timeout: None, tls: None, tls_error: None }, base_url: base_url.to_string() }
     }
 
     /// A client that talks to the unix domain socket at `path` (Go `httpunix` transport, no timeouts).
@@ -116,7 +116,7 @@ impl Client {
                 let mut conn = Conn::Unix(stream);
                 exchange(&mut conn, req, &host_port, &path, deadline, *header_timeout).map_err(url_err)
             }
-            (Kind::Tcp { tls, .. }, "http") | (Kind::Tcp { tls, .. }, "https") => {
+            (Kind::Tcp { tls, tls_error, .. }, "http") | (Kind::Tcp { tls, tls_error, .. }, "https") => {
                 let addr = if host_port.contains(':') && !host_port.starts_with('[') || host_port.starts_with('[') && host_port.contains("]:") {
                     host_port.clone()
                 } else if scheme == "https" {
@@ -134,10 +134,61 @@ impl Client {
                 } else {
                     Conn::Tcp(tcp)
                 };
-                exchange(&mut conn, req, &host_port, &path, deadline, None).map_err(url_err)
+                if let Some(te) = tls_error {
+                    *te.lock().unwrap() = None;
+                }
+                exchange(&mut conn, req, &host_port, &path, deadline, None).map_err(|e| {
+                    // Go aborts the handshake with the error `GetClientCertificate` returned
+                    match tls_error.as_ref().and_then(|te| te.lock().unwrap().clone()) {
+                        Some(client_cert_err) => url_err(client_cert_err),
+                        None => url_err(e),
+                    }
+                })
             }
             (_, s) => Err(url_err(format!("unsupported protocol scheme \"{}\"", s))),
         }
+    }
+}
+
+/// The text Go's `crypto/tls` + `net` give for an I/O error: TLS failures are mapped from the
+/// rustls error they carry (verification errors with the `tls: failed to verify certificate:`
+/// prefix Go 1.20 adds, alerts as `remote error: tls: ...`), other errors by errno.
+fn go_io_error_text(e: &std::io::Error) -> String {
+    use rustls::{AlertDescription as A, CertificateError as C, Error as E};
+    let tls = e.get_ref().and_then(|i| i.downcast_ref::<E>());
+    match tls {
+        Some(E::InvalidCertificate(c)) => {
+            let detail = match c {
+                C::UnknownIssuer => "x509: certificate signed by unknown authority".to_string(),
+                C::Expired | C::ExpiredContext { .. } => "x509: certificate has expired or is not yet valid".to_string(),
+                C::NotValidYet | C::NotValidYetContext { .. } => "x509: certificate has expired or is not yet valid".to_string(),
+                C::NotValidForName | C::NotValidForNameContext { .. } => "x509: certificate is not valid for the requested host name".to_string(),
+                C::BadSignature => "x509: certificate signature verification failed".to_string(),
+                other => format!("x509: {:?}", other),
+            };
+            format!("tls: failed to verify certificate: {}", detail)
+        }
+        Some(E::AlertReceived(a)) => {
+            let text = match a {
+                A::BadCertificate => "bad certificate",
+                A::UnknownCA => "unknown certificate authority",
+                A::HandshakeFailure => "handshake failure",
+                A::CertificateRequired => "certificate required",
+                A::CertificateExpired => "expired certificate",
+                A::CertificateRevoked => "revoked certificate",
+                A::UnsupportedCertificate => "unsupported certificate",
+                A::AccessDenied => "access denied",
+                A::InternalError => "internal error",
+                A::ProtocolVersion => "protocol version not supported",
+                A::DecryptError => "error decrypting message",
+                A::UnexpectedMessage => "unexpected message",
+                A::IllegalParameter => "illegal parameter",
+                _ => return format!("remote error: tls: {:?}", a),
+            };
+            format!("remote error: tls: {}", text)
+        }
+        Some(other) => format!("tls: {}", other),
+        None => cfgmod::go_errno_text(e),
     }
 }
 
@@ -257,7 +308,7 @@ fn exchange(conn: &mut Conn, req: &Request, host: &str, path: &str, deadline: Op
     let io_err = |e: std::io::Error| match e.kind() {
         std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => "context deadline exceeded (Client.Timeout exceeded while awaiting headers)".to_string(),
         std::io::ErrorKind::UnexpectedEof => "EOF".to_string(),
-        _ => cfgmod::go_errno_text(&e),
+        _ => go_io_error_text(&e),
     };
     conn.write_all(head.as_bytes()).map_err(io_err)?;
     conn.write_all(&req.body).map_err(io_err)?;
@@ -386,13 +437,16 @@ pub fn create_client(cfg: &Config) -> Result<Client, String> {
         });
     }
     let mut tls = None;
+    let mut tls_error = None;
     if cfg.tls_mode == cfgmod::TLS_OFF {
         log::info!("Connecting to private tx manager using HTTP");
     } else {
         log::info!("Connecting to private tx manager using HTTPS");
-        tls = Some(Arc::new(new_tls_config(cfg).map_err(|e| format!("unable to create http.client to private tx manager due to: {}", e))?));
+        let (config, err) = new_tls_config(cfg).map_err(|e| format!("unable to create http.client to private tx manager due to: {}", e))?;
+        tls = Some(Arc::new(config));
+        tls_error = err;
     }
-    Ok(Client { kind: Kind::Tcp { timeout: secs(cfg.timeout), tls }, base_url: cfg.http_url.clone() })
+    Ok(Client { kind: Kind::Tcp { timeout: secs(cfg.timeout), tls, tls_error }, base_url: cfg.http_url.clone() })
 }
 
 // ---- TLS (common/http/certificate.go + transport.go newTLSConfig) ----
@@ -428,7 +482,11 @@ fn load_root_ca_certs(root_ca_path: &str) -> Result<rustls::RootCertStore, Strin
 fn load_root_ca_from_file(file: &str, roots: &mut rustls::RootCertStore) -> Result<(), String> {
     use rustls_pki_types::pem::PemObject;
     log::debug!("loading RootCA certificate for connection to private transaction manager file={}", file);
-    let data = std::fs::read(file).map_err(|e| format!("unable to read contents of RootCA certificate file '{}', due to: {}", file, cfgmod::go_path_error("open", file, &e)))?;
+    let data = std::fs::read(file).map_err(|e| {
+        // os.ReadFile opens the directory successfully and fails on the read
+        let op = if e.raw_os_error() == Some(21) { "read" } else { "open" };
+        format!("unable to read contents of RootCA certificate file '{}', due to: {}", file, cfgmod::go_path_error(op, file, &e))
+    })?;
     let mut added = 0;
     for der in rustls_pki_types::CertificateDer::pem_slice_iter(&data).flatten() {
         if roots.add(der).is_ok() {
@@ -469,23 +527,31 @@ struct LazyClientCert {
     cert: String,
     key: String,
     provider: Arc<rustls::crypto::CryptoProvider>,
+    /// the last `failed to load client key pair` error, reported instead of the alert the server answers with
+    error: Arc<Mutex<Option<String>>>,
 }
 
 impl rustls::client::ResolvesClientCert for LazyClientCert {
     fn resolve(&self, _: &[&[u8]], _: &[rustls::SignatureScheme]) -> Option<Arc<rustls::sign::CertifiedKey>> {
         use rustls_pki_types::pem::PemObject;
+        // Go `tls.LoadX509KeyPair` error texts
         let load = || -> Result<rustls::sign::CertifiedKey, String> {
-            let cert_pem = std::fs::read(&self.cert).map_err(|e| e.to_string())?;
-            let key_pem = std::fs::read(&self.key).map_err(|e| e.to_string())?;
+            let cert_pem = std::fs::read(&self.cert).map_err(|e| cfgmod::go_path_error("open", &self.cert, &e))?;
+            let key_pem = std::fs::read(&self.key).map_err(|e| cfgmod::go_path_error("open", &self.key, &e))?;
             let certs: Vec<_> = rustls_pki_types::CertificateDer::pem_slice_iter(&cert_pem).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
-            let key = rustls_pki_types::PrivateKeyDer::from_pem_slice(&key_pem).map_err(|e| e.to_string())?;
-            let signing = self.provider.key_provider.load_private_key(key).map_err(|e| e.to_string())?;
+            if certs.is_empty() {
+                return Err("tls: failed to find any PEM data in certificate input".into());
+            }
+            let key = rustls_pki_types::PrivateKeyDer::from_pem_slice(&key_pem).map_err(|_| "tls: failed to find any PEM data in key input".to_string())?;
+            let signing = self.provider.key_provider.load_private_key(key).map_err(|e| format!("tls: failed to parse private key: {}", e))?;
             Ok(rustls::sign::CertifiedKey::new(certs, signing))
         };
         match load() {
             Ok(k) => Some(Arc::new(k)),
             Err(e) => {
-                log::error!("failed to load client key pair from '{}', '{}': {}", self.cert, self.key, e);
+                let msg = format!("failed to load client key pair from '{}', '{}': {}", self.cert, self.key, e);
+                log::error!("{}", msg);
+                *self.error.lock().unwrap() = Some(msg);
                 None
             }
         }
@@ -496,7 +562,8 @@ impl rustls::client::ResolvesClientCert for LazyClientCert {
     }
 }
 
-fn new_tls_config(cfg: &Config) -> Result<rustls::ClientConfig, String> {
+#[allow(clippy::type_complexity)]
+fn new_tls_config(cfg: &Config) -> Result<(rustls::ClientConfig, Option<Arc<Mutex<Option<String>>>>), String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let roots = load_root_ca_certs(&cfg.tls_root_ca)?;
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().map_err(|e| e.to_string())?;
@@ -505,10 +572,13 @@ fn new_tls_config(cfg: &Config) -> Result<rustls::ClientConfig, String> {
     } else {
         builder.with_root_certificates(roots)
     };
+    let mut error = None;
     let config = if !cfg.tls_client_cert.is_empty() && !cfg.tls_client_key.is_empty() {
-        builder.with_client_cert_resolver(Arc::new(LazyClientCert { cert: cfg.tls_client_cert.clone(), key: cfg.tls_client_key.clone(), provider }))
+        let e = Arc::new(Mutex::new(None));
+        error = Some(e.clone());
+        builder.with_client_cert_resolver(Arc::new(LazyClientCert { cert: cfg.tls_client_cert.clone(), key: cfg.tls_client_key.clone(), provider, error: e }))
     } else {
         builder.with_no_client_auth()
     };
-    Ok(config)
+    Ok((config, error))
 }

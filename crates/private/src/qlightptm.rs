@@ -61,8 +61,7 @@ impl CachingProxyTxManager {
             if item.is_empty {
                 return Ok((String::new(), vec![], None, None));
             }
-            let payload = if item.item.payload.is_empty() { None } else { Some(item.item.payload.clone()) };
-            return Ok((item.item.extra.sender.clone(), item.item.extra.managed_parties.clone(), payload, Some(item.item.extra)));
+            return Ok((item.item.extra.sender.clone(), item.item.extra.managed_parties.clone(), item.item.payload.clone(), Some(item.item.extra)));
         }
         log::info!("qlight: no private data in ptm cache, retrieving from qlight server node");
         let result = self.rpc()?.call("eth_getQuorumPayloadExtra", vec![serde_json::Value::String(hash.hex())]).map_err(PtmError)?;
@@ -99,7 +98,7 @@ impl CachingProxyTxManager {
         let payload = quorum_common::hexutil::decode(&d.quorum_private_tx_data.payload).map_err(|e| e.to_string())?;
         self.cache.set(
             &d.hash.hex(),
-            CpItem { item: PrivateCacheItem { payload, extra: d.quorum_private_tx_data.extra_meta_data.clone().unwrap_or_default() }, is_sender: d.quorum_private_tx_data.is_sender, is_empty: false },
+            CpItem { item: PrivateCacheItem { payload: Some(payload), extra: d.quorum_private_tx_data.extra_meta_data.clone().unwrap_or_default() }, is_sender: d.quorum_private_tx_data.is_sender, is_empty: false },
         );
         Ok(())
     }

@@ -385,7 +385,7 @@ fn constellation_over_tcp_is_unsupported_like_go() {
 #[test]
 fn cache_expiry_and_delete() {
     let c: Cache<PrivateCacheItem> = Cache::new(Duration::from_millis(60), Duration::from_millis(20));
-    let item = PrivateCacheItem { payload: vec![1], extra: ExtraMetadata::default() };
+    let item = PrivateCacheItem { payload: Some(vec![1]), extra: ExtraMetadata::default() };
     c.set("k", item.clone());
     c.set("d", item.clone());
     assert_eq!(c.get("k"), Some(item.clone()));

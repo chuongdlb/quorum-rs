@@ -11,7 +11,8 @@ pub const CLEANUP_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// Go `PrivateCacheItem`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PrivateCacheItem {
-    pub payload: Vec<u8>,
+    /// `None` is a Go nil slice (payload not found), `Some(vec![])` an empty non-nil one
+    pub payload: Option<Vec<u8>>,
     pub extra: ExtraMetadata,
 }
 

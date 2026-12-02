@@ -83,7 +83,7 @@ impl SendRequest<'_> {
 }
 
 struct ReceiveResponse {
-    payload: Vec<u8>,
+    payload: Option<Vec<u8>>,
     affected: Vec<String>,
     exec_hash: String,
     privacy_flag: PrivacyFlagType,
@@ -104,6 +104,15 @@ fn field_strings(o: &serde_json::Map<String, Value>, n: &str, st: &str) -> Resul
         None | Some(Value::Null) => Ok(vec![]),
         Some(Value::Array(a)) => a.iter().map(|v| v.as_str().map(String::from).ok_or_else(|| type_err(v, st, n, "string"))).collect(),
         Some(other) => Err(type_err(other, st, n, "[]string")),
+    }
+}
+
+/// A Go `[]byte` field: `None` when null/absent (nil slice).
+fn field_bytes_opt(o: &serde_json::Map<String, Value>, n: &str, st: &str) -> Result<Option<Vec<u8>>, String> {
+    match get_field(o, n) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => base64::decode_std(s.as_bytes()).map(Some).map_err(|e| e.to_string()),
+        Some(other) => Err(type_err(other, st, n, "[]uint8")),
     }
 }
 
@@ -130,7 +139,7 @@ fn type_err(v: &Value, st: &str, field: &str, ty: &str) -> String {
 fn parse_receive_response(v: &Value) -> Result<ReceiveResponse, String> {
     let o = match v {
         Value::Object(o) => o,
-        Value::Null => return Ok(ReceiveResponse { payload: vec![], affected: vec![], exec_hash: String::new(), privacy_flag: PrivacyFlagType(0), managed_parties: vec![], sender_key: String::new() }),
+        Value::Null => return Ok(ReceiveResponse { payload: None, affected: vec![], exec_hash: String::new(), privacy_flag: PrivacyFlagType(0), managed_parties: vec![], sender_key: String::new() }),
         other => return Err(format!("json: cannot unmarshal {} into Go value of type tessera.receiveResponse", type_err(other, "", "", "").split(' ').nth(3).unwrap_or("value"))),
     };
     let flag = match get_field(o, "privacyFlag") {
@@ -139,7 +148,7 @@ fn parse_receive_response(v: &Value) -> Result<ReceiveResponse, String> {
         Some(other) => return Err(type_err(other, "receiveResponse", "privacyFlag", "engine.PrivacyFlagType")),
     };
     Ok(ReceiveResponse {
-        payload: field_bytes(o, "payload", "receiveResponse")?,
+        payload: field_bytes_opt(o, "payload", "receiveResponse")?,
         affected: field_strings(o, "affectedContractTransactions", "receiveResponse")?,
         exec_hash: field_string(o, "execHash", "receiveResponse")?,
         privacy_flag: PrivacyFlagType(flag),
@@ -218,7 +227,7 @@ impl TesseraPrivateTxManager {
             cache_key = format!("{}-incomplete", cache_key);
         }
         if let Some(item) = self.cache.get(&cache_key) {
-            return Ok((item.extra.sender.clone(), item.extra.managed_parties.clone(), some_if_nonempty(item.payload.clone()), Some(item.extra)));
+            return Ok((item.extra.sender.clone(), item.extra.managed_parties.clone(), item.payload.clone(), Some(item.extra)));
         }
         let uri = format!("/transaction/{}?isRaw={}", path_escape(&data.to_base64()), is_raw);
         let (mut status, mut result) = (0, Err(String::new()));
@@ -250,7 +259,7 @@ impl TesseraPrivateTxManager {
             ExtraMetadata { managed_parties: response.managed_parties.clone(), sender: response.sender_key.clone(), ..Default::default() }
         };
         self.cache.set(&cache_key, PrivateCacheItem { payload: response.payload.clone(), extra: extra.clone() });
-        Ok((response.sender_key, response.managed_parties, some_if_nonempty(response.payload), Some(extra)))
+        Ok((response.sender_key, response.managed_parties, response.payload.clone(), Some(extra)))
     }
 
     fn get_text(&self, request_url: &str, what: &str, non_200_prefix: &str) -> Result<String, PtmError> {
@@ -266,16 +275,6 @@ impl TesseraPrivateTxManager {
             return Err(PtmError(non_200(&res).replacen("Non-200", non_200_prefix, 1)));
         }
         Ok(String::from_utf8_lossy(&res.body).into_owned())
-    }
-}
-
-/// Go distinguishes a nil payload (not found) from a non-nil one; tessera never returns an empty
-/// payload, so an empty one is treated as nil (see Uncertain in the hand-back).
-fn some_if_nonempty(v: Vec<u8>) -> Option<Vec<u8>> {
-    if v.is_empty() {
-        None
-    } else {
-        Some(v)
     }
 }
 
@@ -340,7 +339,7 @@ impl PrivateTransactionManager for TesseraPrivateTxManager {
         self.cache.set(
             &eph.hex(),
             PrivateCacheItem {
-                payload: data.to_vec(),
+                payload: Some(data.to_vec()),
                 extra: ExtraMetadata {
                     ac_hashes: extra.ac_hashes.clone(),
                     ac_merkle_root: extra.ac_merkle_root,
@@ -363,18 +362,22 @@ impl PrivateTransactionManager for TesseraPrivateTxManager {
             Value::Object(o) => o.clone(),
             _ => serde_json::Map::new(),
         };
-        let bytes = |n: &str| field_bytes(&o, n, "encryptPayloadResponse");
-        let strs = |n: &str| field_strings(&o, n, "encryptPayloadResponse");
-        let slice_json = |s: Vec<String>| if s.is_empty() { "null".to_string() } else { go_string_slice(&s, true) };
-        let b = |v: Vec<u8>| if v.is_empty() { "null".to_string() } else { go_bytes(&v) };
+        // Go keeps nil (null/absent) and empty (`""`, `[]`) slices apart when it marshals the response again
+        let bytes = |n: &str| -> Result<String, PtmError> { Ok(field_bytes_opt(&o, n, "encryptPayloadResponse").map_err(PtmError)?.map_or("null".to_string(), |b| go_bytes(&b))) };
+        let strs = |n: &str| -> Result<String, PtmError> {
+            Ok(match get_field(&o, n) {
+                None | Some(Value::Null) => "null".to_string(),
+                _ => go_string_slice(&field_strings(&o, n, "encryptPayloadResponse").map_err(PtmError)?, false),
+            })
+        };
         let out = format!(
             "{{\"senderKey\":{},\"cipherText\":{},\"cipherTextNonce\":{},\"recipientBoxes\":{},\"recipientNonce\":{},\"recipientKeys\":{}}}",
-            b(bytes("senderKey").map_err(PtmError)?),
-            b(bytes("cipherText").map_err(PtmError)?),
-            b(bytes("cipherTextNonce").map_err(PtmError)?),
-            slice_json(strs("recipientBoxes").map_err(PtmError)?),
-            b(bytes("recipientNonce").map_err(PtmError)?),
-            slice_json(strs("recipientKeys").map_err(PtmError)?),
+            bytes("senderKey")?,
+            bytes("cipherText")?,
+            bytes("cipherTextNonce")?,
+            strs("recipientBoxes")?,
+            bytes("recipientNonce")?,
+            strs("recipientKeys")?,
         );
         Ok(out.into_bytes())
     }
@@ -389,7 +392,7 @@ impl PrivateTransactionManager for TesseraPrivateTxManager {
         let response = parse_send_response(&r.map_err(PtmError)?, "sendResponse").map_err(PtmError)?;
         let eph = base64_to_encrypted_payload_hash(&response.key).map_err(|e| PtmError::new(format!("unable to decode encrypted payload hash: {}. Cause: {}", response.key, e)))?;
         let extra = ExtraMetadata { managed_parties: vec![from.to_string()], sender: from.to_string(), ..Default::default() };
-        self.cache.set(&format!("{}-incomplete", eph.hex()), PrivateCacheItem { payload: data.to_vec(), extra });
+        self.cache.set(&format!("{}-incomplete", eph.hex()), PrivateCacheItem { payload: Some(data.to_vec()), extra });
         Ok(eph)
     }
 
@@ -473,7 +476,7 @@ impl PrivateTransactionManager for TesseraPrivateTxManager {
         let response = parse_receive_response(&r.map_err(PtmError)?).map_err(PtmError)?;
         let ac_hashes = EncryptedPayloadHashes::from_base64s(&response.affected).map_err(|e| PtmError::new(format!("unable to decode ACOTHs {}. Cause: {}", go_fmt_strings(&response.affected), e)))?;
         let ac_merkle_root: Hash = base64_to_hash(&response.exec_hash).map_err(|e| PtmError::new(format!("unable to decode execution hash {}. Cause: {}", response.exec_hash, e)))?;
-        Ok((response.payload, ExtraMetadata { ac_hashes, ac_merkle_root, privacy_flag: response.privacy_flag, ..Default::default() }))
+        Ok((response.payload.unwrap_or_default(), ExtraMetadata { ac_hashes, ac_merkle_root, privacy_flag: response.privacy_flag, ..Default::default() }))
     }
 
     fn groups(&self) -> Result<Vec<PrivacyGroup>, PtmError> {
