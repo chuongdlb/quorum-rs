@@ -5,6 +5,7 @@
 //	oracle wal-dump   <waldir> <snapIndex> <snapTerm>   same, one "ent TERM INDEX TYPE x<hex>|-" line per entry
 //	oracle wal-script <waldir> <script>                 mkdir + Create(nil) + Close + Open + ReadAll, then run the script
 //	oracle snap-read  <file>                            snap.Read: prints "term index nodes learners datahex"
+//	oracle raft-sim                                     script on stdin (see raftsim.go), trace on stdout
 //	oracle snap-write <dir> <term> <index> <nodes> <learners> <datahex>
 //
 // Script lines: "save T V C N" followed by N lines "ent TERM INDEX TYPE DATAHEX|-|x" (- nil, x empty non-nil), "snap INDEX TERM",
@@ -243,6 +244,10 @@ func main() {
 		if err := snap.New(os.Args[2]).SaveSnap(s); err != nil {
 			die("save: %v", err)
 		}
+	case "raft-sim":
+		sc := bufio.NewScanner(os.Stdin)
+		sc.Buffer(make([]byte, 1<<20), 1<<20)
+		runSim(sc, bufio.NewWriter(os.Stdout))
 	default:
 		die("unknown command")
 	}
