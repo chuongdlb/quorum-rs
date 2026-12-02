@@ -225,3 +225,108 @@ fn freezer_lock_excludes_go_and_rust() {
     let _ = go.wait();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// ---------------------------------------------------------------------------------------------
+// A LevelDB directory that Rust left with unflushed write-ahead logs must be recovered completely
+// by goleveldb. goleveldb drops ("invalid sequence number (skipped)") every journal batch whose
+// sequence number is below the MANIFEST's last sequence, and upstream C++ LevelDB records the
+// newest sequence handed out, so batches written to the new log while the previous memtable was
+// still being flushed were silently lost when Go reopened the directory. The vendored LevelDB
+// records the persisted sequence instead (see `VersionSet::ManifestSequence`).
+
+use quorum_ethdb::{Batch, Batcher, KeyValueWriter};
+use std::collections::BTreeMap;
+
+fn unflushed_value(i: usize, size: usize) -> Vec<u8> {
+    let seed = quorum_common::keccak256(format!("unflushed{i}").as_bytes());
+    let mut v = Vec::with_capacity(size + 32);
+    while v.len() < size {
+        v.extend_from_slice(&seed.0);
+    }
+    v.truncate(size);
+    v
+}
+
+/// Writes `n` entries (about 1KB each, in batches of ~100KB so that several memtables of 4MB are
+/// filled) and returns the model.
+fn write_workload(db: &LevelDb, n: usize) -> BTreeMap<Vec<u8>, Vec<u8>> {
+    let mut model = BTreeMap::new();
+    let b = db.new_batch();
+    for i in 0..n {
+        let k = format!("key-{i:08}").into_bytes();
+        let v = unflushed_value(i, 1000);
+        b.put(&k, &v).unwrap();
+        model.insert(k, v);
+        if b.value_size() > 100 * 1024 {
+            b.write().unwrap();
+            b.reset();
+        }
+    }
+    b.write().unwrap();
+    for i in (0..n).step_by(11) {
+        let k = format!("key-{i:08}").into_bytes();
+        db.delete(&k).unwrap();
+        model.remove(&k);
+    }
+    model
+}
+
+fn model_digest(m: &BTreeMap<Vec<u8>, Vec<u8>>) -> String {
+    let mut h = Keccak::v256();
+    for (k, v) in m {
+        write_kv(&mut h, k, v);
+    }
+    format!("{} {}", m.len(), finish(h))
+}
+
+#[test]
+fn rust_clean_close_is_complete_for_go() {
+    for n in [3_000usize, 12_000, 40_000] {
+        let dir = tempdir("close-then-go");
+        let db = LevelDb::new(&dir, 16, 16, "", false).unwrap();
+        let model = write_workload(&db, n);
+        db.close().unwrap(); // closes while memtable compactions may be in flight
+        assert_eq!(run_oracle(&["digest", dir.to_str().unwrap()]), model_digest(&model), "n={n}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// The writer process dies (abort, no close, no flush) and Go opens what it left behind.
+#[test]
+fn rust_crash_is_recovered_completely_by_go() {
+    if let Ok(dir) = std::env::var("QUORUM_CRASH_CHILD_DIR") {
+        let db = LevelDb::new(&dir, 16, 16, "", false).unwrap();
+        let n: usize = std::env::var("QUORUM_CRASH_CHILD_N").unwrap().parse().unwrap();
+        write_workload(&db, n);
+        std::process::abort();
+    }
+    for n in [3_000usize, 12_000, 40_000] {
+        let dir = tempdir("crash-then-go");
+        let st = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "rust_crash_is_recovered_completely_by_go", "--nocapture"])
+            .env("QUORUM_CRASH_CHILD_DIR", &dir)
+            .env("QUORUM_CRASH_CHILD_N", n.to_string())
+            .output()
+            .unwrap();
+        assert!(!st.status.success(), "the child must have aborted");
+        // model: same workload without a database
+        let mut model = BTreeMap::new();
+        for i in 0..n {
+            model.insert(format!("key-{i:08}").into_bytes(), unflushed_value(i, 1000));
+        }
+        for i in (0..n).step_by(11) {
+            model.remove(&format!("key-{i:08}").into_bytes());
+        }
+        assert_eq!(run_oracle(&["digest", dir.to_str().unwrap()]), model_digest(&model), "n={n}");
+        // and Rust recovers the same state from a Go-recovered directory
+        let db = LevelDb::new(&dir, 16, 16, "", false).unwrap();
+        let mut it = quorum_ethdb::Iteratee::new_iterator(&db, &[], &[]);
+        let mut count = 0;
+        while quorum_ethdb::DbIterator::next(&mut *it) {
+            count += 1;
+        }
+        assert_eq!(count, model.len());
+        db.close().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

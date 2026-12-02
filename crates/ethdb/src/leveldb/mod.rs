@@ -7,6 +7,12 @@
 //! goleveldb's filter name), snappy blocks, block cache = `cache/2` MiB, write buffer =
 //! `cache/4` MiB, open-file cache = `handles`, seek compaction disabled, checksums verified
 //! on read, minimum 16 MiB cache and 16 handles.
+//!
+//! Two deliberate patches to the vendored LevelDB keep a directory that Rust wrote readable by
+//! goleveldb (the operator must be able to roll back to the Go binary): the bloom filter
+//! policy name, and the sequence number recorded in the MANIFEST, which is the one persisted in
+//! tables instead of the newest one handed out (goleveldb silently drops journal batches below
+//! the MANIFEST sequence). On Linux the `LOCK` file is additionally `flock`ed like goleveldb does.
 
 mod ffi;
 

@@ -217,6 +217,18 @@ class VersionSet {
     last_sequence_ = s;
   }
 
+  // quorum-rs: the sequence number recorded in MANIFEST edits. Upstream records
+  // LastSequence() (the newest sequence handed out, which may already be in the
+  // current write-ahead log). goleveldb rejects a journal batch whose sequence is
+  // below the MANIFEST's one ("invalid sequence number (skipped)"), so a database
+  // closed or crashed with unflushed log records would silently lose them when
+  // reopened by Go. We record the highest sequence that is persisted in tables
+  // (what goleveldb records as the frozen memdb sequence).
+  uint64_t ManifestSequence() const { return manifest_sequence_; }
+  void SetManifestSequence(uint64_t s) {
+    if (s > manifest_sequence_) manifest_sequence_ = s;
+  }
+
   // Mark the specified file number as used.
   void MarkFileNumberUsed(uint64_t number);
 
@@ -301,6 +313,7 @@ class VersionSet {
   uint64_t next_file_number_;
   uint64_t manifest_file_number_;
   uint64_t last_sequence_;
+  uint64_t manifest_sequence_;  // quorum-rs, see ManifestSequence()
   uint64_t log_number_;
   uint64_t prev_log_number_;  // 0 or backing store for memtable being compacted
 

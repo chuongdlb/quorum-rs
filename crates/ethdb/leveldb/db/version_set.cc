@@ -768,6 +768,7 @@ VersionSet::VersionSet(const std::string& dbname, const Options* options,
       next_file_number_(2),
       manifest_file_number_(0),  // Filled by Recover()
       last_sequence_(0),
+      manifest_sequence_(0),
       log_number_(0),
       prev_log_number_(0),
       descriptor_file_(nullptr),
@@ -814,7 +815,7 @@ Status VersionSet::LogAndApply(VersionEdit* edit, port::Mutex* mu) {
   }
 
   edit->SetNextFile(next_file_number_);
-  edit->SetLastSequence(last_sequence_);
+  edit->SetLastSequence(manifest_sequence_ < last_sequence_ ? manifest_sequence_ : last_sequence_);
 
   Version* v = new Version(this);
   {
@@ -999,6 +1000,7 @@ Status VersionSet::Recover(bool* save_manifest) {
     manifest_file_number_ = next_file;
     next_file_number_ = next_file + 1;
     last_sequence_ = last_sequence;
+    manifest_sequence_ = last_sequence;
     log_number_ = log_number;
     prev_log_number_ = prev_log_number;
 

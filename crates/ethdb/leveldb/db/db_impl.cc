@@ -364,6 +364,8 @@ Status DBImpl::Recover(VersionEdit* edit, bool* save_manifest) {
   if (versions_->LastSequence() < max_sequence) {
     versions_->SetLastSequence(max_sequence);
   }
+  // quorum-rs: every recovered log record is flushed to a table by RecoverLogFile.
+  versions_->SetManifestSequence(versions_->LastSequence());
 
   return Status::OK();
 }
@@ -552,6 +554,8 @@ void DBImpl::CompactMemTable() {
   if (s.ok()) {
     edit.SetPrevLogNumber(0);
     edit.SetLogNumber(logfile_number_);  // Earlier logs no longer needed
+    // quorum-rs: everything up to the sequence frozen with imm_ is now in tables.
+    versions_->SetManifestSequence(imm_sequence_);
     s = versions_->LogAndApply(&edit, &mutex_);
   }
 
@@ -1376,6 +1380,7 @@ Status DBImpl::MakeRoomForWrite(bool force) {
       logfile_number_ = new_log_number;
       log_ = new log::Writer(lfile);
       imm_ = mem_;
+      imm_sequence_ = versions_->LastSequence();  // quorum-rs: see VersionSet::ManifestSequence
       has_imm_.store(true, std::memory_order_release);
       mem_ = new MemTable(internal_comparator_);
       mem_->Ref();
