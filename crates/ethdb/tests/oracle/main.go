@@ -186,6 +186,39 @@ func main() {
 		fill(db, model, os.Args[3], atoi(4), atoi(5), atoi(6))
 		fmt.Println(digestOf(model))
 		must(db.Close())
+	case "bench-write", "bench-read":
+		// workloads for the CPU / RSS comparison: no model map, no hashing of results
+		db, err := leveldb.New(dir, 512, 512, "", false)
+		must(err)
+		n := atoi(3)
+		if cmd == "bench-write" {
+			b := db.NewBatch()
+			for i := 0; i < n; i++ {
+				must(b.Put([]byte(fmt.Sprintf("k%08d", i)), value("k", i, 100)))
+				if b.ValueSize() > 100*1024 {
+					must(b.Write())
+					b.Reset()
+				}
+			}
+			must(b.Write())
+		} else {
+			it := db.NewIterator(nil, nil)
+			cnt := 0
+			for it.Next() {
+				got, err := db.Get(it.Key())
+				must(err)
+				if len(got) != len(it.Value()) {
+					must(fmt.Errorf("mismatch"))
+				}
+				if ok, err := db.Has(append([]byte("absent-"), it.Key()...)); err != nil || ok {
+					must(fmt.Errorf("absent key present"))
+				}
+				cnt++
+			}
+			it.Release()
+			fmt.Println(cnt)
+		}
+		must(db.Close())
 	case "digest":
 		db, err := leveldb.New(dir, 16, 16, "", false)
 		must(err)
