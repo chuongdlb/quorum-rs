@@ -1,18 +1,23 @@
 //! Rule 10 on a real Go clique data directory (acceptance archive `D1-clique-freezer`: 100,150
 //! blocks, ancients populated, 98 stored `clique-<hash>` snapshots).
 //!
-//! Set `QUORUM_GO_CLIQUE_DATADIR` to the `--datadir` of the extracted archive (the folder that
-//! holds `geth/chaindata`). Without it the test is a no-op. The test works on two copies:
+//! The archive is looked up at its default location (the auditor's `datadirs` folder, checked
+//! against `acceptance/compat/ARCHIVES.sha256`) and unpacked into a fresh temporary directory;
+//! `QUORUM_GO_CLIQUE_DATADIR` may point at an already extracted `--datadir` instead. A missing
+//! archive fails the test; the only opt-out is `QUORUM_NO_GO_ORACLE=1`. The test works on two
+//! copies:
 //!
 //! * the Go-written `clique-` entries are read, parsed and re-encoded by Rust (byte-identical);
 //! * Rust deletes them from its copy, verifies **every header of the chain** with
 //!   `VerifyHeaders` (signatures, voting, turn-ness, checkpoints through the freezer and the
 //!   key-value store) which makes the engine write its own `clique-` entries, and those must
 //!   equal Go's byte for byte;
+//! * the `clique_getSnapshot`/`clique_getSigners` answers the auditor recorded from the Go node
+//!   (`acceptance/compat/expected/D1-clique-freezer.json`) equal the API's;
 //! * the Go oracle then opens the Rust-written copy and the untouched copy and must produce
 //!   the same snapshot JSON at a set of heights as Rust does.
 
-use super::go_diff::oracle;
+use super::go_diff::{oracle, oracle_disabled};
 use crate::*;
 use quorum_common::Hash;
 use quorum_consensus::{ChainHeaderReader, Engine};
@@ -64,6 +69,36 @@ fn copy_tree(from: &Path, to: &Path) {
     let _ = std::fs::remove_file(to.join("LOCK"));
 }
 
+const ARCHIVE_DIR: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs";
+/// `acceptance/compat` of this repository.
+fn compat_dir() -> std::path::PathBuf {
+    let rel = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../acceptance/compat");
+    if rel.exists() {
+        rel
+    } else {
+        Path::new("/Users/henry/source/quorum-rs/acceptance/compat").to_path_buf()
+    }
+}
+
+const ARCHIVE: &str = "D1-clique-freezer";
+
+/// Unpacks the D1 archive (sha256 checked) below `work` and returns its `data` directory.
+fn unpack_archive(work: &Path) -> std::path::PathBuf {
+    let tarball = Path::new(ARCHIVE_DIR).join(format!("{ARCHIVE}.tar.gz"));
+    assert!(tarball.exists(), "Go datadir archive {tarball:?} is missing");
+    let sums = std::fs::read_to_string(compat_dir().join("ARCHIVES.sha256")).unwrap();
+    let want = sums
+        .lines()
+        .find(|l| l.ends_with(&format!("{ARCHIVE}.tar.gz")))
+        .and_then(|l| l.split_whitespace().next())
+        .expect("archive listed in ARCHIVES.sha256");
+    let out = Command::new("shasum").args(["-a", "256"]).arg(&tarball).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with(want), "sha256 of {tarball:?} differs from ARCHIVES.sha256");
+    let st = Command::new("tar").arg("xzf").arg(&tarball).arg("-C").arg(work).status().unwrap();
+    assert!(st.success(), "unpacking {tarball:?}");
+    work.join(ARCHIVE).join("data")
+}
+
 fn clique_entries(db: &dyn Iteratee) -> BTreeMap<Vec<u8>, Vec<u8>> {
     let mut it = db.new_iterator(b"clique-", &[]);
     let mut out = BTreeMap::new();
@@ -75,13 +110,17 @@ fn clique_entries(db: &dyn Iteratee) -> BTreeMap<Vec<u8>, Vec<u8>> {
 
 #[test]
 fn go_clique_datadir() {
-    let Ok(datadir) = std::env::var("QUORUM_GO_CLIQUE_DATADIR") else {
-        eprintln!("QUORUM_GO_CLIQUE_DATADIR not set: skipping");
+    if oracle_disabled("go_clique_datadir") {
         return;
-    };
-    let src = Path::new(&datadir).join("geth").join("chaindata");
+    }
     let work = std::env::temp_dir().join(format!("clique-datadir-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    let datadir = match std::env::var("QUORUM_GO_CLIQUE_DATADIR") {
+        Ok(d) => std::path::PathBuf::from(d),
+        Err(_) => unpack_archive(&work),
+    };
+    let src = datadir.join("geth").join("chaindata");
     let (a, b) = (work.join("a"), work.join("b"));
     copy_tree(&src, &a);
     copy_tree(&src, &b);
@@ -129,6 +168,30 @@ fn go_clique_datadir() {
     let rust_entries = clique_entries(&*db_b);
     assert_eq!(rust_entries.len(), go_entries.len());
     assert_eq!(rust_entries, go_entries, "snapshots written by Rust differ from Go's");
+
+    // the answers recorded from the Go node at the head
+    let expected: Value = serde_json::from_slice(
+        &std::fs::read(compat_dir().join("expected/D1-clique-freezer.json")).unwrap(),
+    )
+    .unwrap();
+    let api = Api::new(chain.clone(), engine.clone());
+    let mut checked = 0;
+    for entry in expected["answers"].as_array().unwrap() {
+        let method = entry[0][0].as_str().unwrap();
+        let want = &entry[1]["result"];
+        match method {
+            "clique_getSnapshot" => {
+                assert_eq!(&serde_json::to_value(&*api.get_snapshot(None).unwrap()).unwrap(), want);
+                checked += 1;
+            }
+            "clique_getSigners" => {
+                assert_eq!(&serde_json::to_value(api.get_signers(None).unwrap()).unwrap(), want);
+                checked += 1;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(checked, 2, "expected clique answers not found in D1-clique-freezer.json");
 
     // snapshots at several heights, from Rust's engine
     let heights: Vec<u64> = vec![0, 1, 7, 1023, 1024, 1025, 5000, 10121, 10122, 10123, 33333, 50000, 99328, 99329, 100000, head];

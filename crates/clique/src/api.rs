@@ -43,7 +43,7 @@ impl Serialize for Status {
             }
         }
         let mut m = s.serialize_map(Some(3))?;
-        m.serialize_entry("inturnPercent", &self.inturn_percent)?;
+        m.serialize_entry("inturnPercent", &quorum_rpc::GoFloat64(self.inturn_percent))?;
         m.serialize_entry("sealerActivity", &Activity(&self.signing_status))?;
         m.serialize_entry("numBlocks", &self.num_blocks)?;
         m.end()

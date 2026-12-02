@@ -1,5 +1,7 @@
-//! Tests of the clique engine: ports of `clique_test.go` / `snapshot_test.go` over an
-//! in-memory header chain, the API, and differentials against the Go engine.
+//! Tests of the clique engine: `snapshot_test.go` (`TestClique`) over an in-memory header chain,
+//! the API, and differentials against the Go engine. `clique_test.go`
+//! (`TestReimportMirroredState`) needs `core.BlockChain`/`GenerateChain`, which do not exist in
+//! the Rust workspace yet, and is not ported.
 
 mod api_tests;
 mod chain;

@@ -100,6 +100,23 @@ type genOut struct {
 	Genesis string            `json:"genesis"`
 	Steps   []step            `json:"steps"`
 	DB      map[string]string `json:"db"`
+	// API results (json.Marshal text, or "error: ..." / "marshal error: ...")
+	Status      string `json:"status"`
+	StatusRange string `json:"status_range"`
+	Signers     string `json:"signers"`
+	Proposals   string `json:"proposals"`
+	Addrs       []string `json:"addrs"` // the first three accounts
+}
+
+func apiJSON(v interface{}, err error) string {
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	blob, merr := json.Marshal(v)
+	if merr != nil {
+		return "marshal error: " + merr.Error()
+	}
+	return string(blob)
 }
 
 func keyFor(seed int64, i int) *ecdsa.PrivateKey {
@@ -296,6 +313,22 @@ func gen(args []string) {
 		out.DB[hex.EncodeToString(it.Key())] = hex.EncodeToString(it.Value())
 	}
 	it.Release()
+	// API results at the final head
+	st, err := api.Status(nil, nil)
+	out.Status = apiJSON(st, err)
+	from, to := rpc.BlockNumber(1), rpc.BlockNumber(chain.head.Number.Uint64()/2)
+	st, err = api.Status(&from, &to)
+	out.StatusRange = apiJSON(st, err)
+	sg, err := api.GetSigners(nil)
+	out.Signers = apiJSON(sg, err)
+	api.Propose(addrs[0], true)
+	api.Propose(addrs[1], false)
+	api.Propose(addrs[2], true)
+	api.Discard(addrs[2])
+	out.Proposals = apiJSON(api.Proposals(), nil)
+	for _, a := range addrs[:3] {
+		out.Addrs = append(out.Addrs, a.Hex())
+	}
 	blob, _ := json.Marshal(out)
 	os.Stdout.Write(blob)
 }
