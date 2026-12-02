@@ -16,6 +16,8 @@ pub enum Error {
     InvalidChainId,
     #[error("invalid public key")]
     InvalidPublicKey,
+    #[error("invalid istanbul header extra-data")]
+    InvalidIstanbulHeaderExtra,
     #[error("{0}")]
     Rlp(#[from] quorum_rlp::Error),
     #[error("{0}")]
