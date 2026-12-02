@@ -1,0 +1,1834 @@
+[
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"hello\",10,{\"S\":\"world\"}]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"hello\",\"Int\":10,\"Args\":{\"S\":\"world\"}}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"hello\",\"Int\":10,\"Args\":{\"S\":\"world\"}}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"hello\",\"Int\":10,\"Args\":{\"S\":\"world\"}}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"hello\",10]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"hello\",\"Int\":10,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"hello\",\"Int\":10,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"hello\",\"Int\":10,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"hello\",10,null]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"hello\",\"Int\":10,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"hello\",\"Int\":10,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"hello\",\"Int\":10,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"method\":\"test_echo\",\"params\":[\"<&>\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"result\":{\"String\":\"\\u003c\\u0026\\u003e\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"result\":{\"String\":\"\\u003c\\u0026\\u003e\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"result\":{\"String\":\"\\u003c\\u0026\\u003e\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echoWithCtx\",\"params\":[\"ctx\",3,{\"S\":\"x\"}]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"ctx\",\"Int\":3,\"Args\":{\"S\":\"x\"}}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"ctx\",\"Int\":3,\"Args\":{\"S\":\"x\"}}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"ctx\",\"Int\":3,\"Args\":{\"S\":\"x\"}}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_noArgsRets\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_noArgsRets\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_rets\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"\"}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"\"}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"\"}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_returnError\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":444,\"message\":\"testError\",\"data\":\"testError data\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":444,\"message\":\"testError\",\"data\":\"testError data\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":444,\"message\":\"testError\",\"data\":\"testError data\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_raw\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"a\":[1,2,3]}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"a\":[1,2,3]}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"a\":[1,2,3]}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_html\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"\\u003cb\\u003e\\u0026\\u003c/b\\u003e\\u2028\\u0008\"}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"\\u003cb\\u003e\\u0026\\u003c/b\\u003e\\u2028\\u0008\"}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"\\u003cb\\u003e\\u0026\\u003c/b\\u003e\\u2028\\u0008\"}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_nums\",\"params\":[-5,18446744073709551615,1.5]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[-5,18446744073709551615,1.5]}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[-5,18446744073709551615,1.5]}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[-5,18446744073709551615,1.5]}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_nums\",\"params\":[1.5,1,1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 1.5 into Go value of type int64\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 1.5 into Go value of type int64\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 1.5 into Go value of type int64\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_nums\",\"params\":[1,-1,1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 1: json: cannot unmarshal number -1 into Go value of type uint64\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 1: json: cannot unmarshal number -1 into Go value of type uint64\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 1: json: cannot unmarshal number -1 into Go value of type uint64\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_nums\",\"params\":[\"1\",1,1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal string into Go value of type int64\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal string into Go value of type int64\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal string into Go value of type int64\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_nums\",\"params\":[9223372036854775808,1,1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 9223372036854775808 into Go value of type int64\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 9223372036854775808 into Go value of type int64\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 9223372036854775808 into Go value of type int64\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_map\",\"params\":[{\"b\":2,\"a\":1}]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"a\":1,\"b\":2}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"a\":1,\"b\":2}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"a\":1,\"b\":2}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_map\",\"params\":[{\"b\":\"x\"}]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal string into Go value of type int\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal string into Go value of type int\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal string into Go value of type int\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_slice\",\"params\":[[\"a\",\"b\"]]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[\"a\",\"b\"]}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[\"a\",\"b\"]}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[\"a\",\"b\"]}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_slice\",\"params\":[[1]]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number into Go value of type string\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number into Go value of type string\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number into Go value of type string\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_slice\",\"params\":[null]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_opt\",\"params\":[\"a\"]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"a:nil\"}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"a:nil\"}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"a:nil\"}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_opt\",\"params\":[\"a\",5]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"a:5\"}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"a:5\"}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"a:5\"}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_opt\",\"params\":[\"a\",null]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"a:nil\"}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"a:nil\"}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"a:nil\"}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_opt\",\"params\":[\"a\",\"b\"]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 1: json: cannot unmarshal string into Go value of type int\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 1: json: cannot unmarshal string into Go value of type int\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 1: json: cannot unmarshal string into Go value of type int\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"nftest_echo\",\"params\":[7]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":7}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":7}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":7}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"rpc_modules\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"nftest\":\"1.0\",\"rpc\":\"1.0\",\"test\":\"1.0\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"nftest\":\"1.0\",\"rpc\":\"1.0\",\"test\":\"1.0\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"nftest\":\"1.0\",\"rpc\":\"1.0\",\"test\":\"1.0\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\"]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 1\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 1\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 1\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[1,2]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number into Go value of type string\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number into Go value of type string\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number into Go value of type string\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",\"b\"]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 1: json: cannot unmarshal string into Go value of type int\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 1: json: cannot unmarshal string into Go value of type int\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 1: json: cannot unmarshal string into Go value of type int\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1,2]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 2: json: cannot unmarshal number into Go value of type main.echoArgs\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 2: json: cannot unmarshal number into Go value of type main.echoArgs\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 2: json: cannot unmarshal number into Go value of type main.echoArgs\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1,{\"S\":5}]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 2: json: cannot unmarshal number into Go struct field echoArgs.S of type string\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 2: json: cannot unmarshal number into Go struct field echoArgs.S of type string\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 2: json: cannot unmarshal number into Go struct field echoArgs.S of type string\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1,{\"S\":\"x\"},4]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"too many arguments, want at most 3\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"too many arguments, want at most 3\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"too many arguments, want at most 3\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":{\"a\":1}}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":\"str\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":5}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":null}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_noArgsRets\",\"params\":[1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"too many arguments, want at most 0\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"too many arguments, want at most 0\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"too many arguments, want at most 0\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"foo_bar\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method foo_bar does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method foo_bar does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method foo_bar does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"foo\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method foo does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method foo does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method foo does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_unknown\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_unknown does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_unknown does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_unknown does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_ does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_ does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_ does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"_echo\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method _echo does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method _echo does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method _echo does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"_\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method _ does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method _ does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method _ does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_Echo\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_Echo does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_Echo does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_Echo does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"TEST_echo\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method TEST_echo does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method TEST_echo does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method TEST_echo does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test__echo\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test__echo does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test__echo does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test__echo does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"rpc_modules2\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method rpc_modules2 does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method rpc_modules2 does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method rpc_modules2 does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo_x\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_echo_x does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_echo_x does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_echo_x does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"a_b_c\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method a_b_c does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method a_b_c does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method a_b_c does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"nftest_unsubscribe\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"nftest_subscribe\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"expected subscription name as first argument\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"notifications not supported\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"expected subscription name as first argument\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_subscribe\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"expected subscription name as first argument\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"notifications not supported\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"expected subscription name as first argument\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_unsubscribe\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"  \",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method    does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method    does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method    does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo \",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_echo  does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_echo  does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method test_echo  does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"é_x\",\"params\":[]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method é_x does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method é_x does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"the method é_x does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"nftest_subscribe\",\"params\":[\"echo\"]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"no \\\"echo\\\" subscription in nftest namespace\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"notifications not supported\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"no \\\"echo\\\" subscription in nftest namespace\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"nftest_subscribe\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"notifications not supported\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"non-array args\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"nftest_unsubscribe\",\"params\":[\"0x1\"]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"subscription not found\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"subscription not found\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"subscription not found\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"nftest_unsubscribe\",\"params\":[1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number into Go value of type rpc.ID\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number into Go value of type rpc.ID\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number into Go value of type rpc.ID\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"nftest_unsubscribe\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"missing value for required argument 0\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":null}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":5}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":[\"test_echo\"]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":2,\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"version\":\"2.0\",\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":\"\",\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":\"\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":\"\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":\"\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":-1,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":-1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":-1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":-1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1.5,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1.5,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1.5,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1.5,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1e3,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1e3,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1e3,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1e3,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":12345678901234567890123,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":12345678901234567890123,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":12345678901234567890123,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":12345678901234567890123,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":true,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":true,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":true,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":{},\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":[],\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":[1],\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":{\"a\":1},\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":\"<>&\",\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":\"\\u003c\\u003e\\u0026\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":\"\\u003c\\u003e\\u0026\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":\"\\u003c\\u003e\\u0026\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":\"\\u2028\\u0008\",\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":\"\\u2028\\u0008\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":\"\\u2028\\u0008\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":\"\\u2028\\u0008\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":\"\\ud83d\\ude00\",\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":\"\\ud83d\\ude00\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":\"\\ud83d\\ude00\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":\"\\ud83d\\ude00\",\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"nope_x\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"nope_x\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"method\":\"nope_x\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "",
+  "ws": []
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"method\":\"nope_x\"}",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "",
+  "ws": []
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"method\":\"test_echo\",\"params\":[\"a\"]}",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "",
+  "ws": []
+ },
+ {
+  "req": "",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "",
+  "ws": [
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "   ",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "",
+  "ws": [
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "\n",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "",
+  "ws": [
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' looking for beginning of value\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' looking for beginning of value\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "[",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "]",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ']' looking for beginning of value\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ']' looking for beginning of value\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "[]",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"empty batch\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"empty batch\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"empty batch\"}}\n"
+  ]
+ },
+ {
+  "req": "null",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "true",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "5",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "\"str\"",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}\n"
+  ]
+ },
+ {
+  "req": "not json",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'o' in literal null (expecting 'u')\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'o' in literal null (expecting 'u')\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' looking for beginning of value\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' looking for beginning of value\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' looking for beginning of value\"}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"test_echo\",\"params\":[\"b\",2]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"String\":\"b\",\"Int\":2,\"Args\":null}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]} garbage",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'g' looking for beginning of value\"}}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "garbage {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'g' looking for beginning of value\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'g' looking for beginning of value\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",id:1}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'i' looking for beginning of object key string\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'i' looking for beginning of object key string\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{'a':1}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '\\\\'' looking for beginning of object key string\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '\\\\'' looking for beginning of object key string\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"a\":1,}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' looking for beginning of object key string\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' looking for beginning of object key string\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1],}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' looking for beginning of object key string\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' looking for beginning of object key string\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":nul}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' in literal null (expecting 'l')\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' in literal null (expecting 'l')\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":tru}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' in literal true (expecting 'e')\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' in literal true (expecting 'e')\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":fals}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' in literal false (expecting 'e')\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '}' in literal false (expecting 'e')\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"te",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '\\\\n' in string literal\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":01,\"method\":\"test_echo\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '1' after object key:value pair\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '1' after object key:value pair\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1.,\"method\":\"test_echo\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ',' after decimal point in numeric literal\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ',' after decimal point in numeric literal\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":-,\"method\":\"test_echo\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ',' in numeric literal\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ',' in numeric literal\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1e,\"method\":\"test_echo\"}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ',' in exponent of numeric literal\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ',' in exponent of numeric literal\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "﻿{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'ï' looking for beginning of value\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'ï' looking for beginning of value\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\\x\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'x' in string escape code\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character 'x' in string escape code\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\\u12\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '\\\"' in \\\\u hexadecimal character escape\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '\\\"' in \\\\u hexadecimal character escape\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\tb\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '\\\\t' in string literal\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character '\\\\t' in string literal\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1],\"params\":[\"b\",2]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"b\",\"Int\":2,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"b\",\"Int\":2,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"b\",\"Int\":2,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1],\"extra\":{\"x\":[1,2,{\"y\":null}]}}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"JSONRPC\":\"2.0\",\"ID\":1,\"METHOD\":\"test_echo\",\"PARAMS\":[\"a\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"\\ud800\",1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"�\",\"Int\":1,\"Args\":null}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"�\",\"Int\":1,\"Args\":null}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"�\",\"Int\":1,\"Args\":null}}\n"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]},{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"nope_x\"}]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32601,\"message\":\"the method nope_x does not exist/is not available\"}}]\n"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]},{\"jsonrpc\":\"2.0\",\"method\":\"test_echo\",\"params\":[\"n\",1]},{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"test_returnError\"}]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":444,\"message\":\"testError\",\"data\":\"testError data\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":444,\"message\":\"testError\",\"data\":\"testError data\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":444,\"message\":\"testError\",\"data\":\"testError data\"}}]\n"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"method\":\"test_echo\",\"params\":[\"n\",1]}]",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "",
+  "ws": []
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"method\":\"test_echo\",\"params\":[\"n\",1]},{\"jsonrpc\":\"2.0\",\"method\":\"nope_x\"}]",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "",
+  "ws": []
+ },
+ {
+  "req": "[1]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n"
+  ]
+ },
+ {
+  "req": "[1,2]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}},{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}},{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}},{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n"
+  ]
+ },
+ {
+  "req": "[\"a\"]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n"
+  ]
+ },
+ {
+  "req": "[null]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n"
+  ]
+ },
+ {
+  "req": "[[]]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n"
+  ]
+ },
+ {
+  "req": "[[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}]]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n"
+  ]
+ },
+ {
+  "req": "[{}]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n"
+  ]
+ },
+ {
+  "req": "[{},{}]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}},{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}},{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}},{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]},1]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n"
+  ]
+ },
+ {
+  "req": "[1,{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}},{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}},{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}},{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]},{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"b\",2]}]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"b\",\"Int\":2,\"Args\":null}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"b\",\"Int\":2,\"Args\":null}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}},{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"b\",\"Int\":2,\"Args\":null}}]\n"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]},",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}",
+  "stream": "",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]},]",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ']' looking for beginning of value\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ']' looking for beginning of value\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "[,]",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ',' looking for beginning of value\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"invalid character ',' looking for beginning of value\"}}\n",
+   "CLOSE websocket: close 1006 (abnormal closure): unexpected EOF"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"nftest_subscribe\",\"params\":[\"echo\"]},{\"jsonrpc\":\"2.0\",\"id\":\"b\",\"method\":\"rpc_modules\"}]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"error\":{\"code\":-32601,\"message\":\"no \\\"echo\\\" subscription in nftest namespace\"}},{\"jsonrpc\":\"2.0\",\"id\":\"b\",\"result\":{\"nftest\":\"1.0\",\"rpc\":\"1.0\",\"test\":\"1.0\"}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"error\":{\"code\":-32000,\"message\":\"notifications not supported\"}},{\"jsonrpc\":\"2.0\",\"id\":\"b\",\"result\":{\"nftest\":\"1.0\",\"rpc\":\"1.0\",\"test\":\"1.0\"}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"error\":{\"code\":-32601,\"message\":\"no \\\"echo\\\" subscription in nftest namespace\"}},{\"jsonrpc\":\"2.0\",\"id\":\"b\",\"result\":{\"nftest\":\"1.0\",\"rpc\":\"1.0\",\"test\":\"1.0\"}}]\n"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}]  ",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n"
+  ]
+ },
+ {
+  "req": "  [{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_echo\",\"params\":[\"a\",1]}] [1]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid request\"}}]\n[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"String\":\"a\",\"Int\":1,\"Args\":null}}]\n"
+  ]
+ },
+ {
+  "req": "[{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"test_nums\",\"params\":[0,0,0.5]},{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_nums\",\"params\":[1,1,0.5]},{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"test_nums\",\"params\":[2,2,0.5]},{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"test_nums\",\"params\":[3,3,0.5]},{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"test_nums\",\"params\":[4,4,0.5]},{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"test_nums\",\"params\":[5,5,0.5]},{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"test_nums\",\"params\":[6,6,0.5]},{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"test_nums\",\"params\":[7,7,0.5]},{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"test_nums\",\"params\":[8,8,0.5]},{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"test_nums\",\"params\":[9,9,0.5]},{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"test_nums\",\"params\":[10,10,0.5]},{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"test_nums\",\"params\":[11,11,0.5]},{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"test_nums\",\"params\":[12,12,0.5]},{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"test_nums\",\"params\":[13,13,0.5]},{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"test_nums\",\"params\":[14,14,0.5]},{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"test_nums\",\"params\":[15,15,0.5]},{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"test_nums\",\"params\":[16,16,0.5]},{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"test_nums\",\"params\":[17,17,0.5]},{\"jsonrpc\":\"2.0\",\"id\":18,\"method\":\"test_nums\",\"params\":[18,18,0.5]},{\"jsonrpc\":\"2.0\",\"id\":19,\"method\":\"test_nums\",\"params\":[19,19,0.5]},{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"test_nums\",\"params\":[20,20,0.5]},{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"test_nums\",\"params\":[21,21,0.5]},{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"test_nums\",\"params\":[22,22,0.5]},{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"test_nums\",\"params\":[23,23,0.5]},{\"jsonrpc\":\"2.0\",\"id\":24,\"method\":\"test_nums\",\"params\":[24,24,0.5]},{\"jsonrpc\":\"2.0\",\"id\":25,\"method\":\"test_nums\",\"params\":[25,25,0.5]},{\"jsonrpc\":\"2.0\",\"id\":26,\"method\":\"test_nums\",\"params\":[26,26,0.5]},{\"jsonrpc\":\"2.0\",\"id\":27,\"method\":\"test_nums\",\"params\":[27,27,0.5]},{\"jsonrpc\":\"2.0\",\"id\":28,\"method\":\"test_nums\",\"params\":[28,28,0.5]},{\"jsonrpc\":\"2.0\",\"id\":29,\"method\":\"test_nums\",\"params\":[29,29,0.5]}]",
+  "stream": "[{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":[0,0,0.5]},{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[1,1,0.5]},{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":[2,2,0.5]},{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":[3,3,0.5]},{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":[4,4,0.5]},{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":[5,5,0.5]},{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":[6,6,0.5]},{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":[7,7,0.5]},{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":[8,8,0.5]},{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":[9,9,0.5]},{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":[10,10,0.5]},{\"jsonrpc\":\"2.0\",\"id\":11,\"result\":[11,11,0.5]},{\"jsonrpc\":\"2.0\",\"id\":12,\"result\":[12,12,0.5]},{\"jsonrpc\":\"2.0\",\"id\":13,\"result\":[13,13,0.5]},{\"jsonrpc\":\"2.0\",\"id\":14,\"result\":[14,14,0.5]},{\"jsonrpc\":\"2.0\",\"id\":15,\"result\":[15,15,0.5]},{\"jsonrpc\":\"2.0\",\"id\":16,\"result\":[16,16,0.5]},{\"jsonrpc\":\"2.0\",\"id\":17,\"result\":[17,17,0.5]},{\"jsonrpc\":\"2.0\",\"id\":18,\"result\":[18,18,0.5]},{\"jsonrpc\":\"2.0\",\"id\":19,\"result\":[19,19,0.5]},{\"jsonrpc\":\"2.0\",\"id\":20,\"result\":[20,20,0.5]},{\"jsonrpc\":\"2.0\",\"id\":21,\"result\":[21,21,0.5]},{\"jsonrpc\":\"2.0\",\"id\":22,\"result\":[22,22,0.5]},{\"jsonrpc\":\"2.0\",\"id\":23,\"result\":[23,23,0.5]},{\"jsonrpc\":\"2.0\",\"id\":24,\"result\":[24,24,0.5]},{\"jsonrpc\":\"2.0\",\"id\":25,\"result\":[25,25,0.5]},{\"jsonrpc\":\"2.0\",\"id\":26,\"result\":[26,26,0.5]},{\"jsonrpc\":\"2.0\",\"id\":27,\"result\":[27,27,0.5]},{\"jsonrpc\":\"2.0\",\"id\":28,\"result\":[28,28,0.5]},{\"jsonrpc\":\"2.0\",\"id\":29,\"result\":[29,29,0.5]}]\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "[{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":[0,0,0.5]},{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[1,1,0.5]},{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":[2,2,0.5]},{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":[3,3,0.5]},{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":[4,4,0.5]},{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":[5,5,0.5]},{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":[6,6,0.5]},{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":[7,7,0.5]},{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":[8,8,0.5]},{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":[9,9,0.5]},{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":[10,10,0.5]},{\"jsonrpc\":\"2.0\",\"id\":11,\"result\":[11,11,0.5]},{\"jsonrpc\":\"2.0\",\"id\":12,\"result\":[12,12,0.5]},{\"jsonrpc\":\"2.0\",\"id\":13,\"result\":[13,13,0.5]},{\"jsonrpc\":\"2.0\",\"id\":14,\"result\":[14,14,0.5]},{\"jsonrpc\":\"2.0\",\"id\":15,\"result\":[15,15,0.5]},{\"jsonrpc\":\"2.0\",\"id\":16,\"result\":[16,16,0.5]},{\"jsonrpc\":\"2.0\",\"id\":17,\"result\":[17,17,0.5]},{\"jsonrpc\":\"2.0\",\"id\":18,\"result\":[18,18,0.5]},{\"jsonrpc\":\"2.0\",\"id\":19,\"result\":[19,19,0.5]},{\"jsonrpc\":\"2.0\",\"id\":20,\"result\":[20,20,0.5]},{\"jsonrpc\":\"2.0\",\"id\":21,\"result\":[21,21,0.5]},{\"jsonrpc\":\"2.0\",\"id\":22,\"result\":[22,22,0.5]},{\"jsonrpc\":\"2.0\",\"id\":23,\"result\":[23,23,0.5]},{\"jsonrpc\":\"2.0\",\"id\":24,\"result\":[24,24,0.5]},{\"jsonrpc\":\"2.0\",\"id\":25,\"result\":[25,25,0.5]},{\"jsonrpc\":\"2.0\",\"id\":26,\"result\":[26,26,0.5]},{\"jsonrpc\":\"2.0\",\"id\":27,\"result\":[27,27,0.5]},{\"jsonrpc\":\"2.0\",\"id\":28,\"result\":[28,28,0.5]},{\"jsonrpc\":\"2.0\",\"id\":29,\"result\":[29,29,0.5]}]\n",
+  "ws": [
+   "[{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":[0,0,0.5]},{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[1,1,0.5]},{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":[2,2,0.5]},{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":[3,3,0.5]},{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":[4,4,0.5]},{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":[5,5,0.5]},{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":[6,6,0.5]},{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":[7,7,0.5]},{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":[8,8,0.5]},{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":[9,9,0.5]},{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":[10,10,0.5]},{\"jsonrpc\":\"2.0\",\"id\":11,\"result\":[11,11,0.5]},{\"jsonrpc\":\"2.0\",\"id\":12,\"result\":[12,12,0.5]},{\"jsonrpc\":\"2.0\",\"id\":13,\"result\":[13,13,0.5]},{\"jsonrpc\":\"2.0\",\"id\":14,\"result\":[14,14,0.5]},{\"jsonrpc\":\"2.0\",\"id\":15,\"result\":[15,15,0.5]},{\"jsonrpc\":\"2.0\",\"id\":16,\"result\":[16,16,0.5]},{\"jsonrpc\":\"2.0\",\"id\":17,\"result\":[17,17,0.5]},{\"jsonrpc\":\"2.0\",\"id\":18,\"result\":[18,18,0.5]},{\"jsonrpc\":\"2.0\",\"id\":19,\"result\":[19,19,0.5]},{\"jsonrpc\":\"2.0\",\"id\":20,\"result\":[20,20,0.5]},{\"jsonrpc\":\"2.0\",\"id\":21,\"result\":[21,21,0.5]},{\"jsonrpc\":\"2.0\",\"id\":22,\"result\":[22,22,0.5]},{\"jsonrpc\":\"2.0\",\"id\":23,\"result\":[23,23,0.5]},{\"jsonrpc\":\"2.0\",\"id\":24,\"result\":[24,24,0.5]},{\"jsonrpc\":\"2.0\",\"id\":25,\"result\":[25,25,0.5]},{\"jsonrpc\":\"2.0\",\"id\":26,\"result\":[26,26,0.5]},{\"jsonrpc\":\"2.0\",\"id\":27,\"result\":[27,27,0.5]},{\"jsonrpc\":\"2.0\",\"id\":28,\"result\":[28,28,0.5]},{\"jsonrpc\":\"2.0\",\"id\":29,\"result\":[29,29,0.5]}]\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[1.0]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[1e21]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1e+21}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1e+21}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1e+21}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[1e-7]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1e-7}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1e-7}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1e-7}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[0.1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0.1}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0.1}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0.1}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[123456789012345678901234567890]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1.2345678901234568e+29}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1.2345678901234568e+29}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1.2345678901234568e+29}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[1.5e-9]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1.5e-9}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1.5e-9}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1.5e-9}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[-0]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":-0}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":-0}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":-0}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[-0.0]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":-0}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":-0}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":-0}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[5e-324]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":5e-324}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":5e-324}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":5e-324}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[1e400]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 1e400 into Go value of type float64\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 1e400 into Go value of type float64\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 1e400 into Go value of type float64\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[0.000001]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0.000001}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0.000001}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0.000001}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[1.7976931348623157e308]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1.7976931348623157e+308}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1.7976931348623157e+308}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1.7976931348623157e+308}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[100]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":100}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":100}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":100}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[1e20]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":100000000000000000000}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":100000000000000000000}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":100000000000000000000}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[123456.789e3]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":123456789}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":123456789}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":123456789}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[\"x\"]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal string into Go value of type float64\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal string into Go value of type float64\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal string into Go value of type float64\"}}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float\",\"params\":[null]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float32\",\"params\":[0.1]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0.1}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0.1}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":0.1}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float32\",\"params\":[16777217]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":16777216}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":16777216}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":16777216}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float32\",\"params\":[1e-7]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1e-7}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1e-7}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":1e-7}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float32\",\"params\":[3.4e38]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":3.4e+38}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":3.4e+38}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":3.4e+38}\n"
+  ]
+ },
+ {
+  "req": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test_float32\",\"params\":[1e39]}",
+  "stream": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 1e39 into Go value of type float32\"}}\n",
+  "http_status": 200,
+  "http_ctype": "application/json",
+  "http_body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 1e39 into Go value of type float32\"}}\n",
+  "ws": [
+   "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32602,\"message\":\"invalid argument 0: json: cannot unmarshal number 1e39 into Go value of type float32\"}}\n"
+  ]
+ }
+]

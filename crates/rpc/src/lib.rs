@@ -26,6 +26,7 @@ pub use client::{dial, dial_context, BatchElem, Client};
 pub use codec::{Codec, StreamCodec};
 pub use context::{CallContext, Context, HttpMeta};
 pub use error::{ContextError, Error, HttpError, JsonError};
+pub use json::{go_float, GoFloat32, GoFloat64, GoRawMessage};
 pub use http::{dial_http, dial_http_with_client, HttpClient, HttpTimeouts, DEFAULT_HTTP_TIMEOUTS};
 pub use ipc::{dial_io, dial_ipc, dial_stdio};
 pub use security::{HttpCredentialsProviderFunc, PsiProviderFunc};

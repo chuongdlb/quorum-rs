@@ -731,9 +731,134 @@ pub fn parse_subscription_name(raw: Option<&[u8]>) -> Result<String, String> {
     }
 }
 
+/// Formats a float like Go's `encoding/json` (`floatEncoder`): shortest round-trip digits,
+/// decimal notation unless the magnitude is below 1e-6 or at least 1e21, and `e-9` instead of
+/// `e-09`. `None` for NaN and infinities (Go: "json: unsupported value").
+pub fn go_float(f: f64, bits32: bool) -> Option<String> {
+    if !f.is_finite() {
+        return None;
+    }
+    let abs = f.abs();
+    let sci = if bits32 {
+        let a = abs as f32;
+        a != 0.0 && (a < 1e-6 || a >= 1e21)
+    } else {
+        abs != 0.0 && (abs < 1e-6 || abs >= 1e21)
+    };
+    // Shortest digits that round-trip, as "d.ddde<exp>".
+    let repr = if bits32 { format!("{:e}", abs as f32) } else { format!("{:e}", abs) };
+    let (mant, exp) = repr.split_once('e').expect("exponent form");
+    let exp: i32 = exp.parse().expect("exponent");
+    let digits: String = mant.chars().filter(|c| *c != '.').collect();
+    let mut out = String::new();
+    if f.is_sign_negative() {
+        out.push('-');
+    }
+    if sci {
+        out.push_str(&digits[..1]);
+        if digits.len() > 1 {
+            out.push('.');
+            out.push_str(&digits[1..]);
+        }
+        out.push('e');
+        if exp < 0 {
+            out.push('-');
+            out.push_str(&(-exp).to_string());
+        } else {
+            out.push('+');
+            out.push_str(&format!("{:02}", exp));
+        }
+    } else if exp >= 0 {
+        let e = exp as usize;
+        if digits.len() <= e + 1 {
+            out.push_str(&digits);
+            out.extend(std::iter::repeat('0').take(e + 1 - digits.len()));
+        } else {
+            out.push_str(&digits[..e + 1]);
+            out.push('.');
+            out.push_str(&digits[e + 1..]);
+        }
+    } else {
+        out.push_str("0.");
+        out.extend(std::iter::repeat('0').take((-exp - 1) as usize));
+        out.push_str(&digits);
+    }
+    Some(out)
+}
+
+/// Go `json.RawMessage` as a service result: Marshal compacts it (and validates it).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct GoRawMessage(pub Vec<u8>);
+
+impl serde::Serialize for GoRawMessage {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        if self.0.is_empty() {
+            return ser.serialize_unit();
+        }
+        serde_json::from_slice::<serde::de::IgnoredAny>(&self.0)
+            .map_err(|e| serde::ser::Error::custom(format!("json: error calling MarshalJSON for type json.RawMessage: {e}")))?;
+        let mut out = Vec::new();
+        go_compact(&mut out, &self.0);
+        let text = String::from_utf8(out).map_err(serde::ser::Error::custom)?;
+        serde_json::value::RawValue::from_string(text).map_err(serde::ser::Error::custom)?.serialize(ser)
+    }
+}
+
+/// A float that serializes exactly like Go's `float64` does in `encoding/json`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GoFloat64(pub f64);
+
+impl serde::Serialize for GoFloat64 {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        let text = go_float(self.0, false)
+            .ok_or_else(|| serde::ser::Error::custom(format!("json: unsupported value: {}", self.0)))?;
+        serde_json::value::RawValue::from_string(text).map_err(serde::ser::Error::custom)?.serialize(ser)
+    }
+}
+
+/// A float that serializes exactly like Go's `float32` does in `encoding/json`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GoFloat32(pub f32);
+
+impl serde::Serialize for GoFloat32 {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        let text = go_float(self.0 as f64, true)
+            .ok_or_else(|| serde::ser::Error::custom(format!("json: unsupported value: {}", self.0)))?;
+        serde_json::value::RawValue::from_string(text).map_err(serde::ser::Error::custom)?.serialize(ser)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn go_float_formatting() {
+        let f = |v: f64| go_float(v, false).unwrap();
+        assert_eq!(f(1.0), "1");
+        assert_eq!(f(1.5), "1.5");
+        assert_eq!(f(0.0), "0");
+        assert_eq!(f(-0.0), "-0");
+        assert_eq!(f(100.0), "100");
+        assert_eq!(f(123456789.125), "123456789.125");
+        assert_eq!(f(1e20), "100000000000000000000");
+        assert_eq!(f(1e21), "1e+21");
+        assert_eq!(f(1.2345e25), "1.2345e+25");
+        assert_eq!(f(0.000001), "0.000001");
+        assert_eq!(f(0.0000001), "1e-7");
+        assert_eq!(f(1.5e-9), "1.5e-9");
+        assert_eq!(f(1.5e-10), "1.5e-10");
+        assert_eq!(f(-2.5e-7), "-2.5e-7");
+        assert_eq!(f(0.1), "0.1");
+        assert_eq!(f(1.0 / 3.0), "0.3333333333333333");
+        assert_eq!(f(f64::MAX), "1.7976931348623157e+308");
+        assert_eq!(f(5e-324), "5e-324");
+        assert_eq!(go_float(0.1f32 as f64, true).unwrap(), "0.1");
+        assert_eq!(go_float(1e21f32 as f64, true).unwrap(), "1e+21");
+        assert!(go_float(f64::NAN, false).is_none());
+        assert!(go_float(f64::INFINITY, false).is_none());
+        assert_eq!(serde_json::to_string(&GoFloat64(1.0)).unwrap(), "1");
+    }
 
     #[test]
     fn parse_message_fields() {

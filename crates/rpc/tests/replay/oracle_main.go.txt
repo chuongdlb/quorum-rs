@@ -1,0 +1,173 @@
+// rpcreplay replays raw JSON-RPC requests against a Go rpc.Server over three transports
+// (stream codec, HTTP, WebSocket) and prints what the server answered.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/ethereum/go-ethereum/rpc"
+	"github.com/gorilla/websocket"
+)
+
+type echoArgs struct{ S string }
+type echoResult struct {
+	String string
+	Int    int
+	Args   *echoArgs
+}
+type testError struct{}
+
+func (testError) Error() string          { return "testError" }
+func (testError) ErrorCode() int         { return 444 }
+func (testError) ErrorData() interface{} { return "testError data" }
+
+type testService struct{}
+
+func (s *testService) NoArgsRets() {}
+func (s *testService) Echo(str string, i int, args *echoArgs) echoResult {
+	return echoResult{str, i, args}
+}
+func (s *testService) EchoWithCtx(ctx context.Context, str string, i int, args *echoArgs) echoResult {
+	return echoResult{str, i, args}
+}
+func (s *testService) Rets() (string, error) { return "", nil }
+func (s *testService) ReturnError() error    { return testError{} }
+func (s *testService) Raw() json.RawMessage  { return json.RawMessage(`{ "a" : [1, 2 ,3 ] }`) }
+func (s *testService) Html() string          { return "<b>&</b> \u0008" }
+func (s *testService) Float(f float64) float64 { return f }
+func (s *testService) Float32(f float32) float32 { return f }
+func (s *testService) Nums(a int64, b uint64, c float64) []interface{} {
+	return []interface{}{a, b, c}
+}
+func (s *testService) Map(m map[string]int) map[string]int { return m }
+func (s *testService) Slice(v []string) []string           { return v }
+func (s *testService) Opt(a string, b *int) string {
+	if b == nil {
+		return a + ":nil"
+	}
+	return fmt.Sprintf("%s:%d", a, *b)
+}
+
+type nfService struct{}
+
+func (s *nfService) Echo(i int) int { return i }
+
+type result struct {
+	Req        string   `json:"req"`
+	Stream     string   `json:"stream"`
+	HTTPStatus int      `json:"http_status"`
+	HTTPCType  string   `json:"http_ctype"`
+	HTTPBody   string   `json:"http_body"`
+	WS         []string `json:"ws"`
+}
+
+const idle = 250 * time.Millisecond
+
+func newServer() *rpc.Server {
+	s := rpc.NewServer()
+	if err := s.RegisterName("test", new(testService)); err != nil {
+		panic(err)
+	}
+	if err := s.RegisterName("nftest", new(nfService)); err != nil {
+		panic(err)
+	}
+	return s
+}
+
+func stream(req string) string {
+	srv := newServer()
+	defer srv.Stop()
+	c, sc := net.Pipe()
+	go srv.ServeCodec(rpc.NewCodec(sc), 0)
+	defer c.Close()
+	go func() {
+		c.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		c.Write([]byte(req + "\n"))
+	}()
+	var out strings.Builder
+	buf := make([]byte, 4096)
+	for {
+		c.SetReadDeadline(time.Now().Add(idle))
+		n, err := c.Read(buf)
+		out.Write(buf[:n])
+		if err != nil {
+			break
+		}
+	}
+	return out.String()
+}
+
+func httpReq(srv *rpc.Server, req string) (int, string, string) {
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	resp, err := http.Post(ts.URL, "application/json", strings.NewReader(req))
+	if err != nil {
+		return -1, "", "ERR " + err.Error()
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header.Get("Content-Type"), string(body)
+}
+
+func wsReq(srv *rpc.Server, req string) []string {
+	ts := httptest.NewServer(srv.WebsocketHandler([]string{"*"}))
+	defer ts.Close()
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http"), nil)
+	if err != nil {
+		return []string{"ERR " + err.Error()}
+	}
+	defer conn.Close()
+	conn.WriteMessage(websocket.TextMessage, []byte(req))
+	out := []string{}
+	for {
+		conn.SetReadDeadline(time.Now().Add(idle))
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				break
+			}
+			out = append(out, "CLOSE "+err.Error())
+			break
+		}
+		out = append(out, string(msg))
+	}
+	return out
+}
+
+func main() {
+	data, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	var reqs []string
+	if err := json.Unmarshal(data, &reqs); err != nil {
+		panic(err)
+	}
+	var results []result
+	for _, r := range reqs {
+		res := result{Req: r}
+		res.Stream = stream(r)
+		srv := newServer()
+		res.HTTPStatus, res.HTTPCType, res.HTTPBody = httpReq(srv, r)
+		srv.Stop()
+		srv = newServer()
+		res.WS = wsReq(srv, r)
+		srv.Stop()
+		results = append(results, res)
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", " ")
+	enc.Encode(results)
+}

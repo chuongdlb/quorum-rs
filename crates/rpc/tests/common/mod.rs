@@ -23,6 +23,14 @@ pub struct EchoArgs {
 }
 rpc_arg_serde!(EchoArgs, "rpc.echoArgs");
 
+/// The `echoArgs` of the replay oracle, which lives in Go package `main`.
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+pub struct ReplayArgs {
+    #[serde(rename = "S")]
+    pub s: String,
+}
+rpc_arg_serde!(ReplayArgs, "main.echoArgs");
+
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 pub struct EchoResult {
     #[serde(rename = "String")]
@@ -48,11 +56,11 @@ pub fn test_error() -> Error {
 pub fn test_service() -> Service {
     Service::named("*rpc.testService")
         .method("NoArgsRets", || Ok::<_, Error>(()))
-        .method("Echo", |s: String, i: i64, args: Option<EchoArgs>| {
-            Ok::<_, Error>(EchoResult { string: s, int: i, args })
+        .method("Echo", |s: String, i: isize, args: Option<EchoArgs>| {
+            Ok::<_, Error>(EchoResult { string: s, int: i as i64, args })
         })
-        .method_ctx("EchoWithCtx", |_ctx: CallContext, s: String, i: i64, args: Option<EchoArgs>| {
-            Ok::<_, Error>(EchoResult { string: s, int: i, args })
+        .method_ctx("EchoWithCtx", |_ctx: CallContext, s: String, i: isize, args: Option<EchoArgs>| {
+            Ok::<_, Error>(EchoResult { string: s, int: i as i64, args })
         })
         .method_ctx("EchoCtxId", |ctx: CallContext| {
             let raw = ctx.request_id().map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_else(|| "null".into());
@@ -86,6 +94,38 @@ pub fn test_service() -> Service {
             Ok::<_, Error>(())
         })
         .subscription("Subscription", |_ctx: CallContext| async move { Ok::<Option<Subscription>, Error>(None) })
+}
+
+/// The service of the replay oracle (`tests/replay/oracle_main.go.txt`); the type names in
+/// invalid-argument errors have to match Go's.
+pub fn replay_service() -> Service {
+    use quorum_rpc::{GoFloat32, GoFloat64, GoRawMessage};
+    use std::collections::BTreeMap;
+    Service::named("*main.testService")
+        .method("NoArgsRets", || Ok::<_, Error>(()))
+        .method("Echo", |s: String, i: isize, args: Option<ReplayArgs>| {
+            Ok::<_, Error>(EchoResult { string: s, int: i as i64, args: args.map(|a| EchoArgs { s: a.s }) })
+        })
+        .method_ctx("EchoWithCtx", |_ctx: CallContext, s: String, i: isize, args: Option<ReplayArgs>| {
+            Ok::<_, Error>(EchoResult { string: s, int: i as i64, args: args.map(|a| EchoArgs { s: a.s }) })
+        })
+        .method("Rets", || Ok::<_, Error>(String::new()))
+        .method("ReturnError", || Err::<(), _>(test_error()))
+        .method("Raw", || Ok::<_, Error>(GoRawMessage(br#"{ "a" : [1, 2 ,3 ] }"#.to_vec())))
+        .method("Html", || Ok::<_, Error>("<b>&</b>\u{2028}\u{8}".to_string()))
+        .method("Float", |f: f64| Ok::<_, Error>(GoFloat64(f)))
+        .method("Float32", |f: f32| Ok::<_, Error>(GoFloat32(f)))
+        .method("Nums", |a: i64, b: u64, c: f64| {
+            Ok::<_, Error>(serde_json::json!([a, b, GoFloat64(c)]))
+        })
+        .method("Map", |m: BTreeMap<String, isize>| Ok::<_, Error>(m))
+        .method("Slice", |v: Vec<String>| Ok::<_, Error>(v))
+        .method("Opt", |a: String, b: Option<isize>| {
+            Ok::<_, Error>(match b {
+                None => format!("{a}:nil"),
+                Some(b) => format!("{a}:{b}"),
+            })
+        })
 }
 
 /// Go `notificationTestService`'s channels.
