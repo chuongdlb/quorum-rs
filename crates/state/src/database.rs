@@ -38,7 +38,7 @@ impl CodeCache {
 }
 
 /// Adapts a full `ethdb.Database` to the `KeyValueStore` the trie database wants.
-struct KvAdapter(Arc<dyn Database>);
+pub(crate) struct KvAdapter(pub(crate) Arc<dyn Database>);
 
 impl KeyValueReader for KvAdapter {
     fn has(&self, key: &[u8]) -> DbResult<bool> {

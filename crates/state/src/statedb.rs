@@ -852,7 +852,7 @@ impl Inner {
     }
 
     /// Undoes one journal entry (Go `journalEntry.revert`).
-    fn revert_entry(&mut self, e: Entry) {
+    pub(crate) fn revert_entry(&mut self, e: Entry) {
         match e {
             Entry::CreateObject(a) => {
                 self.state_objects.remove(&a);
@@ -989,7 +989,7 @@ impl Inner {
 
     /// updateStateObject writes the given object to the trie.
     /// Quorum: update AccountExtraData trie
-    fn update_state_object(&mut self, addr: &Address) {
+    pub(crate) fn update_state_object(&mut self, addr: &Address) {
         let obj = &self.state_objects[addr];
         // Encode the account and update the account trie
         let data = quorum_rlp::encode(&obj.data);

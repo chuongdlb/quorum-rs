@@ -10,6 +10,22 @@ pub struct AccessList {
 }
 
 impl AccessList {
+    #[cfg(test)]
+    pub(crate) fn addresses(&self) -> impl Iterator<Item = &Address> {
+        self.addresses.keys()
+    }
+    #[cfg(test)]
+    pub(crate) fn slots_of(&self, a: &Address) -> Option<&HashSet<Hash>> {
+        match self.addresses.get(a) {
+            Some(&i) if i >= 0 => self.slots.get(i as usize),
+            _ => None,
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn slots_len(&self) -> usize {
+        self.slots.len()
+    }
+
     pub fn new() -> AccessList {
         AccessList::default()
     }
