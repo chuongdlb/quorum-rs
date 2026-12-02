@@ -4,8 +4,9 @@
 //!
 //! Threads replace goroutines and `std::net` replaces `net/http`: see `http.rs`.
 //! Differences from Go that do not change the wire protocol:
-//! * the HTTP prober (`/raft/probing` GET client that only logs RTT) is not run; the endpoint
-//!   itself is served;
+//! * the HTTP prober (`/raft/probing` GET client, two per peer as in etcd) logs only the health
+//!   (a failed probe after 5 s, then every 30 s); the clock difference and the RTT metric are
+//!   not tracked;
 //! * `SendSnapshot` (the v3 database snapshot sender and receiver) is not implemented: GoQuorum
 //!   sets no `Snapshotter` and sends `MsgSnap` through the pipeline like any message, so Go
 //!   would also fail on `/raft/snapshot` (nil snapshotter);
@@ -182,6 +183,9 @@ impl UrlPicker {
     }
     fn update(&self, urls: Vec<String>) {
         *self.inner.lock().unwrap() = (urls, 0);
+    }
+    fn all(&self) -> Vec<String> {
+        self.inner.lock().unwrap().0.clone()
     }
     fn pick(&self) -> String {
         let g = self.inner.lock().unwrap();
@@ -1240,6 +1244,11 @@ impl Peer {
                 thread: Mutex::new(None),
             })
         };
+        // `addPeerToProber` twice: the pipeline prober and the stream prober of etcd's transport
+        for name in [ROUND_TRIPPER_SNAPSHOT, ROUND_TRIPPER_RAFT_MESSAGE] {
+            let (picker, stop) = (picker.clone(), stop.clone());
+            workers.push(thread::Builder::new().name("rafthttp-prober".into()).spawn(move || probe_peer(id, name, picker, stop)).unwrap());
+        }
         let readers = vec![mk_reader(StreamType::MsgAppV2), mk_reader(StreamType::Message)];
         let p = Arc::new(Peer {
             id,
@@ -1327,6 +1336,93 @@ impl Peer {
         }
         let _ = &self.picker;
         log::info!("stopped peer {}", id_str(self.id));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// prober (`github.com/xiang90/probing` as used by `addPeerToProber`)
+
+pub const ROUND_TRIPPER_RAFT_MESSAGE: &str = "ROUND_TRIPPER_RAFT_MESSAGE";
+pub const ROUND_TRIPPER_SNAPSHOT: &str = "ROUND_TRIPPER_SNAPSHOT";
+/// `proberInterval = ConnReadTimeout - time.Second`
+pub const PROBER_INTERVAL: Duration = Duration::from_secs(4);
+const STATUS_MONITORING_INTERVAL: Duration = Duration::from_secs(30);
+const STATUS_ERROR_INTERVAL: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+struct ProbeStatus {
+    health: bool,
+    err: String,
+    srtt: Duration,
+    clock_diff: Duration,
+}
+
+/// One GET of `<url>/raft/probing`: the round trip time and the peer's clock when it answered
+/// with `{"OK":true,"Now":...}`.
+fn probe_once(url: &str) -> Result<(Duration, Option<SystemTime>), String> {
+    let start = Instant::now();
+    let (host, _) = http::parse_peer_url(url).ok_or_else(|| format!("unsupported URL {}", url))?;
+    let mut s = http::dial(url, CONN_WRITE_TIMEOUT).map_err(|e| e.to_string())?;
+    let _ = s.set_read_timeout(Some(CONN_READ_TIMEOUT));
+    let _ = s.set_write_timeout(Some(CONN_WRITE_TIMEOUT));
+    let hostport = url.trim_start_matches("http://").trim_end_matches('/').to_string();
+    let _ = host;
+    write!(s, "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\n\r\n", PROBING_PREFIX, hostport).map_err(|e| e.to_string())?;
+    let mut r = BufReader::new(s);
+    let head = http::read_response_head(&mut r).map_err(|e| e.to_string())?;
+    let body = http::read_response_body(&mut r, &head).map_err(|e| e.to_string())?;
+    if head.status != 200 {
+        return Err(format!("got unexpected HTTP status code {} from {}{}", head.status, url, PROBING_PREFIX));
+    }
+    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+    if v["OK"] != serde_json::Value::Bool(true) {
+        return Err("peer reports unhealthy".into());
+    }
+    Ok((start.elapsed(), None))
+}
+
+/// The prober loop and the status monitor of one peer: every `PROBER_INTERVAL` a probe, pinned
+/// to one URL until it fails; the status is logged after 5 s when unhealthy, every 30 s
+/// otherwise.
+fn probe_peer(id: u64, name: &'static str, picker: Arc<UrlPicker>, stop: Arc<AtomicBool>) {
+    let mut status = ProbeStatus::default();
+    let mut pinned = 0usize;
+    let mut next_probe = Instant::now() + PROBER_INTERVAL;
+    let mut next_report = Instant::now() + STATUS_ERROR_INTERVAL;
+    while !stop.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(100));
+        let now = Instant::now();
+        if now >= next_probe {
+            next_probe = now + PROBER_INTERVAL;
+            let urls = picker.all();
+            if urls.is_empty() {
+                continue;
+            }
+            let u = urls[pinned % urls.len()].clone();
+            match probe_once(&u) {
+                Ok((rtt, _)) => {
+                    status.health = true;
+                    status.err.clear();
+                    status.srtt = if status.srtt.is_zero() { rtt } else { (status.srtt * 7 + rtt) / 8 };
+                }
+                Err(e) => {
+                    status.health = false;
+                    status.err = e;
+                    pinned = (pinned + 1) % urls.len();
+                }
+            }
+        }
+        if now >= next_report {
+            if !status.health {
+                log::warn!("health check for peer {} could not connect: {} (prober {:?})", id_str(id), status.err, name);
+                next_report = now + STATUS_ERROR_INTERVAL;
+            } else {
+                next_report = now + STATUS_MONITORING_INTERVAL;
+            }
+            if status.clock_diff > Duration::from_secs(1) {
+                log::warn!("the clock difference against peer {} is too high [{:?} > 1s] (prober {:?})", id_str(id), status.clock_diff, name);
+            }
+        }
     }
 }
 
