@@ -1,0 +1,15 @@
+[package]
+name = "quorum-log"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "quorum_log"
+
+[dependencies]
+libc = "0.2"
+log_facade = { package = "log", version = "0.4", features = ["std"] }
+
+[dev-dependencies]
+serde_json.workspace = true
