@@ -1483,3 +1483,823 @@ fn test_pruned_import_side() {
     test_side_import(1, 10);
     test_side_import(1, -10);
 }
+
+#[test]
+fn test_insert_known_headers() {
+    test_insert_known_chain_data("headers")
+}
+#[test]
+fn test_insert_known_receipt_chain() {
+    test_insert_known_chain_data("receipts")
+}
+#[test]
+fn test_insert_known_blocks() {
+    test_insert_known_chain_data("blocks")
+}
+
+fn test_insert_known_chain_data(typ: &str) {
+    let engine = faker();
+    let cfg = Some(Arc::new(TEST_CHAIN_CONFIG.clone()));
+
+    let db = new_memory_database();
+    let genesis = Arc::new(Genesis::default().must_commit(&db));
+
+    let mut g = coinbase_gen(1);
+    let (blocks, receipts) = generate_chain(cfg.clone(), &genesis, &engine, &db, 32, Some(&mut g));
+    // A longer chain but total difficulty is lower.
+    let mut g = coinbase_gen(1);
+    let (blocks2, receipts2) = generate_chain(cfg.clone(), blocks.last().unwrap(), &engine, &db, 65, Some(&mut g));
+    // A shorter chain but total difficulty is higher.
+    let mut g = |_i: usize, b: &mut BlockGen| {
+        let mut a = [0u8; 20];
+        a[0] = 1;
+        b.set_coinbase(Address::from(a));
+        b.offset_time(-9); // A higher difficulty
+    };
+    let (blocks3, receipts3) = generate_chain(cfg.clone(), blocks.last().unwrap(), &engine, &db, 64, Some(&mut g));
+    // Import the shared chain and the original canonical one
+    let gspec = Genesis::default();
+    let (chaindb, dir) = make_freezer_db(&gspec);
+
+    let chain = BlockChain::new(chaindb, None, cfg.clone().unwrap(), engine.clone(), VmConfig::default(), None, None, None).expect("failed to create tester chain");
+
+    let inserter = |blocks: &[Arc<Block>], receipts: &[Vec<quorum_types::Receipt>]| -> Result<(), Error> {
+        let headers: Vec<Arc<Header>> = blocks.iter().map(|b| Arc::new(b.header())).collect();
+        match typ {
+            "headers" => chain.insert_header_chain(&headers, 1).1,
+            "receipts" => {
+                chain.insert_header_chain(&headers, 1).1?;
+                chain.insert_receipt_chain(blocks, receipts, 0).1
+            }
+            _ => chain.insert_chain(blocks).1,
+        }
+    };
+    let asserter = |block: &Arc<Block>| match typ {
+        "headers" => assert_eq!(chain.current_header().hash(), block.hash(), "current head header mismatch"),
+        "receipts" => assert_eq!(chain.current_fast_block().hash(), block.hash(), "current head fast block mismatch"),
+        _ => assert_eq!(chain.current_block().hash(), block.hash(), "current head block mismatch"),
+    };
+    let cat = |a: &[Arc<Block>], b: &[Arc<Block>]| -> Vec<Arc<Block>> { a.iter().chain(b.iter()).cloned().collect() };
+    let catr = |a: &[Vec<quorum_types::Receipt>], b: &[Vec<quorum_types::Receipt>]| -> Vec<Vec<quorum_types::Receipt>> { a.iter().chain(b.iter()).cloned().collect() };
+
+    inserter(&blocks, &receipts).expect("failed to insert chain data");
+
+    // Reimport the chain data again. All the imported chain data are regarded "known" data.
+    inserter(&blocks, &receipts).expect("failed to insert chain data");
+    asserter(blocks.last().unwrap());
+
+    // Import a long canonical chain with some known data as prefix.
+    let rollback = blocks[blocks.len() / 2].number_u64();
+
+    chain.set_head(rollback - 1).unwrap();
+    inserter(&cat(&blocks, &blocks2), &catr(&receipts, &receipts2)).expect("failed to insert chain data");
+    asserter(blocks2.last().unwrap());
+
+    // Import a heavier shorter but higher total difficulty chain with some known data as prefix.
+    inserter(&cat(&blocks, &blocks3), &catr(&receipts, &receipts3)).expect("failed to insert chain data");
+    asserter(blocks3.last().unwrap());
+
+    // Import a longer but lower total difficulty chain with some known data as prefix.
+    inserter(&cat(&blocks, &blocks2), &catr(&receipts, &receipts2)).expect("failed to insert chain data");
+    // The head shouldn't change.
+    asserter(blocks3.last().unwrap());
+
+    // Rollback the heavier chain and re-insert the longer chain again
+    chain.set_head(rollback - 1).unwrap();
+    inserter(&cat(&blocks, &blocks2), &catr(&receipts, &receipts2)).expect("failed to insert chain data");
+    asserter(blocks2.last().unwrap());
+    chain.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// getLongAndShortChains returns two chains, A is longer, B is heavier
+fn get_long_and_short_chains() -> Result<(Arc<BlockChain>, Vec<Arc<Block>>, Vec<Arc<Block>>), String> {
+    // Generate a canonical chain to act as the main dataset
+    let engine = faker();
+    let cfg = Some(Arc::new(TEST_CHAIN_CONFIG.clone()));
+    let db = new_memory_database();
+    let genesis = Arc::new(Genesis::default().must_commit(&db));
+
+    // Generate and import the canonical chain, Offset the time, to keep the difficulty low
+    let mut g = coinbase_gen(1);
+    let (long_chain, _) = generate_chain(cfg.clone(), &genesis, &engine, &db, 80, Some(&mut g));
+    let diskdb = new_memory_database();
+    Genesis::default().must_commit(&diskdb);
+
+    let chain = BlockChain::new(diskdb, None, cfg.clone().unwrap(), engine.clone(), VmConfig::default(), None, None, None).map_err(|e| format!("failed to create tester chain: {e}"))?;
+
+    // Generate fork chain, make it shorter than canon, with common ancestor pretty early
+    let parent_index = 3;
+    let parent = long_chain[parent_index].clone();
+    let mut g = |_i: usize, b: &mut BlockGen| {
+        let mut a = [0u8; 20];
+        a[0] = 2;
+        b.set_coinbase(Address::from(a));
+        b.offset_time(-9);
+    };
+    let (heavy_chain, _) = generate_chain(cfg.clone(), &parent, &engine, &db, 75, Some(&mut g));
+    // Verify that the test is sane
+    let (mut longer_td, mut shorter_td) = (U256::ZERO, U256::ZERO);
+    for (index, b) in long_chain.iter().enumerate() {
+        longer_td += b.difficulty();
+        if index <= parent_index {
+            shorter_td += b.difficulty();
+        }
+    }
+    for b in &heavy_chain {
+        shorter_td += b.difficulty();
+    }
+    if shorter_td <= longer_td {
+        return Err(format!("Test is moot, heavyChain td ({shorter_td}) must be larger than canon td ({longer_td})"));
+    }
+    let longer_num = long_chain.last().unwrap().number_u64();
+    let shorter_num = heavy_chain.last().unwrap().number_u64();
+    if shorter_num >= longer_num {
+        return Err(format!("Test is moot, heavyChain num ({shorter_num}) must be lower than canon num ({longer_num})"));
+    }
+    Ok((chain, long_chain, heavy_chain))
+}
+
+/// TestReorgToShorterRemovesCanonMapping tests that if we
+/// 1. Have a chain [0 ... N .. X]
+/// 2. Reorg to shorter but heavier chain [0 ... N ... Y]
+/// 3. Then there should be no canon mapping for the block at height X
+#[test]
+fn test_reorg_to_shorter_removes_canon_mapping() {
+    let (chain, canonblocks, sideblocks) = get_long_and_short_chains().unwrap();
+    let (n, r) = chain.insert_chain(&canonblocks);
+    r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+    let canon_num = chain.current_block().number_u64();
+    chain.insert_chain(&sideblocks).1.unwrap_or_else(|e| panic!("Got error, {e}"));
+    let head = chain.current_block();
+    assert_eq!(sideblocks.last().unwrap().hash(), head.hash(), "head wrong");
+    // We have now inserted a sidechain.
+    assert!(chain.get_block_by_number(canon_num).is_none(), "expected block to be gone: {canon_num}");
+    assert!(chain.get_header_by_number(canon_num).is_none(), "expected header to be gone: {canon_num}");
+    chain.stop();
+}
+
+/// TestReorgToShorterRemovesCanonMappingHeaderChain is the same scenario as
+/// TestReorgToShorterRemovesCanonMapping, but applied on headerchain imports -- that is, for fast
+/// sync
+#[test]
+fn test_reorg_to_shorter_removes_canon_mapping_header_chain() {
+    let (chain, canonblocks, sideblocks) = get_long_and_short_chains().unwrap();
+    // Convert into headers
+    let canon_headers: Vec<Arc<Header>> = canonblocks.iter().map(|b| Arc::new(b.header())).collect();
+    let (n, r) = chain.insert_header_chain(&canon_headers, 0);
+    r.unwrap_or_else(|e| panic!("header {n}: failed to insert into chain: {e}"));
+    let canon_num = chain.current_header().number.as_limbs()[0];
+    let side_headers: Vec<Arc<Header>> = sideblocks.iter().map(|b| Arc::new(b.header())).collect();
+    let (n, r) = chain.insert_header_chain(&side_headers, 0);
+    r.unwrap_or_else(|e| panic!("header {n}: failed to insert into chain: {e}"));
+    let head = chain.current_header();
+    assert_eq!(sideblocks.last().unwrap().hash(), head.hash(), "head wrong");
+    // We have now inserted a sidechain.
+    assert!(chain.get_block_by_number(canon_num).is_none(), "expected block to be gone: {canon_num}");
+    assert!(chain.get_header_by_number(canon_num).is_none(), "expected header to be gone: {canon_num}");
+    chain.stop();
+}
+
+fn open_freezer_db(dir: &std::path::Path, gspec: &Genesis) -> Arc<dyn Database> {
+    let kv: Arc<dyn quorum_ethdb::KeyValueStore> = Arc::new(quorum_ethdb::memorydb::MemoryDb::new());
+    let db: Arc<dyn Database> = rawdb::new_database_with_freezer(kv, dir, "", false).expect("failed to create temp freezer db");
+    gspec.must_commit(&db);
+    db
+}
+
+fn tx_index_check(tail: Option<u64>, chain: &Arc<BlockChain>) {
+    let stored = rawdb::read_tx_index_tail(&*chain.db);
+    match (tail, stored) {
+        (None, Some(s)) => panic!("Oldest indexded block mismatch, want nil, have {s}"),
+        (Some(t), s) => assert_eq!(s, Some(t), "Oldest indexded block mismatch, want {t}, have {s:?}"),
+        _ => {}
+    }
+    if let Some(tail) = tail {
+        for i in tail..=chain.current_block().number_u64() {
+            let block = rawdb::read_block(&*chain.db, &rawdb::read_canonical_hash(&*chain.db, i), i).unwrap();
+            for tx in block.transactions() {
+                assert!(rawdb::read_tx_lookup_entry(&*chain.db, &tx.hash()).is_some(), "Miss transaction indice, number {i} hash {:?}", tx.hash());
+            }
+        }
+        for i in 0..tail {
+            let block = rawdb::read_block(&*chain.db, &rawdb::read_canonical_hash(&*chain.db, i), i).unwrap();
+            for tx in block.transactions() {
+                assert!(rawdb::read_tx_lookup_entry(&*chain.db, &tx.hash()).is_none(), "Transaction indice should be deleted, number {i} hash {:?}", tx.hash());
+            }
+        }
+    }
+}
+
+fn one_transfer_per_block(address: Address, key: quorum_crypto::PrivateKey, config: Arc<ChainConfig>) -> impl FnMut(usize, &mut BlockGen) {
+    let signer = quorum_types::latest_signer(&config);
+    move |_i: usize, block: &mut BlockGen| {
+        let tx = sign(quorum_types::Transaction::new_transaction(block.tx_nonce(&address), Address::default(), U256::from(1000u64), quorum_params::TX_GAS, U256::ZERO, Vec::new()), &*signer, &key);
+        block.add_tx(tx);
+    }
+}
+
+fn wait_ms(ms: u64) {
+    std::thread::sleep(std::time::Duration::from_millis(ms));
+}
+
+#[test]
+fn test_transaction_indices() {
+    // Configure and generate a sample block chain
+    let gendb = new_memory_database();
+    let (key, address) = test_key_address();
+    let gspec = gspec_with(address, 1000000000);
+    let genesis = Arc::new(gspec.must_commit(&gendb));
+    let config = Arc::new(gspec.config.clone().unwrap());
+    let height = 128usize;
+    let mut gen = one_transfer_per_block(address, key, config.clone());
+    let (blocks, receipts) = generate_chain(Some(config.clone()), &genesis, &faker(), &gendb, height, Some(&mut gen));
+    let (blocks2, _) = generate_chain(Some(config.clone()), blocks.last().unwrap(), &faker(), &gendb, 10, None);
+
+    let (ancient_db, frdir) = make_freezer_db(&gspec);
+
+    // Import all blocks into ancient db
+    let chain = BlockChain::new(ancient_db.clone(), None, config.clone(), faker(), VmConfig::default(), None, Some(0), None).expect("failed to create tester chain");
+    let headers: Vec<Arc<Header>> = blocks.iter().map(|b| Arc::new(b.header())).collect();
+    let (n, r) = chain.insert_header_chain(&headers, 0);
+    r.unwrap_or_else(|e| panic!("failed to insert header {n}: {e}"));
+    let (n, r) = chain.insert_receipt_chain(&blocks, &receipts, 128);
+    r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+    chain.stop();
+    ancient_db.close().unwrap();
+
+    // Init block chain with external ancients, check all needed indices has been indexed.
+    for l in [0u64, 32, 64, 128] {
+        let ancient_db = open_freezer_db(std::path::Path::new(&frdir), &gspec);
+        let chain = BlockChain::new(ancient_db.clone(), None, config.clone(), faker(), VmConfig::default(), None, Some(l), None).expect("failed to create tester chain");
+        wait_ms(50); // Wait for indices initialisation
+        let tail = if l != 0 { 128 - l + 1 } else { 0 };
+        tx_index_check(Some(tail), &chain);
+        chain.stop();
+        ancient_db.close().unwrap();
+    }
+
+    // Reconstruct a block chain which only reserves HEAD-64 tx indices
+    let ancient_db = open_freezer_db(std::path::Path::new(&frdir), &gspec);
+
+    let limit = [0u64, 64 /* drop stale */, 32 /* shorten history */, 64 /* extend history */, 0 /* restore all */];
+    let tails = [0u64, 67 /* 130 - 64 + 1 */, 100 /* 131 - 32 + 1 */, 69 /* 132 - 64 + 1 */, 0];
+    for (i, l) in limit.iter().enumerate() {
+        let chain = BlockChain::new(ancient_db.clone(), None, config.clone(), faker(), VmConfig::default(), None, Some(*l), None).expect("failed to create tester chain");
+        let _ = chain.insert_chain(&blocks2[i..i + 1]); // Feed chain a higher block to trigger indices updater.
+        wait_ms(50); // Wait for indices initialisation
+        tx_index_check(Some(tails[i]), &chain);
+        chain.stop();
+    }
+    let _ = std::fs::remove_dir_all(frdir);
+}
+
+#[test]
+fn test_skip_stale_tx_indices_in_fast_sync() {
+    // Configure and generate a sample block chain
+    let gendb = new_memory_database();
+    let (key, address) = test_key_address();
+    let gspec = gspec_with(address, 1000000000);
+    let genesis = Arc::new(gspec.must_commit(&gendb));
+    let config = Arc::new(gspec.config.clone().unwrap());
+    let mut gen = one_transfer_per_block(address, key, config.clone());
+    let (blocks, receipts) = generate_chain(Some(config.clone()), &genesis, &faker(), &gendb, 128, Some(&mut gen));
+
+    let (ancient_db, frdir) = make_freezer_db(&gspec);
+
+    // Import all blocks into ancient db, only HEAD-32 indices are kept.
+    let chain = BlockChain::new(ancient_db.clone(), None, config.clone(), faker(), VmConfig::default(), None, Some(32), None).expect("failed to create tester chain");
+    let headers: Vec<Arc<Header>> = blocks.iter().map(|b| Arc::new(b.header())).collect();
+    let (n, r) = chain.insert_header_chain(&headers, 0);
+    r.unwrap_or_else(|e| panic!("failed to insert header {n}: {e}"));
+    // The indices before ancient-N(32) should be ignored. After that all blocks should be indexed.
+    let (n, r) = chain.insert_receipt_chain(&blocks, &receipts, 64);
+    r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+    tx_index_check(Some(32), &chain);
+    chain.stop();
+    let _ = std::fs::remove_dir_all(frdir);
+}
+
+#[test]
+fn test_side_import_pruned_blocks() {
+    // Generate a canonical chain to act as the main dataset
+    let engine = faker();
+    let cfg = Some(Arc::new(TEST_CHAIN_CONFIG.clone()));
+    let tim = TRIES_IN_MEMORY as usize;
+    let db = new_memory_database();
+    let genesis = Arc::new(Genesis::default().must_commit(&db));
+
+    // Generate and import the canonical chain
+    let (blocks, _) = generate_chain(cfg.clone(), &genesis, &engine, &db, 2 * tim, None);
+    let diskdb = new_memory_database();
+    Genesis::default().must_commit(&diskdb);
+    let chain = BlockChain::new(diskdb, None, cfg.clone().unwrap(), engine.clone(), VmConfig::default(), None, None, None).expect("failed to create tester chain");
+    let (n, r) = chain.insert_chain(&blocks);
+    r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+
+    let last_pruned_index = blocks.len() - tim - 1;
+    let last_pruned_block = &blocks[last_pruned_index];
+
+    // Verify pruning of lastPrunedBlock
+    assert!(!chain.has_block_and_state(&last_pruned_block.hash(), last_pruned_block.number_u64()), "Block {} not pruned", last_pruned_block.number_u64());
+    let first_non_pruned_block = &blocks[blocks.len() - tim];
+    // Verify firstNonPrunedBlock is not pruned
+    assert!(chain.has_block_and_state(&first_non_pruned_block.hash(), first_non_pruned_block.number_u64()), "Block {} pruned", first_non_pruned_block.number_u64());
+    // Now re-import some old blocks
+    chain.insert_chain(&blocks[5..8]).1.unwrap_or_else(|e| panic!("Got error, {e}"));
+    chain.stop();
+}
+
+use quorum_vm::opcodes::OpCode as Op;
+
+fn h(s: &str) -> Hash {
+    let b = quorum_common::bytes::hex2bytes(s);
+    let mut out = [0u8; 32];
+    out[32 - b.len()..].copy_from_slice(&b);
+    Hash(out)
+}
+
+fn addr_hex(s: &str) -> Address {
+    let b = quorum_common::bytes::hex2bytes(s.trim_start_matches("0x"));
+    let mut out = [0u8; 20];
+    out[20 - b.len()..].copy_from_slice(&b);
+    Address::from(out)
+}
+
+fn acct(balance: u64, code: Vec<u8>, nonce: u64, storage: std::collections::BTreeMap<Hash, Hash>) -> crate::genesis::GenesisAccount {
+    crate::genesis::GenesisAccount { balance: U256::from(balance), code, nonce, storage, ..Default::default() }
+}
+
+fn homestead_tx(nonce: u64, to: Address, gas: u64, key: &quorum_crypto::PrivateKey) -> Arc<quorum_types::Transaction> {
+    sign(quorum_types::Transaction::new_transaction(nonce, to, U256::ZERO, gas, U256::from(1u64), Vec::new()), &quorum_types::HomesteadSigner, key)
+}
+
+/// TestDeleteCreateRevert tests a weird state transition corner case that we hit while changing
+/// the internals of statedb. The workflow is that a contract is self destructed, then in a
+/// followup transaction (but same block) it's created again and the transaction reverted.
+///
+/// The original statedb implementation flushed dirty objects to the tries after each
+/// transaction, so this works ok. The rework accumulated writes in memory first, but the journal
+/// wiped the entire state object on create-revert.
+#[test]
+fn test_delete_create_revert() {
+    let aa = addr_hex("0x000000000000000000000000000000000000aaaa");
+    let bb = addr_hex("0x000000000000000000000000000000000000bbbb");
+    let engine = faker();
+    let db = new_memory_database();
+    let (key, address) = test_key_address();
+    let mut alloc = crate::genesis::GenesisAlloc::new();
+    alloc.insert(address, acct(1000000000, vec![], 0, Default::default()));
+    // The address 0xAAAAA selfdestructs if called: code needs to just selfdestruct
+    alloc.insert(aa, acct(0, vec![Op::PC.0, Op::SELFDESTRUCT.0], 1, Default::default()));
+    // The address 0xBBBB send 1 wei to 0xAAAA, then reverts
+    alloc.insert(
+        bb,
+        acct(
+            1,
+            vec![
+                Op::PC.0,   // [0]
+                Op::DUP1.0, // [0,0]
+                Op::DUP1.0, // [0,0,0]
+                Op::DUP1.0, // [0,0,0,0]
+                Op::PUSH1.0,
+                0x01, // [0,0,0,0,1] (value)
+                Op::PUSH2.0,
+                0xaa,
+                0xaa, // [0,0,0,0,1, 0xaaaa]
+                Op::GAS.0,
+                Op::CALL.0,
+                Op::REVERT.0,
+            ],
+            0,
+            Default::default(),
+        ),
+    );
+    let gspec = Genesis { config: Some(TEST_CHAIN_CONFIG.clone()), alloc, ..Default::default() };
+    let db: Arc<dyn Database> = db;
+    let genesis = Arc::new(gspec.must_commit(&db));
+    let config = Arc::new(TEST_CHAIN_CONFIG.clone());
+
+    let mut gen = |_i: usize, b: &mut BlockGen| {
+        b.set_coinbase(addr_hex("0x01"));
+        // One transaction to AAAA
+        b.add_tx(homestead_tx(0, aa, 50000, &key));
+        // One transaction to BBBB
+        b.add_tx(homestead_tx(1, bb, 100000, &key));
+    };
+    let (blocks, _) = generate_chain(Some(config.clone()), &genesis, &engine, &db, 1, Some(&mut gen));
+    // Import the canonical chain
+    let diskdb = new_memory_database();
+    gspec.must_commit(&diskdb);
+
+    let chain = BlockChain::new(diskdb, None, config, engine, VmConfig::default(), None, None, None).expect("failed to create tester chain");
+    let (n, r) = chain.insert_chain(&blocks);
+    r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+    chain.stop();
+}
+
+/// The CREATE2 deployer used by the delete/recreate tests: returns (initcode, bbCode).
+fn create2_deployer(init_code: &[u8]) -> Vec<u8> {
+    assert!(init_code.len() <= 32, "init code is too long for a pushx, need a more elaborate deployer");
+    // Push initcode onto stack
+    let mut bb_code = vec![Op::PUSH1.0 + (init_code.len() as u8 - 1)];
+    bb_code.extend_from_slice(init_code);
+    bb_code.extend_from_slice(&[
+        Op::PUSH1.0,
+        0x0, // memory start on stack
+        Op::MSTORE.0,
+        Op::PUSH1.0,
+        0x00, // salt
+        Op::PUSH1.0,
+        init_code.len() as u8, // size
+        Op::PUSH1.0,
+        (32 - init_code.len()) as u8, // offset
+        Op::PUSH1.0,
+        0x00, // endowment
+        Op::CREATE2.0,
+    ]);
+    bb_code
+}
+
+fn storage2() -> std::collections::BTreeMap<Hash, Hash> {
+    let mut s = std::collections::BTreeMap::new();
+    s.insert(h("01"), h("01"));
+    s.insert(h("02"), h("02"));
+    s
+}
+
+/// TestDeleteRecreateSlots tests a state-transition that contains both deletion and recreation
+/// of contract state.
+/// Contract A exists, has slots 1 and 2 set
+/// Tx 1: Selfdestruct A
+/// Tx 2: Re-create A, set slots 3 and 4
+/// Expected outcome is that _all_ slots are cleared from A, due to the selfdestruct, and then
+/// the new slots exist
+#[test]
+fn test_delete_recreate_slots() {
+    let engine = faker();
+    let db = new_memory_database();
+    let (key, address) = test_key_address();
+    let bb = addr_hex("0x000000000000000000000000000000000000bbbb");
+    let aa_code = vec![Op::PC.0, Op::SELFDESTRUCT.0]; // Code for AA (simple selfdestruct)
+
+    // The bb-code needs to CREATE2 the aa contract. It consists of both initcode and deployment
+    // code initcode:
+    // 1. Set slots 3=3, 4=4,
+    // 2. Return aaCode
+    let init_code = vec![
+        Op::PUSH1.0, 0x3, // value
+        Op::PUSH1.0, 0x3, // location
+        Op::SSTORE.0,     // Set slot[3] = 1
+        Op::PUSH1.0, 0x4, // value
+        Op::PUSH1.0, 0x4, // location
+        Op::SSTORE.0, // Set slot[4] = 1
+        // Slots are set, now return the code
+        Op::PUSH2.0, Op::PC.0, Op::SELFDESTRUCT.0, // Push code on stack
+        Op::PUSH1.0, 0x0, // memory start on stack
+        Op::MSTORE.0,
+        // Code is now in memory.
+        Op::PUSH1.0, 0x2, // size
+        Op::PUSH1.0, 32 - 2, // offset
+        Op::RETURN.0,
+    ];
+    let bb_code = create2_deployer(&init_code);
+
+    let init_hash = quorum_crypto::keccak256(&init_code);
+    let aa = quorum_crypto::create_address2(bb, [0u8; 32], &init_hash.0);
+
+    let mut alloc = crate::genesis::GenesisAlloc::new();
+    alloc.insert(address, acct(1000000000, vec![], 0, Default::default()));
+    // The address 0xAAAAA selfdestructs if called
+    alloc.insert(aa, acct(0, aa_code, 1, storage2()));
+    // The contract BB recreates AA
+    alloc.insert(bb, acct(1, bb_code, 0, Default::default()));
+    let gspec = Genesis { config: Some(TEST_CHAIN_CONFIG.clone()), alloc, ..Default::default() };
+    let genesis = Arc::new(gspec.must_commit(&db));
+    let config = Arc::new(TEST_CHAIN_CONFIG.clone());
+
+    let mut gen = |_i: usize, b: &mut BlockGen| {
+        b.set_coinbase(addr_hex("0x01"));
+        // One transaction to AA, to kill it
+        b.add_tx(homestead_tx(0, aa, 50000, &key));
+        // One transaction to BB, to recreate AA
+        b.add_tx(homestead_tx(1, bb, 100000, &key));
+    };
+    let (blocks, _) = generate_chain(Some(config.clone()), &genesis, &engine, &db, 1, Some(&mut gen));
+    // Import the canonical chain
+    let diskdb = new_memory_database();
+    gspec.must_commit(&diskdb);
+    let chain = BlockChain::new(diskdb, None, config, engine, VmConfig::default(), None, None, None).expect("failed to create tester chain");
+    let (n, r) = chain.insert_chain(&blocks);
+    r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+    let (statedb, _) = chain.state().unwrap();
+
+    // If all is correct, then slot 1 and 2 are zero
+    assert_eq!(statedb.get_state(&aa, &h("01")), Hash::default());
+    assert_eq!(statedb.get_state(&aa, &h("02")), Hash::default());
+    // Also, 3 and 4 should be set
+    assert_eq!(statedb.get_state(&aa, &h("03")), h("03"));
+    assert_eq!(statedb.get_state(&aa, &h("04")), h("04"));
+    chain.stop();
+}
+
+/// TestDeleteRecreateAccount tests a state-transition that contains deletion of a contract with
+/// storage, and a recreate of the same contract via a regular value-transfer
+/// Expected outcome is that _all_ slots are cleared from A
+#[test]
+fn test_delete_recreate_account() {
+    let engine = faker();
+    let db = new_memory_database();
+    let (key, address) = test_key_address();
+    let aa = addr_hex("0x7217d81b76bdd8707601e959454e3d776aee5f43");
+    let aa_code = vec![Op::PC.0, Op::SELFDESTRUCT.0];
+
+    let mut alloc = crate::genesis::GenesisAlloc::new();
+    alloc.insert(address, acct(1000000000, vec![], 0, Default::default()));
+    alloc.insert(aa, acct(0, aa_code, 1, storage2()));
+    let gspec = Genesis { config: Some(TEST_CHAIN_CONFIG.clone()), alloc, ..Default::default() };
+    let genesis = Arc::new(gspec.must_commit(&db));
+    let config = Arc::new(TEST_CHAIN_CONFIG.clone());
+
+    let mut gen = |_i: usize, b: &mut BlockGen| {
+        b.set_coinbase(addr_hex("0x01"));
+        // One transaction to AA, to kill it
+        b.add_tx(homestead_tx(0, aa, 50000, &key));
+        // One transaction to AA, to recreate it (but without storage
+        b.add_tx(sign(quorum_types::Transaction::new_transaction(1, aa, U256::from(1u64), 100000, U256::from(1u64), Vec::new()), &quorum_types::HomesteadSigner, &key));
+    };
+    let (blocks, _) = generate_chain(Some(config.clone()), &genesis, &engine, &db, 1, Some(&mut gen));
+    // Import the canonical chain
+    let diskdb = new_memory_database();
+    gspec.must_commit(&diskdb);
+    let chain = BlockChain::new(diskdb, None, config, engine, VmConfig::default(), None, None, None).expect("failed to create tester chain");
+    let (n, r) = chain.insert_chain(&blocks);
+    r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+    let (statedb, _) = chain.state().unwrap();
+
+    // If all is correct, then both slots are zero
+    assert_eq!(statedb.get_state(&aa, &h("01")), Hash::default());
+    assert_eq!(statedb.get_state(&aa, &h("02")), Hash::default());
+    chain.stop();
+}
+
+/// TestDeleteRecreateSlotsAcrossManyBlocks tests multiple state-transition that contains both
+/// deletion and recreation of contract state.
+/// Contract A exists, has slots 1 and 2 set
+/// Tx 1: Selfdestruct A
+/// Tx 2: Re-create A, set slots 3 and 4
+/// Expected outcome is that _all_ slots are cleared from A, due to the selfdestruct, and then
+/// the new slots exist
+#[test]
+fn test_delete_recreate_slots_across_many_blocks() {
+    let engine = faker();
+    let db = new_memory_database();
+    let (key, address) = test_key_address();
+    let bb = addr_hex("0x000000000000000000000000000000000000bbbb");
+    let aa_code = vec![Op::PC.0, Op::SELFDESTRUCT.0];
+
+    // initcode:
+    // 1. Set slots 3=blocknum+1, 4=4,
+    // 2. Return aaCode
+    let init_code = vec![
+        Op::PUSH1.0, 0x1, //
+        Op::NUMBER.0,     // value = number + 1
+        Op::ADD.0,        //
+        Op::PUSH1.0, 0x3, // location
+        Op::SSTORE.0,     // Set slot[3] = number + 1
+        Op::PUSH1.0, 0x4, // value
+        Op::PUSH1.0, 0x4, // location
+        Op::SSTORE.0, // Set slot[4] = 4
+        // Slots are set, now return the code
+        Op::PUSH2.0, Op::PC.0, Op::SELFDESTRUCT.0, // Push code on stack
+        Op::PUSH1.0, 0x0, // memory start on stack
+        Op::MSTORE.0,
+        // Code is now in memory.
+        Op::PUSH1.0, 0x2, // size
+        Op::PUSH1.0, 32 - 2, // offset
+        Op::RETURN.0,
+    ];
+    let bb_code = create2_deployer(&init_code);
+    let init_hash = quorum_crypto::keccak256(&init_code);
+    let aa = quorum_crypto::create_address2(bb, [0u8; 32], &init_hash.0);
+
+    let mut alloc = crate::genesis::GenesisAlloc::new();
+    alloc.insert(address, acct(1000000000, vec![], 0, Default::default()));
+    alloc.insert(aa, acct(0, aa_code, 1, storage2()));
+    alloc.insert(bb, acct(1, bb_code, 0, Default::default()));
+    let gspec = Genesis { config: Some(TEST_CHAIN_CONFIG.clone()), alloc, ..Default::default() };
+    let genesis = Arc::new(gspec.must_commit(&db));
+    let config = Arc::new(TEST_CHAIN_CONFIG.clone());
+    let mut nonce = 0u64;
+
+    #[derive(Clone)]
+    struct Expectation {
+        exist: bool,
+        blocknum: usize,
+        values: Option<std::collections::HashMap<usize, usize>>,
+    }
+    let mut current = Expectation { exist: true, blocknum: 0, values: Some([(1, 1), (2, 2)].into_iter().collect()) };
+    let mut expectations: Vec<Expectation> = Vec::new();
+
+    let mut gen = |i: usize, b: &mut BlockGen| {
+        let mut exp = Expectation { exist: current.exist, blocknum: i + 1, values: Some(current.values.clone().unwrap_or_default()) };
+        b.set_coinbase(addr_hex("0x01"));
+        let mut destruct = |exp: &mut Expectation, nonce: &mut u64| {
+            let tx = homestead_tx(*nonce, aa, 50000, &key);
+            *nonce += 1;
+            if exp.exist {
+                exp.exist = false;
+                exp.values = None;
+            }
+            tx
+        };
+        let resurrect = |exp: &mut Expectation, nonce: &mut u64| {
+            let tx = homestead_tx(*nonce, bb, 100000, &key);
+            *nonce += 1;
+            if !exp.exist {
+                exp.exist = true;
+                exp.values = Some([(3, exp.blocknum + 1), (4, 4)].into_iter().collect());
+            }
+            tx
+        };
+        if i % 2 == 0 {
+            b.add_tx(destruct(&mut exp, &mut nonce));
+        }
+        if i % 3 == 0 {
+            b.add_tx(resurrect(&mut exp, &mut nonce));
+        }
+        if i % 5 == 0 {
+            b.add_tx(destruct(&mut exp, &mut nonce));
+        }
+        if i % 7 == 0 {
+            b.add_tx(resurrect(&mut exp, &mut nonce));
+        }
+        expectations.push(exp.clone());
+        current = exp;
+    };
+    let (blocks, _) = generate_chain(Some(config.clone()), &genesis, &engine, &db, 150, Some(&mut gen));
+    // Import the canonical chain
+    let diskdb = new_memory_database();
+    gspec.must_commit(&diskdb);
+    let chain = BlockChain::new(diskdb, None, config, engine, VmConfig::default(), None, None, None).expect("failed to create tester chain");
+    let as_hash = |num: usize| Hash({
+        let mut x = [0u8; 32];
+        x[31] = num as u8;
+        x
+    });
+    for (i, block) in blocks.iter().enumerate() {
+        let block_num = i + 1;
+        let (n, r) = chain.insert_chain(&[block.clone()]);
+        r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+        let (statedb, _) = chain.state().unwrap();
+        // If all is correct, then slot 1 and 2 are zero
+        assert_eq!(statedb.get_state(&aa, &h("01")), Hash::default(), "block {block_num}");
+        assert_eq!(statedb.get_state(&aa, &h("02")), Hash::default(), "block {block_num}");
+        let exp = &expectations[i];
+        if exp.exist {
+            assert!(statedb.exist(&aa), "block {block_num}, expected {aa:?} to exist, it did not");
+            for (slot, val) in exp.values.as_ref().unwrap() {
+                assert_eq!(statedb.get_state(&aa, &as_hash(*slot)), as_hash(*val), "block {block_num}, slot {slot}");
+            }
+        } else {
+            assert!(!statedb.exist(&aa), "block {block_num}, expected {aa:?} to not exist, it did");
+        }
+    }
+    chain.stop();
+}
+
+/// TestInitThenFailCreateContract tests a pretty notorious case that happened on mainnet over
+/// blocks 7338108, 7338110 and 7338115.
+///   - Block 7338108: address e771789f5cccac282f23bb7add5690e1f6ca467c is initiated with 0.001
+///     ether (thus created but no code)
+///   - Block 7338110: a CREATE2 is attempted. The CREATE2 would deploy code on the same address
+///     e771789f5cccac282f23bb7add5690e1f6ca467c. However, the deployment fails due to OOG during
+///     initcode execution
+///   - Block 7338115: another tx checks the balance of
+///     e771789f5cccac282f23bb7add5690e1f6ca467c, and the snapshotter returned it as zero.
+///
+/// The problem being that the snapshotter maintains a destructset, and adds items to the
+/// destructset in case something is created "onto" an existing item. We need to either roll back
+/// the snapDestructs, or not place it into snapDestructs in the first place.
+#[test]
+fn test_init_then_fail_create_contract() {
+    let engine = faker();
+    let db = new_memory_database();
+    let (key, address) = test_key_address();
+    let bb = addr_hex("0x000000000000000000000000000000000000bbbb");
+
+    // initcode:
+    // 1. If blocknum < 1, error out (e.g invalid opcode)
+    // 2. else, return a snippet of code
+    let init_code = vec![
+        Op::PUSH1.0, 0x1, // y (2)
+        Op::NUMBER.0,     // x (number)
+        Op::GT.0,         // x > y?
+        Op::PUSH1.0, 0x8,
+        Op::JUMPI.0, // jump to label if number > 2
+        0xFE,        // illegal opcode
+        Op::JUMPDEST.0,
+        Op::PUSH1.0, 0x2, // size
+        Op::PUSH1.0, 0x0, // offset
+        Op::RETURN.0, // return 2 bytes of zero-code
+    ];
+    let bb_code = create2_deployer(&init_code);
+    let init_hash = quorum_crypto::keccak256(&init_code);
+    let aa = quorum_crypto::create_address2(bb, [0u8; 32], &init_hash.0);
+
+    let mut alloc = crate::genesis::GenesisAlloc::new();
+    alloc.insert(address, acct(1000000000, vec![], 0, Default::default()));
+    // The address aa has some funds
+    alloc.insert(aa, acct(100000, vec![], 0, Default::default()));
+    // The contract BB tries to create code onto AA
+    alloc.insert(bb, acct(1, bb_code, 0, Default::default()));
+    let gspec = Genesis { config: Some(TEST_CHAIN_CONFIG.clone()), alloc, ..Default::default() };
+    let genesis = Arc::new(gspec.must_commit(&db));
+    let config = Arc::new(TEST_CHAIN_CONFIG.clone());
+    let mut nonce = 0u64;
+    let mut gen = |_i: usize, b: &mut BlockGen| {
+        b.set_coinbase(addr_hex("0x01"));
+        // One transaction to BB
+        b.add_tx(homestead_tx(nonce, bb, 100000, &key));
+        nonce += 1;
+    };
+    let (blocks, _) = generate_chain(Some(config.clone()), &genesis, &engine, &db, 4, Some(&mut gen));
+
+    // Import the canonical chain
+    let diskdb = new_memory_database();
+    gspec.must_commit(&diskdb);
+    let chain = BlockChain::new(diskdb, None, config, engine, VmConfig::default(), None, None, None).expect("failed to create tester chain");
+    let (statedb, _) = chain.state().unwrap();
+    assert_eq!(statedb.get_balance(&aa), U256::from(100000u64), "Genesis err");
+    // First block tries to create, but fails
+    {
+        let block = &blocks[0];
+        chain.insert_chain(&blocks[..1]).1.unwrap_or_else(|e| panic!("block {}: failed to insert into chain: {e}", block.number_u64()));
+        let (statedb, _) = chain.state().unwrap();
+        assert_eq!(statedb.get_balance(&aa), U256::from(100000u64), "block {}", block.number_u64());
+    }
+    // Import the rest of the blocks
+    for block in &blocks[1..] {
+        chain.insert_chain(&[block.clone()]).1.unwrap_or_else(|e| panic!("block {}: failed to insert into chain: {e}", block.number_u64()));
+    }
+    chain.stop();
+}
+
+/// TestEIP2718Transition tests that an EIP-2718 transaction will be accepted after the fork block
+/// has passed. This is verified by sending an EIP-2930 access list transaction, which specifies
+/// a single slot access, and then checking that the gas usage of a hot SLOAD and a cold SLOAD are
+/// calculated correctly.
+#[test]
+fn test_eip2718_transition() {
+    let aa = addr_hex("0x000000000000000000000000000000000000aaaa");
+    let engine = faker();
+    let db = new_memory_database();
+    let (key, address) = test_key_address();
+    let mut alloc = crate::genesis::GenesisAlloc::new();
+    alloc.insert(address, acct(1000000000, vec![], 0, Default::default()));
+    // The address 0xAAAA sloads 0x00 and 0x01
+    alloc.insert(aa, acct(0, vec![Op::PC.0, Op::PC.0, Op::SLOAD.0, Op::SLOAD.0], 0, Default::default()));
+    let cfg = quorum_params::YOLO_V3_CHAIN_CONFIG.clone();
+    let gspec = Genesis { config: Some(cfg.clone()), alloc, ..Default::default() };
+    let genesis = Arc::new(gspec.must_commit(&db));
+    let config = Arc::new(cfg);
+
+    let signer = quorum_types::latest_signer(&config);
+    let mut gen = |_i: usize, b: &mut BlockGen| {
+        b.set_coinbase(addr_hex("0x01"));
+
+        // One transaction to 0xAAAA
+        let tx = quorum_types::sign_new_tx(
+            &key,
+            &*signer,
+            quorum_types::AccessListTx {
+                chain_id: config.chain_id.unwrap(),
+                nonce: 0,
+                to: Some(aa),
+                gas: 30000,
+                gas_price: U256::from(1u64),
+                access_list: quorum_types::AccessList(vec![quorum_types::AccessTuple { address: aa, storage_keys: vec![Hash::default()] }]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        b.add_tx(Arc::new(tx));
+    };
+    let (blocks, _) = generate_chain(Some(config.clone()), &genesis, &engine, &db, 1, Some(&mut gen));
+
+    // Import the canonical chain
+    let diskdb = new_memory_database();
+    gspec.must_commit(&diskdb);
+
+    let chain = BlockChain::new(diskdb, None, config, engine, VmConfig::default(), None, None, None).expect("failed to create tester chain");
+    let (n, r) = chain.insert_chain(&blocks);
+    r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+
+    let block = chain.get_block_by_number(1).unwrap();
+
+    // Expected gas is intrinsic + 2 * pc + hot load + cold load, since only one load is in the
+    // access list
+    let expected = quorum_params::TX_GAS + quorum_params::TX_ACCESS_LIST_ADDRESS_GAS + quorum_params::TX_ACCESS_LIST_STORAGE_KEY_GAS + quorum_vm::gas::GAS_QUICK_STEP * 2 + quorum_vm::operations_acl::WARM_STORAGE_READ_COST_EIP2929 + quorum_vm::operations_acl::COLD_SLOAD_COST_EIP2929;
+    assert_eq!(block.gas_used(), expected, "incorrect amount of gas spent: expected {expected}, got {}", block.gas_used());
+    chain.stop();
+}
