@@ -687,9 +687,12 @@ pub fn dump_config(cfg: &GethConfig) -> String {
     let list = |v: &Vec<String>| format!("[{}]", v.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>().join(", "));
     let mut s = String::new();
     s += "[Eth]\n";
-    s += &format!("NetworkId = {}\nSyncMode = {:?}\nNoPruning = {}\nNoPrefetch = {}\nTxLookupLimit = {}\n", e.network_id, e.sync_mode, e.no_pruning, e.no_prefetch, e.tx_lookup_limit);
+    s += &format!("NetworkId = {}\nSyncMode = {:?}\nNoPruning = {}\nNoPrefetch = {}\n", e.network_id, e.sync_mode, e.no_pruning, e.no_prefetch);
+    if e.tx_lookup_limit != 0 {
+        s += &format!("TxLookupLimit = {}\n", e.tx_lookup_limit); // `toml:\",omitempty\"`
+    }
     s += &format!("DatabaseCache = {}\nDatabaseFreezer = {:?}\nTrieCleanCache = {}\nTrieCleanCacheJournal = {:?}\nTrieDirtyCache = {}\nSnapshotCache = {}\nPreimages = {}\n", e.database_cache, e.database_freezer, e.trie_clean_cache, e.trie_clean_cache_journal, e.trie_dirty_cache, e.snapshot_cache, e.preimages);
-    s += &format!("RPCGasCap = {}\nRPCTxFeeCap = {}\n", e.rpc_gas_cap, e.rpc_tx_fee_cap);
+    s += &format!("RPCGasCap = {}\nRPCTxFeeCap = {}\n", e.rpc_gas_cap, go_float(e.rpc_tx_fee_cap));
     s += "\n[Eth.Miner]\n";
     s += &format!("GasFloor = {}\nGasCeil = {}\nGasPrice = {}\n", e.miner_gas_floor, e.miner_gas_ceil, e.miner_gas_price);
     s += "\n[Eth.TxPool]\n";
@@ -699,4 +702,16 @@ pub fn dump_config(cfg: &GethConfig) -> String {
     s += "\n[Node.P2P]\n";
     s += &format!("MaxPeers = {}\nNoDiscovery = {}\nListenAddr = {:?}\n", n.p2p.max_peers, n.p2p.no_discovery, n.p2p.listen_addr);
     s
+}
+
+/// Go's TOML encoder writes floats as `strconv.FormatFloat(v, 'e', -1, 64)`: `1e+00`, `2.5e-01`.
+pub fn go_float(v: f64) -> String {
+    let t = format!("{:e}", v);
+    match t.split_once('e') {
+        Some((m, exp)) => {
+            let exp: i32 = exp.parse().unwrap_or(0);
+            format!("{}e{}{:02}", m, if exp < 0 { '-' } else { '+' }, exp.abs())
+        }
+        None => t,
+    }
 }

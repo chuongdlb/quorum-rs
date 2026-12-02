@@ -156,6 +156,7 @@ pub fn import_chain(f: &Flags, files: &[String]) -> i32 {
         fatal("This command requires an argument.");
     }
     let (node, cfg) = make_config_node(f).unwrap_or_else(|e| fatal(e));
+    warn_unported_flags(f, &cfg);
     let eth = Ethereum::new(&node, &cfg.eth, None).unwrap_or_else(|e| fatal(e));
     let mut imported = 0usize;
     for file in files {
@@ -253,6 +254,26 @@ pub fn geth(f: &Flags) -> i32 {
         }
     };
     code
+}
+
+/// The flags that are parsed (so that command lines and configs of the Go node are accepted)
+/// but have no effect in this port: there is no miner, raft, permissioning or chain sync yet.
+fn warn_unported_flags(f: &Flags, cfg: &crate::config::GethConfig) {
+    let mut names: Vec<&str> = Vec::new();
+    let mut add = |on: bool, n: &'static str| {
+        if on {
+            names.push(n)
+        }
+    };
+    add(f.mine.unwrap_or(false) || cfg.eth.mine, "--mine");
+    add(f.miner_threads.is_some() || f.miner_etherbase.is_some() || f.miner_gasprice.is_some() || f.miner_gastarget.is_some() || f.miner_gaslimit.is_some() || f.miner_recommit.is_some() || f.miner_extradata.is_some() || f.miner_noverify.is_some(), "--miner.*");
+    add(f.raft.unwrap_or(false) || cfg.eth.raft_mode, "--raft*");
+    add(f.permissioned.unwrap_or(false), "--permissioned");
+    add(f.emitcheckpoints.unwrap_or(false), "--emitcheckpoints");
+    add(f.exitwhensynced.unwrap_or(false), "--exitwhensynced");
+    if !names.is_empty() {
+        log::warn!("Ignoring flags that are not supported by this node (no miner, raft, permissioning or chain sync): {}", names.join(" "));
+    }
 }
 
 static SIGNAL_PIPE_WR: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);

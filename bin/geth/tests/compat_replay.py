@@ -87,6 +87,23 @@ def main():
             finally:
                 rc = n.stop()
             info["stop_exit"] = rc
+            # rule 10, the other direction: the Go geth opens the datadir the Rust node has just
+            # run on and stopped, and answers exactly what it answered on the pristine archive
+            # (no normalisation, no exemption)
+            g = GethProc(ogeth, spec, data, os.path.join(work, "go" + phase.replace("'", "p")), "static", ptm=ptm, name="go-after-rust")
+            if not g.ready(300):
+                g.stop(kill=True)
+                fail(f"Go oracle did not become ready on the datadir the Rust node ran on, log {g.log}")
+            try:
+                _, gout = check.rpc_script(g.http, spec)
+            finally:
+                grc = g.stop()
+            gdiffs = [{"i": i, "request": x[0][:2], "expected": x[1], "got": y[1]} for i, (x, y) in enumerate(zip(exp, gout)) if x[0] != y[0] or x[1] != y[1]]
+            if len(gout) != len(exp):
+                gdiffs.append({"length": [len(exp), len(gout)]})
+            info["go_after_rust_stop_exit"] = grc
+            info["go_after_rust_diffs"] = len(gdiffs)
+            res["diffs"] += [json.dumps(d)[:600] for d in gdiffs[:5]]
         finally:
             if ptm:
                 ptm.stop()
@@ -103,11 +120,12 @@ def main():
                 diffs.append({"i": i, "request": x[0][:2], "expected": x[1], "got": y[1]})
         other = [d for d in diffs if d.get("request") and d["request"][0] in OTHER_OWNERS]
         core = [d for d in diffs if d not in other]
+        info["normalised_admin_nodeInfo_protocols"] = sum(1 for x in out if x[0][0] == "admin_nodeInfo")
         info["diffs_other_owner"] = len(other)
         info["diffs"] = len(core)
         v1 = dbversion(data)
         info["dbversion_unchanged"] = v0 == v1 and bool(v0)
-        ok = not core and rc == 0 and info["dbversion_unchanged"]
+        ok = not core and rc == 0 and info["dbversion_unchanged"] and info.get("go_after_rust_diffs") == 0 and info.get("go_after_rust_stop_exit") == 0
         info["pass"] = ok
         res["phases"][phase] = info
         res["pass"] = res["pass"] and ok

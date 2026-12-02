@@ -161,3 +161,72 @@ fn export_import_match_go() {
     assert_eq!(sha(&re), sha(&gf), "Go's re-export of the Rust-imported chain differs");
     let _ = std::fs::remove_dir_all(&work);
 }
+
+/// The TOML Go's own `dumpconfig` writes loads in the Rust binary, and every field the Rust
+/// `dumpconfig` writes has the value Go wrote (the fields the port supports).
+#[test]
+fn go_dumpconfig_loads() {
+    if skipped("go dumpconfig loads") {
+        return;
+    }
+    assert!(Path::new(GO_GETH).exists(), "Go oracle missing: {GO_GETH}");
+    let dir = tmp("dumpconfig");
+    std::fs::create_dir_all(&dir).unwrap();
+    let go = Command::new(GO_GETH)
+        .arg("--datadir")
+        .arg(dir.join("d"))
+        .args(["--networkid", "4242", "--cache", "1500", "--http", "--http.port", "9999", "--txpool.pricelimit", "7", "--nodiscover", "dumpconfig"])
+        .env("PRIVATE_CONFIG", "ignore")
+        .env("HOME", &dir)
+        .output()
+        .unwrap();
+    assert!(go.status.success(), "{}", String::from_utf8_lossy(&go.stderr));
+    let go_toml = dir.join("go.toml");
+    std::fs::write(&go_toml, &go.stdout).unwrap();
+    let rs = Command::new(env!("CARGO_BIN_EXE_geth")).arg("--config").arg(&go_toml).arg("--datadir").arg(dir.join("d")).arg("dumpconfig").env("PRIVATE_CONFIG", "ignore").env("HOME", &dir).output().unwrap();
+    assert!(rs.status.success(), "rust could not load Go's dumpconfig: {}", String::from_utf8_lossy(&rs.stderr));
+    let parse = |b: &[u8]| String::from_utf8_lossy(b).parse::<toml::Table>().expect("toml");
+    let (g, r) = (parse(&go.stdout), parse(&rs.stdout));
+    // every key the Rust dump has is in Go's dump with the same value
+    fn cmp(path: &str, g: &toml::Table, r: &toml::Table, checked: &mut usize) {
+        for (k, v) in r {
+            let gv = g.get(k).unwrap_or_else(|| panic!("{path}{k}: Rust writes a key Go does not"));
+            match (gv, v) {
+                (toml::Value::Table(gt), toml::Value::Table(rt)) => cmp(&format!("{path}{k}."), gt, rt, checked),
+                (a, b) if a.is_float() || b.is_float() => {
+                    assert_eq!(a.as_float(), b.as_float(), "{path}{k}");
+                    *checked += 1;
+                }
+                (a, b) => {
+                    assert_eq!(a, b, "{path}{k}");
+                    *checked += 1;
+                }
+            }
+        }
+    }
+    let mut checked = 0;
+    cmp("", &g, &r, &mut checked);
+    assert!(checked >= 36, "only {checked} values compared");
+    assert_eq!(r["Eth"]["NetworkId"].as_integer(), Some(4242));
+    assert_eq!(r["Node"]["HTTPPort"].as_integer(), Some(9999));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The write paths of the API (sendTransaction, signing, filters, txpool, resend) answer like Go
+/// on a copy of D2. The only methods that differ are the ones that need the miner's pending block
+/// (`pending` tag, no-gas estimation), which this port has no miner for (a listed gap): the
+/// expected list below must not grow.
+#[test]
+fn write_paths_match_go_except_pending() {
+    if skipped("write paths vs Go") {
+        return;
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/smoke_write_paths.py");
+    let out = Command::new("python3").arg(&script).arg(geth_dir()).output().expect("run python3");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let last = stdout.lines().last().unwrap_or("");
+    let v: serde_json::Value = serde_json::from_str(last).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    assert_eq!(v["compared"], 47, "{last}");
+    assert_eq!(v["diffs"], serde_json::json!(["eth_call", "eth_createAccessList", "eth_estimateGas", "eth_fillTransaction", "eth_getBalance", "eth_getBlockByNumber"]), "{}", String::from_utf8_lossy(&out.stderr));
+}
