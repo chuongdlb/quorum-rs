@@ -75,6 +75,24 @@ def clean(rec):
     return why
 
 
+def evaluate_mix(w, runs):
+    """deploy readiness of a mixed network (driver K-MIX-<engine>): not a footprint verdict"""
+    out = {"workload": w, "rows": [], "invalid_runs": []}
+    ok, digests = True, set()
+    for r in sorted(runs, key=lambda r: (r["pair"], r["impl"])):
+        f, rs = r.get("functional") or {}, r.get("restart") or {}
+        good = (not r.get("error") and f.get("all_mined") and f.get("same_on_all_nodes") and f.get("height_hash_mismatches") == 0
+                and rs.get("pass"))
+        ok = ok and bool(good)
+        digests.add(r.get("digest"))
+        out["rows"].append({"arrangement": r["impl"], "pair": r["pair"], "pass": bool(good), "error": bool(r.get("error")),
+                            "all_mined": f.get("all_mined"), "same_on_all_nodes": f.get("same_on_all_nodes"),
+                            "height_hash_mismatches": f.get("height_hash_mismatches"), "restart": rs})
+    arr = {r["impl"] for r in runs}
+    out["verdict"] = "PASS" if ok and len(digests) == 1 and arr >= {"goA-rustB", "rustA-goB"} else "FAIL"
+    return out
+
+
 def evaluate(w, runs):
     out = {"workload": w, "invalid_runs": [], "rows": []}
     go = [r for r in runs if r["impl"] == "go"]
@@ -144,11 +162,18 @@ def main():
     by = {}
     for r in runs:
         by.setdefault(r["workload"], []).append(r)
-    res = [evaluate(w, rs) for w, rs in sorted(by.items())]
+    res = [(evaluate_mix if w.startswith("K-MIX-") else evaluate)(w, rs) for w, rs in sorted(by.items())]
     lines = [f"# Footprint verdicts, session {session} (CRITERIA §3.5, container mode)", "",
              "| workload | metric | Go min | Go median | Rust max | Rust median | max(Rust)/min(Go) | median ratio | Go spread | verdict |",
              "|---|---|---|---|---|---|---|---|---|---|"]
-    for v in res:
+    for v in [x for x in res if x["workload"].startswith("K-MIX-")]:
+        for row in v["rows"]:
+            lines.append(f"| {v['workload']} | {row['arrangement']} pair {row['pair']} | mined {row['all_mined']} | same on all nodes "
+                         f"{row['same_on_all_nodes']} | hash mismatches {row['height_hash_mismatches']} | restart "
+                         f"{'PASS' if (row['restart'] or {}).get('pass') else 'FAIL'} | | | | {'PASS' if row['pass'] else 'FAIL'} |")
+        lines.append(f"| {v['workload']} | **mixed network** | | | | | | | | **{v['verdict']}** |")
+    res_f = [x for x in res if not x["workload"].startswith("K-MIX-")]
+    for v in res_f:
         for row in v["rows"]:
             if row["verdict"] == "-":
                 lines.append(f"| {v['workload']} | {row['metric']} | - | - | - | - | - | - | - | - |")

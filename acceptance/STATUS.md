@@ -17,6 +17,39 @@ scwallet, external), `multitenancy`, `tests` (fixture runners); `bin/` holds `ev
 `rlpdump`. There is no `geth` binary, so every C-COMPAT row and every node workload
 (W3–W6) cannot run yet. Worker-reported results do not count (CRITERIA 0.6); only rows with an Evidence entry were re-run by the auditor.
 
+## Deploy readiness (owner's Kubernetes cluster; kept current by the auditor)
+
+Asked for by the owner through the Lead on 2026-12-02. A **consensus** row is READY at a named
+commit only when, on the Linux image built from a clean checkout of that commit with `--locked`
+(`k8s/build-images.sh`):
+
+1. **Compat**: `compat/check.py` passes, inside Linux containers, on that consensus's data directories.
+2. **Interop**: the mixed Go/Rust interop row passes in both arrangements, run inside Linux containers (Linux Go reference binary against the Linux Rust image binary, `kbench-compat` runner).
+3. **Findings**: no open wrong-behaviour finding touches the consensus.
+4. **Mixed network**: the test-network manifests start a mixed network of that consensus locally and blocks are equal on all nodes. Here that is compose with the same images: driver `K-MIX-<engine>`, 2 Go + 2 Rust validators, both arrangements, with equal block hashes and functional digest on every node.
+5. **Restart and rollback**:
+   - a Rust node stopped and restarted keeps its data: compat phase C2, and the K-MIX restart of a Rust validator mid-run;
+   - a Rust node takes over a Go node's volume: compat phases B/C;
+   - a Go node takes over a Rust node's volume: compat phases D/E.
+
+A **feature** row is READY when the feature is wired and its interop row passes (both arrangements where the row has two).
+
+Columns 1–5 give the latest evidence. "mac" means run natively on macOS, which does not satisfy the Linux condition.
+
+| row | data dirs / row | 1 compat (Linux) | 2 interop both ways (Linux) | 3 open findings | 4 mixed net | 5 restart/rollback | status |
+|---|---|---|---|---|---|---|---|
+| Clique | D1 / I-CLIQUE | PASS D1 at f6a92aa | mac PASS both at c9ce3cd; Linux pending | none known | pending | D1 C2/D/E PASS (Linux, f6a92aa) | not yet: Linux rows, K-MIX |
+| IBFT | D3 / I-IBFT | pending | mac PASS both at c9ce3cd; Linux pending | none known | pending | pending | not yet |
+| QBFT (block-header validators) | D2, D7, D8, D9, D9b / I-QBFT | pending | mac PASS both at 70119e5; Linux pending | W-4 class (QBFT from block 1, Rust as first proposers) open | pending | pending | not yet |
+| QBFT, validators from contract | / I-QBFT-CONTRACT | n/a (no datadir) | W-4 open: swapped arrangement fails | W-4 | pending | pending | not ready: W-4 |
+| Raft | D4 / I-RAFT | mac PASS D4 at ff2a4ac (raft wired at ae75a39); Linux pending | pending at ff2a4ac (chain agent saw both fail) | I-RAFT failures reported by the Lead | n/a until a raft K-MIX exists | pending | not ready |
+| Private transactions (Tessera) | D5 / I-PRIV | PASS D5 at f6a92aa | mac PASS both at c9ce3cd (L-1 fixed) | none known | | | feature: Linux row pending |
+| Multiple private states | D6 / I-MPS | PASS D6 at f6a92aa | mac PASS both at c9ce3cd | none known | | | feature: Linux row pending |
+| Permissioning | | | | `--permissioned` refused at start (bin/geth/src/cmds.rs:470) | | | not wired |
+| Contract extension | | | | not judged yet | | | not judged |
+| qlight | | | | `--qlight.*` not parsed (clap rejects) | | | not wired |
+| Snap sync (Rust as syncer) | / I-SYNC-SNAP | | pending at ff2a4ac | Rust fast sync never finished at c9ce3cd (pivot moved every ~66 s for 15 min; Go control finished in 185 s) | | | not yet |
+
 ## Function
 
 ### Fixtures and unit vectors

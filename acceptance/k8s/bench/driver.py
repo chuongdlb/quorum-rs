@@ -13,6 +13,11 @@ Environment:
   RUST_NODES    comma list of the 4 Rust node pod hosts
   SRC_NODE      host of the Go node that serves the chain for K-SYNC
   WORKLOADS     default "K-W4 K-SYNC K-RPC K-NET-clique K-NET-ibft K-NET-qbft"
+                K-MIX-<clique|ibft|qbft>: deploy readiness (STATUS "Deploy readiness" (4), (5)):
+                one network of 2 Go + 2 Rust validators in both arrangements, under the K-NET
+                load; blocks and the functional digest must be equal on all nodes; one Rust
+                member is stopped and restarted on its datadir mid-run and must keep its data
+                and follow the network. Not a footprint workload.
   PAIRS         interleaved pairs per workload (default 5; the verdict needs >= MIN_PAIRS)
   TX_LIMIT      K-NET: first N of the 6,000 transactions (0 = all; smoke runs only)
   TX_RATE       K-NET: transactions per second (default 50)
@@ -279,7 +284,7 @@ def k_rpc(nodes, rec):
     rec["functional"] = {"answers": digest(answers), "transport_errors": len(errors)}
 
 
-def k_net(nodes, rec, engine):
+def k_net(nodes, rec, engine, restart=None):
     keys = inputs_json("net/keys.json")
     bkeys = inputs_json("bench/keys.json")
     with urllib.request.urlopen(f"{HUB}/inputs/bench/txs-w5.jsonl", timeout=600) as r:
@@ -320,10 +325,41 @@ def k_net(nodes, rec, engine):
     lo = min(heads)
     mism = sum(1 for hgt in range(0, lo + 1, max(1, lo // 200))
                if len({RPC(h).call("eth_getBlockByNumber", hex(hgt), False)["hash"] for h in nodes}) != 1)
-    for m in ms:
-        m.post("/stop", {"timeout": 60})
     rec["functional"] = {"all_mined": mined, "send_errors": stats["send_errors"], "digest": fds[0],
                          "same_on_all_nodes": all(f == fds[0] for f in fds), "height_hash_mismatches": mism}
+    if restart is not None:
+        rec["restart"] = restart_check(ms, nodes, restart, keys, engine)
+    for m in ms:
+        m.post("/stop", {"timeout": 60})
+
+
+def restart_check(ms, nodes, i, keys, engine):
+    """deploy readiness (5): node i is stopped and restarted on its own datadir while the other
+    three go on sealing; it must come back at or above its old head (its data kept) and then
+    follow the network, with the same block hashes as the others"""
+    h0 = int(RPC(nodes[i]).call("eth_blockNumber"), 16)
+    ms[i].post("/stop", {"timeout": 60})
+    time.sleep(10)
+    others = [h for j, h in enumerate(nodes) if j != i]
+    during = int(RPC(others[0]).call("eth_blockNumber"), 16)
+    addr = keys["nodes"][i]["address"]
+    start_node(ms[i], "node", geth_args(validator=addr, unlock=addr if engine == "clique" else None))
+    wait_rpc(nodes[i])
+    back = int(RPC(nodes[i]).call("eth_blockNumber"), 16)
+    target = int(RPC(others[0]).call("eth_blockNumber"), 16) + 5
+    end, cur = time.time() + 300, back
+    while time.time() < end:
+        cur = int(RPC(nodes[i]).call("eth_blockNumber"), 16)
+        if cur >= target:
+            break
+        time.sleep(1)
+    lo = min(int(RPC(h).call("eth_blockNumber"), 16) for h in nodes)
+    mism = sum(1 for hgt in range(max(0, h0 - 20), lo + 1)
+               if len({RPC(h).call("eth_getBlockByNumber", hex(hgt), False)["hash"] for h in nodes}) != 1)
+    out = {"node": nodes[i], "head_before_stop": h0, "network_head_while_down": during, "head_after_restart": back,
+           "caught_up_to": cur, "target": target, "hash_mismatches_after": mism}
+    out["pass"] = back >= h0 and cur >= target and mism == 0 and during > h0
+    return out
 
 
 def run_load(hosts, txs, keys):
@@ -473,6 +509,10 @@ def main():
     for w in WORKLOADS:
         for k in range(PAIRS):
             order = [("go", GO), ("rust", RUST)] if k % 2 == 0 else [("rust", RUST), ("go", GO)]
+            if w.startswith("K-MIX-"):
+                # one network of 2 Go + 2 Rust validators, both arrangements (validators 0,1 on
+                # one implementation, 2,3 on the other); a Rust member is restarted mid-run
+                order = [("goA-rustB", GO[:2] + RUST[2:4]), ("rustA-goB", RUST[:2] + GO[2:4])]
             for impl, nodes in order:
                 rec = {"session": SESSION, "workload": w, "pair": k, "impl": impl, "nodes": nodes, "error": None, "t0": time.time()}
                 log(f"{w} pair {k} {impl} start")
@@ -485,6 +525,8 @@ def main():
                         k_rpc(nodes, rec)
                     elif w.startswith("K-NET-"):
                         k_net(nodes, rec, w[len("K-NET-"):])
+                    elif w.startswith("K-MIX-"):
+                        k_net(nodes, rec, w[len("K-MIX-"):], restart=2 if impl == "goA-rustB" else 0)
                     else:
                         raise SystemExit("unknown workload " + w)
                 except Exception as e:
