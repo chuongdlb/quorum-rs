@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, Notify};
 
-fn future_exp() -> u64 {
+pub(crate) fn future_exp() -> u64 {
     (SystemTime::now() + Duration::from_secs(10 * 3600)).duration_since(UNIX_EPOCH).unwrap().as_secs()
 }
 
@@ -44,7 +44,7 @@ fn test_local() -> SocketAddr {
 }
 
 /// Go `dgramPipe`: a fake UDP socket that queues all sent datagrams.
-struct DgramPipe {
+pub(crate) struct DgramPipe {
     st: Mutex<(VecDeque<(SocketAddr, Vec<u8>)>, bool)>,
     notify: Notify,
     closing: Signal,
@@ -55,7 +55,7 @@ impl DgramPipe {
         Arc::new(DgramPipe { st: Mutex::new((VecDeque::new(), false)), notify: Notify::new(), closing: Signal::new() })
     }
 
-    async fn receive(&self) -> Result<(SocketAddr, Vec<u8>), DiscError> {
+    pub(crate) async fn receive(&self) -> Result<(SocketAddr, Vec<u8>), DiscError> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         loop {
             let notified = self.notify.notified();
@@ -71,6 +71,20 @@ impl DgramPipe {
             tokio::select! {
                 _ = notified => {}
                 _ = tokio::time::sleep_until(deadline) => return Err(DiscError::Timeout),
+            }
+        }
+    }
+}
+
+impl DgramPipe {
+    /// Like `UdpTest::wait_packet_out`, for use without a `UdpTest`: `None` once closed.
+    pub(crate) async fn receive_packet(&self) -> Option<(Packet, SocketAddr, Vec<u8>)> {
+        match self.receive().await {
+            Err(DiscError::Closed) => None,
+            Err(e) => panic!("packet receive error: {e}"),
+            Ok((to, data)) => {
+                let (p, _, hash) = v4wire::decode(&data).unwrap_or_else(|e| panic!("sent packet decode error: {}", e.err));
+                Some((p, to, hash))
             }
         }
     }
@@ -113,19 +127,19 @@ impl UdpConn for DgramPipe {
     }
 }
 
-struct UdpTest {
-    pipe: Arc<DgramPipe>,
-    table: super::Table,
-    db: Arc<DB>,
-    ln: Arc<LocalNode>,
-    udp: UdpV4,
-    sent: Vec<Vec<u8>>,
-    remotekey: PrivateKey,
-    remoteaddr: SocketAddr,
+pub(crate) struct UdpTest {
+    pub pipe: Arc<DgramPipe>,
+    pub table: super::Table,
+    pub db: Arc<DB>,
+    pub ln: Arc<LocalNode>,
+    pub udp: UdpV4,
+    pub sent: Vec<Vec<u8>>,
+    pub remotekey: PrivateKey,
+    pub remoteaddr: SocketAddr,
 }
 
 impl UdpTest {
-    async fn new() -> UdpTest {
+    pub(crate) async fn new() -> UdpTest {
         let pipe = DgramPipe::new();
         let localkey = generate_key();
         let db = Arc::new(DB::new_memory());
@@ -137,7 +151,7 @@ impl UdpTest {
         UdpTest { pipe, table, db, ln, udp, sent: vec![], remotekey: generate_key(), remoteaddr: "10.0.1.99:30303".parse().unwrap() }
     }
 
-    async fn close(&self) {
+    pub(crate) async fn close(&self) {
         self.udp.close().await;
         self.db.close();
     }
@@ -154,6 +168,15 @@ impl UdpTest {
         self.sent.push(enc.clone());
         let got = self.udp.handle_packet(addr, &enc).await.err();
         assert_eq!(got, want_error, "error mismatch");
+    }
+
+    /// Encodes `data` signed by `key` and hands it to the transport (Go `packetInFrom` with a nil
+    /// expected error); usable from a task that does not own the `UdpTest`.
+    pub(crate) async fn inject(udp: &UdpV4, key: &PrivateKey, addr: SocketAddr, data: Packet) {
+        let (enc, _) = v4wire::encode(key, &data).unwrap();
+        if let Err(e) = udp.handle_packet(addr, &enc).await {
+            panic!("error mismatch: got {e:?}, want nil");
+        }
     }
 
     /// Waits for a packet to be sent by the transport.

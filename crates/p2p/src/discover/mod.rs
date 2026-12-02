@@ -12,6 +12,8 @@ mod node;
 mod table_tests;
 #[cfg(test)]
 mod v4_udp_tests;
+#[cfg(test)]
+mod v4_lookup_tests;
 
 pub use node::DNode;
 pub use table::Table;
