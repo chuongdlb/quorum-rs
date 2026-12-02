@@ -39,6 +39,7 @@
 //! - [`signify`]: Go `crypto/signify`.
 
 mod ecdsa;
+pub mod ecies;
 
 pub use ecdsa::*;
 pub use quorum_common::{keccak256, keccak256_concat, Address, Hash, U256};
