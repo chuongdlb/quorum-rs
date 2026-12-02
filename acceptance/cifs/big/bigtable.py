@@ -2,7 +2,7 @@ import os,sys,glob,re
 MB=1048576
 R=sys.argv[1:]  # run tag globs, e.g. r1-go-local
 rows=[]
-for tag in sorted(glob.glob('runs/r*-*-*')+glob.glob('runs/c*-*-*')):
+for tag in sorted(glob.glob('runs/r*-*-*')+glob.glob('runs/c*-*-*')+glob.glob('runs/j*-*-*')):
     for d in sorted(glob.glob(tag+'/[0-9]*'), key=lambda p:int(re.search(r'/(\d+)',p.split('/')[-1] and '/'+p.split('/')[-1]).group(1))):
         try:
             m={}

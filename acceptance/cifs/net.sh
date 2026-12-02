@@ -11,7 +11,7 @@ case $cmd in
    -e POD_IP=172.30.0.$((10+n)) -e VERBOSITY=${VERBOSITY:-3} \
    -p 127.0.0.1:$((18544+n)):8545 \
    -v $D/cfg/v$n:/keys:ro -v $D/cfg/static-nodes.json:/config/static-nodes.json:ro \
-   -v $D/genesis.json:/etc/genesis/genesis.json:ro -v ${NODESH:-$D/node.sh}:/node.sh:ro \
+   -v ${GENESIS:-$D/genesis.json}:/etc/genesis/genesis.json:ro -v ${NODESH:-$D/node.sh}:/node.sh:ro \
    -v $vol:/data/quorum "$@" --entrypoint sh $img /node.sh ;;
  stop) docker stop -t ${3:-60} evmc-v$n >/dev/null ;;
  kill) docker kill evmc-v$n >/dev/null ;;

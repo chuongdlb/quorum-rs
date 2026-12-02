@@ -79,3 +79,21 @@ Memory samples are labelled with the binary's `web3_clientVersion` (`client` fil
 - The first Rust open of a database that Go closed gracefully replays Go's journal: about 46 MB of glibc heap (C++ LevelDB) and 2 s CPU, in the `geth init` process of the owner's script. It scales with the unflushed journal (Go's write buffer is 128 MiB at cache 1024).
 - Share stall (Samba paused 10/30/120 s mid-seal): steady-state sealing never touches the share synchronously (buffered writes only), no missed turn, no exit, no error, Go and Rust. A SIGTERM during the stall waits for the share (docker stop returns when it comes back; exit 0); start during the stall waits for the share.
 - Vanished client (connection cut, process unkillable in D state): the second mount is refused ("permission denied", the locks the server still holds) for about 200 s on Samba, Go 201 s and Rust 205 s. What Azure Files does is not known from this.
+
+## First open after Go, bloombits and eth_getLogs (2026-12-03, `results-2026-12-03/journal-*`, `getlogs-*`, `bloom-*`)
+
+Extra tools: `tailgen/` (sealed QBFT tail with real transactions on top of block N: modes `state`, `logs` = two event emitters, `bulk` = 62 KB
+transactions; Go `core.GenerateChain` + the real istanbul engine), `bloomtool/` (offline `dump` / `drop` / `count` of the bloombits index of a
+datadir, goleveldb), `big/mkjournal.sh`, `big/journalall.sh`, `big/oomfollow.sh`, `big/logq.py` + `big/logsrun.sh` (eth_getLogs battery with sha of
+each result), `big/nodeonce.sh`, `big/partial.sh`, `big/reorg.sh`, `big/sealcheck.sh`, `big/cmpall.sh`.
+
+- Journal worst case (Go-closed datadir with 66 MB / 143 MB `*.log`, owner's script, `--memory 1g|2g`, local and CIFS, Go and Rust): HTTP up in 1.2-3.1 s,
+  peak 169-388 MiB, no OOM. `geth init` opens with the minimum cache (4 MiB write buffer), so the journal is replayed in 4 MiB pieces there (Rust
+  `crates/ethdb/leveldb/db/db_impl.cc` `RecoverLogFile`, flush at `write_buffer_size`; Go `leveldb/db.go` `recoverJournal`). Without `geth init` the node
+  open replays up to the 192 MiB write buffer (Go 170 MiB anon, Rust 185 MiB); at a 160 MiB limit Rust was OOM-killed once, the journal was already
+  consumed, the second start came up in 1 s and Go opened the datadir.
+- Bloombits: with the indexer wired (`quorum_core::bloom_indexer::start_bloom_indexer`, `ChainBackend::with_bloom_indexer`) eth_getLogs over 2M blocks
+  takes 0.4-1.5 s instead of 25 s, results equal to Go (`getlogs-ra-*`). The index written by Rust is byte-identical to Go's (`bloomtool dump`), a catch-up
+  interrupted by SIGKILL can be continued by the other implementation (`bloom-partial-kill-continue.txt`), a reorg across sections gives identical datadirs
+  (`bloom-reorg.txt`); catch-up of 494 sections on an un-indexed 2M-block datadir: Rust 112 s / 538 MiB anon, Go 214 s / 1,362 MiB; sealing is not blocked
+  (`bloom-sealcheck-*.txt`). Timings were taken one container at a time on a shared host (host load1 40-65, Docker VM load1 1.6-2.7).

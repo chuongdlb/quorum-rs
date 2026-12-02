@@ -14,7 +14,7 @@ exec geth \
   --allow-insecure-unlock \
   --nat extip:$POD_IP \
   --verbosity 3 \
-  --istanbul.blockperiod 1 --mine --miner.threads 1 --miner.gasprice 0 --emitcheckpoints \
+  --istanbul.blockperiod 1 $NODE_EXTRA --mine --miner.threads 1 --miner.gasprice 0 --emitcheckpoints \
   --txpool.lifetime 0h10m0s \
   --syncmode full --nousb \
   --metrics --pprof --pprof.addr 0.0.0.0 --pprof.port 6060 \

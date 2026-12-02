@@ -1,0 +1,12 @@
+Rust 80959f3 (no bloom index), gold2 + 13,000-block tail, 1 CPU / 2 GB: query seconds count sha
+whole_E1                         25.90 s   672 logs cb22e802b671c305
+whole_E2                         25.11 s   672 logs 7f76e2944a363c4d
+whole_topic3                     25.25 s   192 logs 15625800d3d75c6a
+whole_topics_1or5_E1             24.93 s   192 logs fe7f8da4b1b26beb
+whole_all                       122.94 s  1344 logs cab29f3c5c1b594d
+narrow_2000001_2000200            0.01 s    18 logs fc5ef5f0e2ee452d
+narrow_E1_2002000_2003000         0.02 s    52 logs b61eda7f680d66b0
+cross_E2_2008000_2012500          0.05 s   234 logs 8e4fb56dc93b5643
+cross_topic2_2010000_latest       0.03 s    44 logs d4c9613866ed824c
+empty_range_1000_5000             0.05 s     0 logs 4f53cda18c2baa0c
+none_whole_unknown_topic         24.72 s     0 logs 4f53cda18c2baa0c

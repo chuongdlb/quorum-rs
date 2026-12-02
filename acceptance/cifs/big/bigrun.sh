@@ -28,10 +28,10 @@ for step in ${SEQ//,/ }; do
   static=$B/static-empty.json; [ $step = c ] && static=$B/static-peer.json
   if [ $IMPL = go ]; then pre=""; img=$GO; else pre="--user 0 -v $D/bin-rel/geth:/usr/local/bin/geth:ro"; img=quorum-rs-evmcifs:80959f3; fi
   ts=$(now)
-  docker run -d --name evmbig-$TAG --network evmcifs --ip 172.30.0.21 --cpus 1 --memory 2g --memory-swap 2g $pre \
+  docker run -d --name evmbig-$TAG --network evmcifs --ip 172.30.0.21 --cpus 1 --memory ${MEM:-2g} --memory-swap ${MEM:-2g} $pre \
     -e POD_IP=172.30.0.21 -p 127.0.0.1:18600:8545 \
     -v $D/cfg/v1:/keys:ro -v $static:/config/static-nodes.json:ro -v $D/genesis-prod.json:/etc/genesis/genesis.json:ro \
-    -v $B/node-bench.sh:/node.sh:ro -v $B/sampler.sh:/bench/sampler.sh:ro -v $L:/out -v $VOL:/data/quorum \
+    -v ${NODESCRIPT:-$B/node-bench.sh}:/node.sh:ro -v $B/sampler.sh:/bench/sampler.sh:ro -v $L:/out -v $VOL:/data/quorum \
     $DENV --entrypoint sh $img /node.sh >/dev/null
   th=""; hd=-1
   for s in $(seq 1 1800); do
@@ -46,6 +46,7 @@ for step in ${SEQ//,/ }; do
     perl -e 'select(undef,undef,undef,0.2)'
   done
   echo "step $i$step: ready (head=$hd) after $(python3 -c "print(round($th-$ts,1) if '$th' else None)") s from docker run"
+  [ -z "$th" ] && { th=$ts; echo "step $i$step: NOT READY: exit=$(docker inspect evmbig-$TAG --format '{{.State.ExitCode}} oom={{.State.OOMKilled}}')"; }
   python3 -c "
 import sys;sys.path.insert(0,'$D')
 from rpc import rpc

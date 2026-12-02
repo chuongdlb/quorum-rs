@@ -10,7 +10,7 @@ def ph(a,b):
     s=[r for r in rows if a<=r[0]<b]
     if not s: return 'n/a'
     return 'cur %.0f anon %.0f file %.0f MiB'%(max(x[1] for x in s)/MB,max(x[2] for x in s)/MB,max(x[3] for x in s)/MB)
-t0=marks['init_start']; ti=marks['init_end']; te=marks['exec']; tend=rows[-1][0]
+t0=marks['init_start']; ti=marks.get('init_end',rows[-1][0]); te=marks.get('exec',rows[-1][0]); tend=rows[-1][0]
 print(f"init {ti-t0:.1f}s (max {ph(t0,ti)}); cp steps {te-ti:.1f}s; geth run (max {ph(te,tend+1)})")
 print(f"cgroup memory.peak {rows[-1][4]/MB:.0f} MiB; max anon {max(r[2] for r in rows)/MB:.0f} MiB; max file(page cache) {max(r[3] for r in rows)/MB:.0f} MiB; final anon {rows[-1][2]/MB:.0f} MiB")
 ev=open(f'{L}/events').read().split() if os.path.exists(f'{L}/events') else []
