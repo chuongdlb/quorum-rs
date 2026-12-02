@@ -279,6 +279,9 @@ pub fn set_node_config(f: &Flags, cfg: &mut NodeConfig) -> Result<(), String> {
     if let Some(v) = f.lightkdf {
         cfg.use_lightweight_kdf = v;
     }
+    if f.nousb.is_some() {
+        log::warn!("Option nousb is deprecated and USB is deactivated by default. Use --usb to enable");
+    }
     if let Some(v) = f.usb {
         cfg.usb = v;
     }
@@ -456,7 +459,14 @@ pub fn set_eth_config(f: &Flags, cfg: &mut EthConfig) -> Result<(), String> {
         cfg.raft_port = v;
     }
     cfg.raft_join_existing = f.raftjoinexisting.map_or(false, |v| v > 0);
+    // Go `setIstanbul`
+    if f.istanbul_requesttimeout.is_some() {
+        log::warn!("WARNING: The flag --istanbul.requesttimeout is deprecated and will be removed in the future, please use ibft.requesttimeoutseconds on genesis file");
+    }
     cfg.istanbul_request_timeout = f.istanbul_requesttimeout;
+    if f.istanbul_blockperiod.is_some() {
+        log::warn!("WARNING: The flag --istanbul.blockperiod is deprecated and will be removed in the future, please use ibft.blockperiodseconds on genesis file");
+    }
     cfg.istanbul_block_period = f.istanbul_blockperiod;
     Ok(())
 }

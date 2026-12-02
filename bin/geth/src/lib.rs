@@ -5,4 +5,5 @@ pub mod cmds;
 pub mod config;
 pub mod ethereum;
 pub mod flags;
+pub mod monitoring;
 pub mod run;

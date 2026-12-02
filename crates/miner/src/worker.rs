@@ -1012,6 +1012,15 @@ impl WorkerCore {
         };
         env.header.gas_used = env.used_gas.get();
         env.txs.push(tx.clone());
+        quorum_log::emit_checkpoint(
+            quorum_log::TX_COMPLETED,
+            vec![
+                quorum_log::Value::Str("tx".into()),
+                quorum_log::Value::Str(tx.hash().hex()),
+                quorum_log::Value::Str("time".into()),
+                quorum_log::Value::Plain(format!("{:?}", txn_start.elapsed())),
+            ],
+        );
         log::debug!("Transaction completed tx={} time={:?}", short(&tx.hash()), txn_start.elapsed());
 
         // Quorum

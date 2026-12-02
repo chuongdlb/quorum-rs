@@ -15,6 +15,7 @@ quorum-vm = { path = "../vm" }
 quorum-core = { path = "../core" }
 quorum-consensus = { path = "../consensus" }
 quorum-trie = { path = "../trie" }
+quorum-log = { path = "../log" }
 log = "0.4"
 
 [dev-dependencies]

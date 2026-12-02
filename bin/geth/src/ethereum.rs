@@ -57,6 +57,30 @@ impl quorum_istanbul::ContractCaller for SelfClient {
     }
 }
 
+/// Go `setBFTConfig`: the genesis values override what the command line set (so a genesis
+/// `blockperiodseconds` wins over `--istanbul.blockperiod`, which only matters when the genesis has none).
+pub fn set_bft_config(icfg: &mut quorum_istanbul::Config, b: &quorum_params::BFTConfig) {
+    use quorum_istanbul::ProposerPolicy;
+    if b.block_period_seconds != 0 {
+        icfg.block_period = b.block_period_seconds;
+    }
+    if let Some(e) = b.empty_block_period_seconds {
+        icfg.empty_block_period = e;
+    }
+    if b.request_timeout_seconds != 0 {
+        icfg.request_timeout = b.request_timeout_seconds * 1000;
+    }
+    if b.epoch_length != 0 {
+        icfg.epoch = b.epoch_length;
+    }
+    if b.proposer_policy != 0 {
+        icfg.proposer_policy = ProposerPolicy::new(b.proposer_policy);
+    }
+    if b.ceil2_nby3_block.is_some() {
+        icfg.ceil2_nby3_block = b.ceil2_nby3_block;
+    }
+}
+
 /// Go `ethconfig.CreateConsensusEngine`.
 pub fn create_consensus_engine(node: &Node, chain_config: &mut ChainConfig, cfg: &EthConfig, db: Arc<dyn Database>, client: Arc<SelfClient>) -> Consensus {
     use quorum_istanbul::{Config as IstanbulConfig, ProposerPolicy};
@@ -86,26 +110,7 @@ pub fn create_consensus_engine(node: &Node, chain_config: &mut ChainConfig, cfg:
         );
         Consensus { engine: b.clone(), istanbul: Some(b), clique: None, ethash: None }
     };
-    let set_bft = |icfg: &mut IstanbulConfig, b: &quorum_params::BFTConfig| {
-        if b.block_period_seconds != 0 {
-            icfg.block_period = b.block_period_seconds;
-        }
-        if let Some(e) = b.empty_block_period_seconds {
-            icfg.empty_block_period = e;
-        }
-        if b.request_timeout_seconds != 0 {
-            icfg.request_timeout = b.request_timeout_seconds * 1000;
-        }
-        if b.epoch_length != 0 {
-            icfg.epoch = b.epoch_length;
-        }
-        if b.proposer_policy != 0 {
-            icfg.proposer_policy = ProposerPolicy::new(b.proposer_policy);
-        }
-        if b.ceil2_nby3_block.is_some() {
-            icfg.ceil2_nby3_block = b.ceil2_nby3_block;
-        }
-    };
+    let set_bft = set_bft_config;
     // If Istanbul is requested, set it up
     if let Some(i) = &chain_config.istanbul {
         log::warn!("WARNING: The attribute config.istanbul is deprecated and will be removed in the future, please use config.ibft on genesis file");
@@ -339,6 +344,10 @@ impl Ethereum {
         if !matches!(config.sync_mode.as_str(), "full" | "fast" | "snap") {
             return Err(format!("invalid sync mode {}", config.sync_mode));
         }
+        // Go `eth.New`: a miner gas price of zero (or below) is "sanitized" to the default (0 in Quorum)
+        if config.miner_gas_price.is_zero() {
+            log::warn!("Sanitizing invalid miner gas price provided={} updated={}", config.miner_gas_price, 0);
+        }
         if config.no_pruning && config.trie_dirty_cache > 0 {
             if config.snapshot_cache > 0 {
                 config.trie_clean_cache += config.trie_dirty_cache * 3 / 5;
@@ -360,7 +369,7 @@ impl Ethereum {
         match res.err {
             None => {}
             Some(SetupError::Compat(c)) => compat = Some(c),
-            Some(e) => return Err(format!("{e:?}")),
+            Some(e) => return Err(format!("{e}")),
         }
         let mut chain_config = res.config;
         let genesis_hash = res.hash;

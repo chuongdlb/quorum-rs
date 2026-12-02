@@ -51,7 +51,7 @@ pub fn init_genesis(f: &Flags, path: &str) -> i32 {
         };
         let res = quorum_core::genesis::setup_genesis_block(&db, Some(&mut genesis));
         if let Some(e) = res.err {
-            fatal(format!("Failed to write genesis block: {e:?}"));
+            fatal(format!("Failed to write genesis block: {e}"));
         }
         log::info!("Successfully wrote genesis state database={} hash={:?}", name, res.hash);
         let _ = node.close_database(&db);
@@ -248,6 +248,83 @@ pub fn export_chain(f: &Flags, file: &str, first: Option<u64>, last: Option<u64>
     0
 }
 
+/// Go `removeDB` (cmd/geth/dbcmd.go): asks, per database, whether to remove it. The answers are
+/// read from stdin one line per question; at the end of the input a question is a fatal `EOF`
+/// (as Go's prompter does), so a script has to feed `y` lines (`yes | geth removedb`).
+pub fn removedb(f: &Flags) -> i32 {
+    let (node, cfg) = make_config_node(f).unwrap_or_else(|e| fatal(e));
+    // Remove the full node state database
+    let path = node.resolve_path("chaindata");
+    if std::path::Path::new(&path).exists() {
+        confirm_and_remove_db(&path, "full node state database");
+    } else {
+        log::info!("Full node state database missing path={}", path);
+    }
+    // Remove the full node ancient database
+    let freezer = cfg.eth.database_freezer.clone();
+    let path = if freezer.is_empty() {
+        std::path::Path::new(&node.resolve_path("chaindata")).join("ancient").to_string_lossy().into_owned()
+    } else if !std::path::Path::new(&freezer).is_absolute() {
+        node.resolve_path(&freezer)
+    } else {
+        freezer
+    };
+    if std::path::Path::new(&path).exists() {
+        confirm_and_remove_db(&path, "full node ancient database");
+    } else {
+        log::info!("Full node ancient database missing path={}", path);
+    }
+    // Remove the light node database
+    let path = node.resolve_path("lightchaindata");
+    if std::path::Path::new(&path).exists() {
+        confirm_and_remove_db(&path, "light node database");
+    } else {
+        log::info!("Light node database missing path={}", path);
+    }
+    0
+}
+
+/// Go `prompt.Stdin.PromptConfirm` on a non-terminal stdin: the prompt goes to stdout, one line
+/// is read; an answer starting with `y`/`Y` confirms even when the line ended at the end of the
+/// input, any other answer is a refusal unless the read itself failed (`EOF`).
+fn prompt_confirm(prompt: &str) -> Result<bool, String> {
+    use std::io::{BufRead, Write};
+    print!("{prompt} [y/n] ");
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    let n = std::io::stdin().lock().read_line(&mut line).map_err(|e| e.to_string())?;
+    let at_eof = n == 0 || !line.ends_with('\n');
+    let input = line.trim();
+    if input.chars().next().map_or(false, |c| c.to_ascii_uppercase() == 'Y') {
+        return Ok(true);
+    }
+    if at_eof {
+        return Err("EOF".into());
+    }
+    Ok(false)
+}
+
+/// Go `confirmAndRemoveDB`: removes the files directly inside `database` (sub-folders stay).
+fn confirm_and_remove_db(database: &str, kind: &str) {
+    match prompt_confirm(&format!("Remove {kind} ({database})?")) {
+        Err(e) => fatal(e),
+        Ok(false) => log::info!("Database deletion skipped path={}", database),
+        Ok(true) => {
+            let start = std::time::Instant::now();
+            if let Ok(rd) = std::fs::read_dir(database) {
+                let mut names: Vec<_> = rd.flatten().collect();
+                names.sort_by_key(|e| e.file_name());
+                for e in names {
+                    if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                        let _ = std::fs::remove_file(e.path());
+                    }
+                }
+            }
+            log::info!("Database successfully deleted path={} elapsed={}", database, quorum_common::format::PrettyDuration(start.elapsed().into()));
+        }
+    }
+}
+
 pub fn version() -> i32 {
     println!("Geth");
     println!("Version: {}", quorum_params::VERSION_WITH_META);
@@ -269,6 +346,10 @@ pub fn geth(f: &Flags) -> i32 {
     use quorum_node::Lifecycle;
     let sigfd = install_signals();
     let (node, cfg) = make_config_node(f).unwrap_or_else(|e| fatal(e));
+    // Go `startNode`: `log.DoEmitCheckpoints = ctx.GlobalBool(utils.EmitCheckpointsFlag.Name)`
+    quorum_log::DO_EMIT_CHECKPOINTS.store(f.emitcheckpoints.unwrap_or(false), std::sync::atomic::Ordering::SeqCst);
+    // Go `prepare`: metrics export and the process metrics collector
+    crate::monitoring::setup_metrics(f);
     if let Err(e) = refuse_unported_flags(f, &cfg) {
         fatal(e);
     }
@@ -520,10 +601,7 @@ pub fn refuse_unported_flags(f: &Flags, cfg: &crate::config::GethConfig) -> Resu
 }
 
 /// The flags that are parsed but have no effect on a command that does not network (import).
-fn warn_unported_flags(f: &Flags, _cfg: &crate::config::GethConfig) {
-    if f.emitcheckpoints.unwrap_or(false) {
-        log::warn!("Ignoring flags that are not supported by this node: --emitcheckpoints");
-    }
+fn warn_unported_flags(_f: &Flags, _cfg: &crate::config::GethConfig) {
 }
 
 static SIGNAL_PIPE_WR: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);

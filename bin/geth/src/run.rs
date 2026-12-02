@@ -91,6 +91,11 @@ pub fn make_config_node(f: &Flags) -> Result<(Arc<Node>, GethConfig), String> {
 
 pub fn run(cli: Cli) -> i32 {
     setup_logging(&cli.flags);
+    // Go `app.Before`: debug.Setup (pprof server, profiles)
+    if let Err(e) = crate::monitoring::setup_debug(&cli.flags) {
+        eprintln!("{e}");
+        return 1;
+    }
     match &cli.command {
         Some(Command::Init { genesis }) => cmds::init_genesis(&cli.flags, genesis),
         Some(Command::Account { cmd }) => cmds::account(&cli.flags, cmd),
@@ -98,6 +103,7 @@ pub fn run(cli: Cli) -> i32 {
         Some(Command::Export { file, first, last }) => cmds::export_chain(&cli.flags, file, *first, *last),
         Some(Command::Version) => cmds::version(),
         Some(Command::Dumpconfig) => cmds::dumpconfig(&cli.flags),
+        Some(Command::Removedb) => cmds::removedb(&cli.flags),
         None => cmds::geth(&cli.flags),
     }
 }

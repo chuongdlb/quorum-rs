@@ -25,6 +25,7 @@ quorum-trie = { path = "../trie" }
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
+quorum-log = { path = "../log" }
 log = "0.4"
 num-bigint = "0.4"
 num-traits = "0.2"

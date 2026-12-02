@@ -40,6 +40,8 @@ pub enum Command {
     Version,
     /// Show configuration values in TOML
     Dumpconfig,
+    /// Remove blockchain and state databases
+    Removedb,
 }
 
 #[derive(Subcommand, Debug)]
@@ -279,6 +281,52 @@ pub struct Flags {
     pub vmodule: Option<String>,
     #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
     pub exitwhensynced: Option<bool>,
+    // ---- metrics (cmd/utils/flags.go) and profiling (internal/debug/flags.go)
+    #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub metrics: Option<bool>,
+    #[arg(long = "metrics.expensive", num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub metrics_expensive: Option<bool>,
+    #[arg(long = "metrics.addr")]
+    pub metrics_addr: Option<String>,
+    #[arg(long = "metrics.port")]
+    pub metrics_port: Option<i64>,
+    #[arg(long = "metrics.influxdb", num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub metrics_influxdb: Option<bool>,
+    #[arg(long = "metrics.influxdb.endpoint")]
+    pub metrics_influxdb_endpoint: Option<String>,
+    #[arg(long = "metrics.influxdb.database")]
+    pub metrics_influxdb_database: Option<String>,
+    #[arg(long = "metrics.influxdb.username")]
+    pub metrics_influxdb_username: Option<String>,
+    #[arg(long = "metrics.influxdb.password")]
+    pub metrics_influxdb_password: Option<String>,
+    #[arg(long = "metrics.influxdb.tags")]
+    pub metrics_influxdb_tags: Option<String>,
+    #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub pprof: Option<bool>,
+    #[arg(long = "pprof.addr")]
+    pub pprof_addr: Option<String>,
+    #[arg(long = "pprof.port")]
+    pub pprof_port: Option<i64>,
+    #[arg(long = "pprof.memprofilerate")]
+    pub pprof_memprofilerate: Option<i64>,
+    #[arg(long = "pprof.blockprofilerate")]
+    pub pprof_blockprofilerate: Option<i64>,
+    #[arg(long = "pprof.cpuprofile")]
+    pub pprof_cpuprofile: Option<String>,
+    #[arg(long)]
+    pub trace: Option<String>,
+    // deprecated spellings of the profiling flags (cmd/utils/flags_legacy.go / internal/debug)
+    #[arg(long)]
+    pub pprofport: Option<i64>,
+    #[arg(long)]
+    pub pprofaddr: Option<String>,
+    #[arg(long)]
+    pub memprofilerate: Option<i64>,
+    #[arg(long)]
+    pub blockprofilerate: Option<i64>,
+    #[arg(long)]
+    pub cpuprofile: Option<String>,
 }
 
 /// Go's flag package accepts `-flag` as well as `--flag`; clap needs the double dash.
