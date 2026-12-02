@@ -138,6 +138,8 @@ pub struct ChainBackend {
     gpo: Oracle,
     /// Quorum `pcore.ValidateNodeForTxn(b.nodeId, signedTx.From())` of `SendTx` (permissioned networks)
     send_tx_check: Option<SendTxCheck>,
+    /// Quorum QLight client: the RPC client of the server node (`EthAPIBackend.proxyClient`)
+    proxy: Option<Arc<dyn crate::tx_api::ProxyClient>>,
 }
 
 /// The check of `SendTx`: whether the sender of a transaction may send from this node.
@@ -150,7 +152,7 @@ impl ChainBackend {
             gpo.default = Some(cfg.miner_gas_price);
         }
         let gpo = Oracle::new(Arc::new(OracleAdapter(chain.clone())), gpo);
-        ChainBackend { chain, db, am, cfg, pool: None, pending: None, downloader: Arc::new(NoDownloader), gpo, send_tx_check: None }
+        ChainBackend { chain, db, am, cfg, pool: None, pending: None, downloader: Arc::new(NoDownloader), gpo, send_tx_check: None, proxy: None }
     }
 
     pub fn with_tx_pool(mut self, pool: Arc<dyn TxPool>) -> Self {
@@ -167,6 +169,12 @@ impl ChainBackend {
     /// the pool's validation, as that happens on every node.
     pub fn with_send_tx_check(mut self, f: SendTxCheck) -> Self {
         self.send_tx_check = Some(f);
+        self
+    }
+
+    /// Quorum QLight client: `EthAPIBackend.proxyClient`.
+    pub fn with_proxy_client(mut self, c: Arc<dyn crate::tx_api::ProxyClient>) -> Self {
+        self.proxy = Some(c);
         self
     }
 
@@ -550,6 +558,10 @@ impl Backend for ChainBackend {
     /// `IsPrivacyMarkerTransactionCreationEnabled`
     fn is_privacy_marker_transaction_creation_enabled(&self) -> bool {
         self.cfg.privacy_marker_enabled && self.chain.config().is_privacy_precompile_enabled(&self.chain.current_block().number())
+    }
+
+    fn proxy_client(&self) -> Option<Arc<dyn crate::tx_api::ProxyClient>> {
+        self.proxy.clone()
     }
 
     /// Go `StateAtTransaction` + `API.traceTx` (eth/tracers/api.go).

@@ -8,6 +8,30 @@ use quorum_ethapi::gasprice;
 use quorum_node::Config as NodeConfig;
 use std::time::Duration;
 
+/// Go `ethconfig.QuorumLightClient`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct QuorumLightClient {
+    pub use_: bool,
+    pub psi: String,
+    pub token_enabled: bool,
+    pub token_value: String,
+    pub token_management: String,
+    pub rpc_tls: bool,
+    pub rpc_tls_insecure_skip_verify: bool,
+    pub rpc_tls_ca_cert: String,
+    pub rpc_tls_cert: String,
+    pub rpc_tls_key: String,
+    pub server_node: String,
+    pub server_node_rpc: String,
+}
+
+impl QuorumLightClient {
+    /// Go `QuorumLightClient.Enabled`.
+    pub fn enabled(&self) -> bool {
+        self.use_
+    }
+}
+
 /// The part of Go `ethconfig.Config` that this node uses.
 #[derive(Clone)]
 pub struct EthConfig {
@@ -57,6 +81,10 @@ pub struct EthConfig {
     pub istanbul_request_timeout: Option<u64>,
     pub istanbul_block_period: Option<u64>,
     pub permissioned: bool,
+    /// Go `QuorumLightServer`
+    pub quorum_light_server: bool,
+    /// Go `QuorumLightClient`
+    pub quorum_light_client: QuorumLightClient,
 }
 
 impl Default for EthConfig {
@@ -106,6 +134,8 @@ impl Default for EthConfig {
             istanbul_request_timeout: None,
             istanbul_block_period: None,
             permissioned: false,
+            quorum_light_server: false,
+            quorum_light_client: QuorumLightClient::default(),
         }
     }
 }
@@ -297,6 +327,182 @@ pub fn set_node_config(f: &Flags, cfg: &mut NodeConfig) -> Result<(), String> {
         cfg.enable_multitenancy = v;
     }
     Ok(())
+}
+
+/// Go `setNodeKey` of `SetQP2PConfig` (`SetP2PConfig` has the same for the main server).
+fn qp2p_node_key(f: &Flags) -> Result<Option<quorum_crypto::PrivateKey>, String> {
+    match (&f.nodekey, &f.nodekeyhex) {
+        (Some(_), Some(_)) => Err("Options \"nodekey\" and \"nodekeyhex\" are mutually exclusive".into()),
+        (Some(file), None) => Ok(Some(quorum_crypto::load_ecdsa(file).map_err(|e| format!("Option \"nodekey\": {e}"))?)),
+        (None, Some(hexkey)) => Ok(Some(quorum_crypto::hex_to_ecdsa(hexkey).map_err(|e| format!("Option \"nodekeyhex\": {e}"))?)),
+        _ => Ok(None),
+    }
+}
+
+/// Go `SetQP2PConfig`.
+fn set_qp2p_config(f: &Flags, cfg: &mut quorum_p2p::server::Config) -> Result<(), String> {
+    if let Some(k) = qp2p_node_key(f)? {
+        cfg.private_key = Some(k);
+    }
+    cfg.nat = None;
+    if let Some(p) = f.qlight_server_p2p_port {
+        cfg.listen_addr = format!(":{p}");
+    }
+    cfg.enable_node_permission = f.qlight_server_p2p_permissioning.is_some();
+    cfg.max_peers = 10;
+    if let Some(n) = f.qlight_server_p2p_maxpeers {
+        cfg.max_peers = n.max(0) as usize;
+    }
+    if let Some(nr) = &f.qlight_server_p2p_netrestrict {
+        if !nr.is_empty() {
+            cfg.net_restrict = Some(quorum_p2p::netutil::Netlist::parse(nr).map_err(|e| format!("Option \"qlight.server.p2p.netrestrict\": {e}"))?);
+        }
+    }
+    cfg.max_pending_peers = 0;
+    cfg.no_discovery = true;
+    cfg.discovery_v5 = false;
+    cfg.no_dial = true;
+    Ok(())
+}
+
+/// Go `SetQLightConfig`.
+pub fn set_qlight_config(f: &Flags, node: &mut NodeConfig, eth: &mut EthConfig) -> Result<(), String> {
+    use quorum_p2p::qlight_transport as qt;
+    // `SetNodeConfig` applied the qlight p2p settings to a QP2P read from the config file
+    if let Some(q) = node.qp2p.as_mut() {
+        set_qp2p_config(f, q)?;
+    }
+    if f.qlight_server.is_some() {
+        eth.quorum_light_server = f.qlight_server.unwrap_or(false);
+    }
+    if eth.quorum_light_server {
+        if node.qp2p.is_none() {
+            let mut q = quorum_p2p::server::Config { listen_addr: ":30305".into(), max_peers: 10, nat: None, no_dial: true, no_discovery: true, ..Default::default() };
+            set_qp2p_config(f, &mut q)?;
+            node.qp2p = Some(q);
+        }
+        // Go `stack.QServer().SetNewTransportFunc(p2p.NewQlightServerTransport)` (makeConfigNode)
+        if let Some(q) = node.qp2p.as_mut() {
+            q.new_transport = Some(std::sync::Arc::new(|c, d| Box::pin(qt::new_qlight_server_transport(c, d))));
+        }
+    } else {
+        node.qp2p = None;
+    }
+
+    let mut c = QuorumLightClient::default();
+    if f.qlight_client.is_some() {
+        c.use_ = f.qlight_client.unwrap_or(false);
+    }
+    c.psi = "private".into();
+    if let Some(v) = &f.qlight_client_psi {
+        c.psi = v.clone();
+    }
+    if f.qlight_client_token_enabled.is_some() {
+        c.token_enabled = f.qlight_client_token_enabled.unwrap_or(false);
+    }
+    if let Some(v) = &f.qlight_client_token_value {
+        c.token_value = v.clone();
+    }
+    c.token_management = "client-security-plugin".into();
+    if let Some(v) = &f.qlight_client_token_management {
+        c.token_management = v.clone();
+    }
+    if !matches!(c.token_management.as_str(), "none" | "external" | "client-security-plugin") {
+        return Err(format!("Invalid value specified '{}' for flag '{}'.", c.token_management, "qlight.client.token.management"));
+    }
+    if f.qlight_client_rpc_tls.is_some() {
+        c.rpc_tls = f.qlight_client_rpc_tls.unwrap_or(false);
+    }
+    if let Some(v) = &f.qlight_client_rpc_tls_cacert {
+        c.rpc_tls_ca_cert = v.clone();
+    }
+    if f.qlight_client_rpc_tls_insecureskipverify.is_some() {
+        c.rpc_tls_insecure_skip_verify = f.qlight_client_rpc_tls_insecureskipverify.unwrap_or(false);
+    }
+    match (&f.qlight_client_rpc_tls_cert, &f.qlight_client_rpc_tls_key) {
+        (Some(cert), Some(key)) => {
+            c.rpc_tls_cert = cert.clone();
+            c.rpc_tls_key = key.clone();
+        }
+        (Some(_), None) => return Err("'qlight.client.rpc.tls.cert' specified without specifying 'qlight.client.rpc.tls.key'".into()),
+        (None, Some(_)) => return Err("'qlight.client.rpc.tls.key' specified without specifying 'qlight.client.rpc.tls.cert'".into()),
+        (None, None) => {}
+    }
+    if let Some(v) = &f.qlight_client_servernoderpc {
+        c.server_node_rpc = v.clone();
+    }
+    if let Some(v) = &f.qlight_client_servernode {
+        c.server_node = v.clone();
+    }
+    if c.enabled() {
+        if f.mine.unwrap_or(false) {
+            return Err("QLight clients do not support mining".into());
+        }
+        if c.server_node.is_empty() {
+            return Err("Please specify the 'qlight.client.serverNode' when running a qlight client.".into());
+        }
+        if c.server_node_rpc.is_empty() {
+            return Err("Please specify the 'qlight.client.serverNodeRPC' when running a qlight client.".into());
+        }
+        // Go `enode.MustParse`
+        let n = quorum_p2p::enode::parse_v4(&c.server_node).unwrap_or_else(|e| panic!("{e}"));
+        node.p2p.static_nodes = vec![n];
+        log::info!("The node is configured to run as a qlight client. 'maxpeers' is overridden to `1` and the P2P listener is disabled.");
+        node.p2p.max_peers = 1;
+        // force the qlight client node to disable the local P2P listener
+        node.p2p.listen_addr = String::new();
+        // Go `stack.Server().SetNewTransportFunc(p2p.NewQlightClientTransport)` (makeConfigNode)
+        node.p2p.new_transport = Some(std::sync::Arc::new(|c, d| Box::pin(qt::new_qlight_client_transport(c, d))));
+    }
+    eth.quorum_light_client = c;
+    Ok(())
+}
+
+/// Go `readQLightClientTLSConfig`.
+pub fn read_qlight_client_tls_config(f: &Flags) -> Result<Option<quorum_qlight::TlsConfigs>, String> {
+    if f.qlight_tls.is_none() {
+        return Ok(None);
+    }
+    let Some(ca) = &f.qlight_tls_cacerts else {
+        return Err("QLight tls flag is set but no client certificate authorities has been provided".into());
+    };
+    let server_name = {
+        let n = quorum_p2p::enode::parse_v4(f.qlight_client_servernode.as_deref().unwrap_or("")).unwrap_or_else(|e| panic!("{e}"));
+        n.ip().map(|i| i.to_string()).unwrap_or_else(|| "<nil>".into())
+    };
+    quorum_qlight::new_tls_config(&quorum_qlight::TlsConfig {
+        ca_cert_file_name: ca.clone(),
+        cert_file_name: f.qlight_tls_cert.clone().unwrap_or_default(),
+        key_file_name: f.qlight_tls_key.clone().unwrap_or_default(),
+        server_name,
+        cipher_suites: f.qlight_tls_ciphersuites.clone().unwrap_or_default(),
+        ..Default::default()
+    })
+    .map(Some)
+    .map_err(|e| format!("Unable to load the specified tls configuration: {e}"))
+}
+
+/// Go `readQLightServerTLSConfig`.
+pub fn read_qlight_server_tls_config(f: &Flags) -> Result<Option<quorum_qlight::TlsConfigs>, String> {
+    if f.qlight_tls.is_none() {
+        return Ok(None);
+    }
+    if f.qlight_tls_cert.is_none() {
+        return Err("QLight TLS is enabled but no server certificate has been provided".into());
+    }
+    if f.qlight_tls_key.is_none() {
+        return Err("QLight TLS is enabled but no server key has been provided".into());
+    }
+    quorum_qlight::new_tls_config(&quorum_qlight::TlsConfig {
+        cert_file_name: f.qlight_tls_cert.clone().unwrap_or_default(),
+        key_file_name: f.qlight_tls_key.clone().unwrap_or_default(),
+        client_ca_cert_file_name: f.qlight_tls_cacerts.clone().unwrap_or_default(),
+        client_auth: f.qlight_tls_clientauth.unwrap_or(0) as i32,
+        cipher_suites: f.qlight_tls_ciphersuites.clone().unwrap_or_default(),
+        ..Default::default()
+    })
+    .map(Some)
+    .map_err(|e| format!("QLight TLS - unable to read server tls configuration: {e}"))
 }
 
 /// Go `SetEthConfig` (the supported part).

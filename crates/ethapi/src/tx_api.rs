@@ -219,6 +219,15 @@ pub struct PublicTransactionPoolApi {
     proxy: Option<Arc<dyn ProxyClient>>,
 }
 
+/// The result of a proxied `eth_fillTransaction` / `eth_signTransaction`: Go decodes the JSON into a
+/// `SignTransactionResult`; here the transaction is read from the `raw` field.
+pub fn sign_result_of(v: Value) -> Result<SignTransactionResult, ApiError> {
+    let raw = v.get("raw").and_then(|r| r.as_str()).ok_or_else(|| err("proxy: missing raw transaction in the result"))?;
+    let raw = hexutil::decode(raw).map_err(|e| err(e.to_string()))?;
+    let tx = Transaction::unmarshal_binary(&raw).map_err(|e| err(e.to_string()))?;
+    Ok(SignTransactionResult { raw: Bytes(raw), tx })
+}
+
 /// The `rpc.Client` of `ProxyAPISupport.ProxyClient()`.
 pub trait ProxyClient: Send + Sync {
     /// `CallContext(ctx, &result, method, args)`; the result is the raw JSON answer.
@@ -505,6 +514,10 @@ impl PublicTransactionPoolApi {
     /// `FillTransaction` fills the defaults (nonce, gas, gasPrice) on a given unsigned
     /// transaction, and returns it to the caller for further processing (signing + broadcast)
     pub fn fill_transaction(&self, ctx: &CallContext, mut args: SendTxArgs) -> Result<SignTransactionResult, ApiError> {
+        if let Some(p) = &self.proxy {
+            log::info!("QLight - proxy enabled");
+            return sign_result_of(p.call("eth_fillTransaction", vec![serde_json::to_value(&args).expect("args")])?);
+        }
         // Set some sanity defaults and terminate on failure
         set_defaults(ctx, &*self.b, &mut args)?;
         // Assemble the transaction and obtain rlp
@@ -564,6 +577,11 @@ impl PublicTransactionPoolApi {
     /// PTM generated hash, intended to be used in the Input field of a Privacy Marker
     /// Transaction
     pub fn distribute_private_transaction(&self, ctx: &CallContext, encoded_tx: Bytes, mut args: SendRawTxArgs) -> Result<String, ApiError> {
+        if let Some(p) = &self.proxy {
+            log::info!("QLight - proxy enabled");
+            let v = p.call("eth_distributePrivateTransaction", vec![serde_json::to_value(&encoded_tx).expect("bytes"), serde_json::to_value(&args).expect("args")])?;
+            return serde_json::from_value(v).map_err(|e| err(e.to_string()));
+        }
         log::info!("distributing raw private tx");
 
         let tx = Transaction::decode_rlp(&mut &encoded_tx.0[..]).map_err(|e| err(e.to_string()))?;
@@ -593,6 +611,11 @@ impl PublicTransactionPoolApi {
     /// value will be 27 or 28 for legacy reasons. The account associated with addr must be
     /// unlocked.
     pub fn sign_data(&self, addr: Address, data: Bytes) -> Result<Bytes, ApiError> {
+        if let Some(p) = &self.proxy {
+            log::info!("QLight - proxy enabled");
+            let v = p.call("eth_sign", vec![serde_json::to_value(addr).expect("addr"), serde_json::to_value(&data).expect("bytes")])?;
+            return serde_json::from_value(v).map_err(|e| err(e.to_string()));
+        }
         // Look up the wallet containing the requested signer
         let account = Account { address: addr, url: Default::default() };
         let wallet = self.b.account_manager().find(&account).map_err(|e| err(e.to_string()))?;
@@ -608,8 +631,9 @@ impl PublicTransactionPoolApi {
     /// needs to have the private key of the account corresponding with the given from address
     /// and it needs to be unlocked.
     pub fn sign_transaction(&self, ctx: &CallContext, mut args: SendTxArgs) -> Result<SignTransactionResult, ApiError> {
-        if self.proxy.is_some() {
-            // not forwarded by the Go proxy API: the embedded implementation is used
+        if let Some(p) = &self.proxy {
+            log::info!("QLight - proxy enabled");
+            return sign_result_of(p.call("eth_signTransaction", vec![serde_json::to_value(&args).expect("args")])?);
         }
         if args.gas.is_none() {
             return Err(err("gas not specified"));
@@ -665,6 +689,11 @@ impl PublicTransactionPoolApi {
     /// `Resend` accepts an existing transaction and a new gas price and limit. It will remove
     /// the given transaction from the pool and reinsert it with the new gas price and limit.
     pub fn resend(&self, ctx: &CallContext, mut send_args: SendTxArgs, gas_price: Option<Big>, gas_limit: Option<Uint64>) -> Result<Hash, ApiError> {
+        if let Some(p) = &self.proxy {
+            log::info!("QLight - proxy enabled");
+            let v = p.call("eth_resend", vec![serde_json::to_value(&send_args).expect("args"), serde_json::to_value(&gas_price).expect("price"), serde_json::to_value(&gas_limit).expect("limit")])?;
+            return serde_json::from_value(v).map_err(|e| err(e.to_string()));
+        }
         if send_args.nonce.is_none() {
             return Err(err("missing transaction nonce in transaction spec"));
         }
@@ -720,6 +749,11 @@ impl PublicTransactionPoolApi {
     /// when a transaction is submitted to the transaction pool, it will be called with a POST
     /// request containing either `{"error": "error message"}` or `{"txHash": "0x..."}`.
     pub fn send_transaction_async(&self, ctx: &CallContext, args: AsyncSendTxArgs) -> Result<Hash, ApiError> {
+        if let Some(p) = &self.proxy {
+            log::info!("QLight - proxy enabled");
+            let v = p.call("eth_sendTransactionAsync", vec![serde_json::to_value(&args).expect("args")])?;
+            return serde_json::from_value(v).map_err(|e| err(e.to_string()));
+        }
         // at most 100 concurrent requests
         static IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         if IN_FLIGHT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 100 {

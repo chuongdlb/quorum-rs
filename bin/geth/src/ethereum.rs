@@ -216,6 +216,43 @@ pub struct Ethereum {
     consensus_service_pending_logs_feed: Arc<quorum_core::feed::Feed<Vec<quorum_types::Log>>>,
     /// the forwarder of the downloader's events to the miner
     downloader_sub: Mutex<Option<quorum_core::feed::Subscription<DownloaderEvent>>>,
+    /// Go `qlightServerHandler` (`--qlight.server`)
+    qlight_server_handler: Option<Arc<Handler>>,
+    /// the RPC client of the server node (qlight client, Go `APIBackend.proxyClient`)
+    qlight_rpc_client: Option<quorum_rpc::Client>,
+}
+
+/// The RPC client of a qlight client's server node as the API backend's proxy and the caching
+/// private transaction manager's RPC caller (Go uses the `*rpc.Client` for both). The calls are
+/// made on the node's runtime and awaited by the calling thread.
+pub struct RpcProxy {
+    client: quorum_rpc::Client,
+    handle: tokio::runtime::Handle,
+}
+
+impl RpcProxy {
+    fn call_blocking(&self, method: &str, args: Vec<serde_json::Value>) -> Result<serde_json::Value, quorum_rpc::Error> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (c, m) = (self.client.clone(), method.to_string());
+        self.handle.spawn(async move {
+            let _ = tx.send(c.call::<serde_json::Value, _>(&m, args).await);
+        });
+        // the caller can be a worker of the node's runtime (an RPC handler): hand its queue (the spawned task sits in its
+        // LIFO slot, which other workers cannot steal) to another worker while waiting
+        tokio::task::block_in_place(|| rx.recv()).map_err(|_| quorum_rpc::Error::Other("rpc client closed".into()))?
+    }
+}
+
+impl quorum_ethapi::tx_api::ProxyClient for RpcProxy {
+    fn call(&self, method: &str, args: Vec<serde_json::Value>) -> Result<serde_json::Value, quorum_ethapi::backend::ApiError> {
+        self.call_blocking(method, args)
+    }
+}
+
+impl quorum_private::RpcClientCaller for RpcProxy {
+    fn call(&self, method: &str, args: Vec<serde_json::Value>) -> Result<serde_json::Value, String> {
+        self.call_blocking(method, args).map_err(|e| e.to_string())
+    }
 }
 
 /// The `Downloader` of the API (`eth_syncing`) over the eth handler's downloader.
@@ -535,6 +572,8 @@ impl Ethereum {
         // the protocol manager (Go `newHandler`) and its protocols
         let mut handler = None;
         let mut downloader_sub = None;
+        let mut qlight_server_handler: Option<Arc<Handler>> = None;
+        let mut qlight_rpc_client: Option<quorum_rpc::Client> = None;
         if network {
             let rt = node.runtime_handle();
             let _guard = rt.enter();
@@ -552,7 +591,8 @@ impl Ethereum {
             } else {
                 ConsensusAlgorithm::Unknown
             };
-            let h = Handler::new(HandlerConfig {
+            // Go `handlerConfig`; `with_mined` is the main handler's subscription to the blocks the miner seals
+            let hcfg = |with_mined: bool| HandlerConfig {
                 database: chain_db.clone(),
                 chain: blockchain.clone(),
                 tx_pool: tx_pool.clone() as Arc<dyn quorum_eth::handler::TxPool>,
@@ -564,14 +604,102 @@ impl Ethereum {
                 consensus_handler: consensus.istanbul.clone().map(|b| b as Arc<dyn quorum_consensus::Handler>),
                 consensus_algorithm: algo,
                 quorum_protocol: Some(consensus.engine.protocol()),
-                mined_blocks: Some(miner.subscribe_mined_blocks()),
+                mined_blocks: if with_mined { Some(miner.subscribe_mined_blocks()) } else { None },
                 // Quorum `core.SetSyncStatus()` of the downloader (permission)
                 sync_status_hook: Some(Arc::new(|| crate::permission_service::core().set_sync_status())),
-            })
-            .map_err(|e| format!("Failed to create the protocol manager: {e}"))?;
-            // Go `Ethereum.Protocols`: snap is served when the snapshot cache is on
-            let protocols = h.protocols(None, None, config.snapshot_cache > 0).map_err(|e| format!("Failed to create the protocols: {e}"))?;
+            };
+            let qc = &config.quorum_light_client;
+            let h = if qc.enabled() {
+                // Quorum qlight client (Go `eth.New`)
+                let caching = quorum_private::qlight_caching_proxy().ok_or_else(|| "the qlight client needs the caching private transaction manager".to_string())?;
+                let cache = quorum_qlight::ClientCache::new(chain_db.clone(), caching.clone());
+                let token_holder = if qc.token_enabled {
+                    match qc.token_management.as_str() {
+                        // the token manager plugin is not ported: the holder is the plugin-less one
+                        "client-security-plugin" => {
+                            log::info!("Starting qlight client with auth token enabled without external API and token from argument, plugin has to be provided");
+                            let t = quorum_qlight::TokenHolder::new(&qc.psi);
+                            t.set_current_token(&qc.token_value);
+                            Some(t)
+                        }
+                        "none" => {
+                            log::warn!("Starting qlight client with auth token enabled but without a token management strategy. This is for development purposes only.");
+                            let t = quorum_qlight::TokenHolder::new(&qc.psi);
+                            t.set_current_token(&qc.token_value);
+                            Some(t)
+                        }
+                        "external" => {
+                            log::info!("Starting qlight client with auth token enabled and `external` token management strategy.");
+                            Some(quorum_qlight::TokenHolder::new(&qc.psi))
+                        }
+                        other => return Err(format!("Invalid value {other} for `qlight.client.token.management`")),
+                    }
+                } else {
+                    None
+                };
+                let h = Handler::new_qlight_client(hcfg(false), quorum_eth::handler_qlight::QLightClientConfig { psi: qc.psi.clone(), private_client_cache: cache.clone(), token_holder: token_holder.clone() })
+                    .map_err(|e| format!("Failed to create the protocol manager: {e}"))?;
+                blockchain.set_private_state_root_hash_validator(Some(cache));
+                // the RPC client of the server node: the API backend proxies the signing and sending calls to it
+                let client = rt
+                    .block_on(async {
+                        let c = if qc.rpc_tls {
+                            let tls = quorum_qlight::new_tls_config(&quorum_qlight::TlsConfig {
+                                insecure_skip_verify: qc.rpc_tls_insecure_skip_verify,
+                                ca_cert_file_name: qc.rpc_tls_ca_cert.clone(),
+                                cert_file_name: qc.rpc_tls_cert.clone(),
+                                key_file_name: qc.rpc_tls_key.clone(),
+                                ..Default::default()
+                            })?;
+                            let hc = quorum_rpc::http::HttpClient::with_tls_config((*tls.client).clone());
+                            quorum_rpc::http::dial_http_with_client(&qc.server_node_rpc, hc).await.map_err(|e| e.to_string())?
+                        } else {
+                            quorum_rpc::client::dial(&qc.server_node_rpc).await.map_err(|e| e.to_string())?
+                        };
+                        Ok::<_, String>(c)
+                    })?;
+                let client = match &token_holder {
+                    Some(t) if qc.token_enabled => {
+                        let t = t.clone();
+                        client.with_http_credentials(Arc::new(move |_| Ok(t.http_credentials_provider())))
+                    }
+                    _ => client,
+                };
+                let client = if !qc.psi.is_empty() { client.with_psi(quorum_types::PrivateStateIdentifier(qc.psi.clone())) } else { client };
+                let proxy = Arc::new(RpcProxy { client: client.clone(), handle: rt.clone() });
+                // Go: `private.P.(HasRPCClient).SetRPCClient(proxyClient)`
+                caching.set_rpc_client_caller(proxy.clone());
+                backend = backend.with_proxy_client(proxy);
+                qlight_rpc_client = Some(client);
+                h
+            } else {
+                let h = Handler::new(hcfg(true)).map_err(|e| format!("Failed to create the protocol manager: {e}"))?;
+                if config.quorum_light_server {
+                    let node2 = node.clone();
+                    let auth_provider = quorum_qlight::new_auth_provider(
+                        blockchain.private_state_manager(),
+                        Some(Arc::new(move || node2.get_security_supports().ok().and_then(|(_, a)| a)) as quorum_qlight::AuthManagerProvider),
+                    );
+                    let ptm = quorum_private::p().ok_or_else(|| "private transaction manager is not initialised".to_string())?;
+                    let qh = Handler::new_qlight_server(
+                        hcfg(false),
+                        quorum_eth::handler_qlight::QLightServerConfig {
+                            auth_provider,
+                            private_block_data_resolver: quorum_qlight::new_private_block_data_resolver(blockchain.private_state_manager(), ptm),
+                        },
+                    )
+                    .map_err(|e| format!("Failed to create the protocol manager: {e}"))?;
+                    qlight_server_handler = Some(qh);
+                }
+                h
+            };
+            // Go `Ethereum.Protocols`: a qlight client speaks the qlight protocol only; snap is served when the snapshot cache is on
+            let protocols = if qc.enabled() { h.qlight_client_protocols(None) } else { h.protocols(None, None, config.snapshot_cache > 0).map_err(|e| format!("Failed to create the protocols: {e}"))? };
             node.register_protocols(protocols);
+            // Go `stack.RegisterQProtocols(eth.QProtocols())`
+            if let Some(qh) = &qlight_server_handler {
+                node.register_q_protocols(qh.qlight_server_protocols(None));
+            }
             backend = backend.with_downloader(Arc::new(DownloaderProgress(h.downloader.clone())));
             // the miner follows the downloader's events (Go: the event mux)
             let (rx, sub) = h.downloader.events.subscribe();
@@ -607,6 +735,8 @@ impl Ethereum {
             handler,
             consensus_service_pending_logs_feed,
             downloader_sub: Mutex::new(downloader_sub),
+            qlight_server_handler,
+            qlight_rpc_client,
         }))
     }
 
@@ -625,6 +755,16 @@ impl Ethereum {
                 version: "1.0".to_string(),
                 service: quorum_eth::downloader::api::PublicDownloaderApi::new(h.downloader.clone()).service(),
                 public: true,
+            });
+        }
+        // Go `QLightClientAPIs`: only with the token enabled and managed `external`
+        let qc = &self.config.quorum_light_client;
+        if let (true, true, Some(h)) = (qc.enabled() && qc.token_enabled && qc.token_management == "external", true, &self.handler) {
+            apis.push(quorum_rpc::Api {
+                namespace: "qlight".to_string(),
+                version: "1.0".to_string(),
+                service: quorum_qlight::PrivateQLightApi::new(h.qlight_peer_updater(), self.qlight_rpc_client.clone()).service(),
+                public: false,
             });
         }
         let node = self.node.clone();
@@ -767,7 +907,16 @@ impl Lifecycle for Ethereum {
             // Figure out a max peers count based on the server limits
             let max_peers = self.node.config().p2p.max_peers;
             let _guard = self.node.runtime_handle().enter();
-            h.start(max_peers);
+            if self.config.quorum_light_client.enabled() {
+                h.start_qlight_client();
+            } else {
+                h.start(max_peers);
+                if let Some(qh) = &self.qlight_server_handler {
+                    let qmax = self.node.config().qp2p.as_ref().map_or(0, |q| q.max_peers);
+                    let qh = qh.clone();
+                    self.node.runtime_handle().block_on(async move { qh.start_qlight_server(qmax).await });
+                }
+            }
         }
         Ok(())
     }
@@ -785,7 +934,14 @@ impl Lifecycle for Ethereum {
                 sub.unsubscribe();
             }
             let h = h.clone();
-            self.node.runtime_handle().block_on(async move { h.stop().await });
+            let qh = self.qlight_server_handler.clone();
+            self.node.runtime_handle().block_on(async move {
+                // Go: the qlight server handler is stopped before the main handler
+                if let Some(qh) = qh {
+                    qh.stop().await;
+                }
+                h.stop().await
+            });
         }
         // Then stop everything else.
         self.tx_pool.stop();

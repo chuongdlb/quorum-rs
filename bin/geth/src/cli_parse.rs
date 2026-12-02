@@ -115,11 +115,7 @@ const UNPORTED_FLAGS: &[&str] = &[
     "ethash.cacheslockmmap", "ethash.cachesondisk", "ethash.dagdir", "ethash.dagsinmem", "ethash.dagslockmmap", "ethash.dagsondisk", "ethstats", "exec", "fakepow", "goerli",
     "graphql", "graphql.corsdomain", "graphql.vhosts", "jspath", "light.egress", "light.ingress", "light.maxpeers", "light.nopruning", "light.nosyncserve", "light.serve",
     "log.backtrace", "log.debug", "log.json", "mainnet", "miner.notify", "miner.notify.full", "nocompaction", "override.berlin", "pcscdpath", "plugins",
-    "plugins.localverify", "plugins.publickey", "plugins.skipverify", "preload", "qlight.client", "qlight.client.psi", "qlight.client.rpc.tls",
-    "qlight.client.rpc.tls.cacert", "qlight.client.rpc.tls.cert", "qlight.client.rpc.tls.insecureskipverify", "qlight.client.rpc.tls.key", "qlight.client.serverNode",
-    "qlight.client.serverNodeRPC", "qlight.client.token.enabled", "qlight.client.token.management", "qlight.client.token.value", "qlight.server",
-    "qlight.server.p2p.maxpeers", "qlight.server.p2p.netrestrict", "qlight.server.p2p.permissioning", "qlight.server.p2p.permissioning.prefix", "qlight.server.p2p.port",
-    "qlight.tls", "qlight.tls.cacerts", "qlight.tls.cert", "qlight.tls.ciphersuites", "qlight.tls.clientauth", "qlight.tls.key", "rinkeby", "ropsten", "rpc", "rpcaddr",
+    "plugins.localverify", "plugins.publickey", "plugins.skipverify", "preload", "rinkeby", "ropsten", "rpc", "rpcaddr",
     "rpcapi", "rpcclitls.cacert", "rpcclitls.cert", "rpcclitls.ciphersuites", "rpcclitls.insecureskipverify", "rpcclitoken", "rpccorsdomain", "rpcport", "rpcvhosts",
     "signer", "ulc.fraction", "ulc.onlyannounce", "ulc.servers", "vm.evm", "vm.ewasm", "vmdebug", "yolov3"
 ];

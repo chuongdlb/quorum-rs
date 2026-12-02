@@ -77,7 +77,7 @@ pub fn initialise_privacy(f: &Flags) -> Result<(), String> {
         cfg.set_tls_insecure_skip_verify(v);
     }
     cfg.validate()?;
-    quorum_private::initialise_connection(&cfg, false)?;
+    quorum_private::initialise_connection(&cfg, f.qlight_client.is_some())?;
     quorum_private::install_vm_fetcher();
     Ok(())
 }
@@ -90,6 +90,7 @@ pub fn make_config_node(f: &Flags) -> Result<(Arc<Node>, GethConfig), String> {
         load_config(file, &mut cfg)?;
     }
     set_node_config(f, &mut cfg.node)?;
+    crate::config::set_qlight_config(f, &mut cfg.node, &mut cfg.eth)?;
     let node = Node::new(&cfg.node).map_err(|e| format!("Failed to create the protocol stack: {e}"))?;
     set_eth_config(f, &mut cfg.eth)?;
     // Quorum (Go `SetEthConfig`)
@@ -97,6 +98,13 @@ pub fn make_config_node(f: &Flags) -> Result<(Arc<Node>, GethConfig), String> {
         return Err("Only the 'full' syncmode is supported when quorum privacy is enabled.".into());
     }
     quorum_params::set_quorum_immutability_threshold(cfg.eth.immutability_threshold);
+    // Quorum (Go `makeConfigNode`): the TLS configuration of the qlight p2p transport
+    if cfg.eth.quorum_light_server {
+        quorum_p2p::qlight_transport::set_qlight_tls_config(crate::config::read_qlight_server_tls_config(f)?.map(|c| c.into_p2p()));
+    }
+    if cfg.eth.quorum_light_client.enabled() {
+        quorum_p2p::qlight_transport::set_qlight_tls_config(crate::config::read_qlight_client_tls_config(f)?.map(|c| c.into_p2p()));
+    }
     Ok((node, cfg))
 }
 

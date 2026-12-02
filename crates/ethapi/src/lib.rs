@@ -45,10 +45,12 @@ fn api(namespace: &str, service: quorum_rpc::Service, public: bool) -> Api {
 /// `PrivateAccountApi` with a proxy client) plus the filter API that `eth.Ethereum.APIs` adds.
 pub fn get_apis(backend: Arc<dyn backend::Backend>, filter_timeout: std::time::Duration) -> Vec<Api> {
     let nonce_lock = Arc::new(addrlock::AddrLocker::default());
+    // Go `NewPublicTransactionPoolProxyAPI` / `NewPrivateAccountProxyAPI`: with `ProxyEnabled()` (a QLight client)
+    let proxy = backend.proxy_client();
     vec![
         api("eth", eth_api::PublicEthereumApi::new(backend.clone()).service(), true),
         api("eth", eth_api::PublicBlockChainApi::new(backend.clone()).service(), true),
-        api("eth", tx_api::PublicTransactionPoolApi::new(backend.clone(), nonce_lock.clone()).service(), true),
+        api("eth", tx_api::PublicTransactionPoolApi::new_proxy(backend.clone(), nonce_lock.clone(), proxy.clone()).service(), true),
         api("txpool", pool_api::PublicTxPoolApi::new(backend.clone()).service(), true),
         api("debug", pool_api::PublicDebugApi::new(backend.clone()).service(), true),
         api("debug", pool_api::PrivateDebugApi::new(backend.clone()).service(), false),
@@ -56,7 +58,7 @@ pub fn get_apis(backend: Arc<dyn backend::Backend>, filter_timeout: std::time::D
         api("debug", debug_api::EthPrivateDebugApi::new(backend.clone()).service(), false),
         api("debug", tracers::TracerApi::new(backend.clone()).service(), false),
         api("eth", account_api::PublicAccountApi::new(backend.account_manager()).service(), true),
-        api("personal", account_api::PrivateAccountApi::new(backend.clone(), nonce_lock).service(), false),
+        api("personal", account_api::PrivateAccountApi::new_proxy(backend.clone(), nonce_lock, proxy).service(), false),
         api("eth", filters::PublicFilterApi::new(backend, filter_timeout).service(), true),
     ]
 }

@@ -2204,6 +2204,7 @@ dependencies = [
  "quorum-params",
  "quorum-permission",
  "quorum-private",
+ "quorum-qlight",
  "quorum-raft",
  "quorum-rlp",
  "quorum-rpc",
@@ -2211,6 +2212,7 @@ dependencies = [
  "quorum-types",
  "quorum-vm",
  "serde_json",
+ "tokio",
  "toml",
 ]
 

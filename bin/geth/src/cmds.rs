@@ -439,7 +439,7 @@ pub fn geth(f: &Flags) -> i32 {
         None
     };
     // Quorum: `if ctx.GlobalBool(utils.RaftModeFlag.Name) && !cfg.Eth.QuorumLightClient.Enabled()`
-    if f.raft.unwrap_or(false) {
+    if f.raft.unwrap_or(false) && !cfg.eth.quorum_light_client.enabled() {
         register_raft_service(&node, f, &cfg, &eth);
     }
     // Quorum: `if private.IsQuorumPrivacyEnabled() { utils.RegisterExtensionService(stack, eth) }`
@@ -448,6 +448,14 @@ pub fn geth(f: &Flags) -> i32 {
     }
     // Go `geth()`, after `makeFullNode` (so after the raft service was registered, which may fail first)
     if let Err(e) = refuse_unported_flags(f, &cfg) {
+    // Quorum (Go `makeConfigNode`): permissioning for the qlight P2P server
+    if cfg.eth.quorum_light_server && f.qlight_server_p2p_permissioning.is_some() {
+        let prefix = f.qlight_server_p2p_permissioning_prefix.clone().unwrap_or_else(|| "qlight".to_string());
+        let fbp = quorum_p2p::permission::FileBasedPermissioning::with_prefix(&prefix);
+        if let Some(q) = node.qserver() {
+            q.set_is_node_permissioned(Arc::new(move |n, name, current, datadir, direction| fbp.is_node_permissioned_enode(n, name, current, datadir, direction)));
+        }
+    }
         fatal(e);
     }
     if let Err(e) = node.start() {

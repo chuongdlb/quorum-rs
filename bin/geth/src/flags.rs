@@ -239,6 +239,54 @@ pub struct Flags {
     pub allowedfutureblocktime: Option<u64>,
     #[arg(long = "istanbul.requesttimeout")]
     pub istanbul_requesttimeout: Option<u64>,
+    #[arg(long = "qlight.server", num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub qlight_server: Option<bool>,
+    #[arg(long = "qlight.server.p2p.port")]
+    pub qlight_server_p2p_port: Option<i64>,
+    #[arg(long = "qlight.server.p2p.maxpeers")]
+    pub qlight_server_p2p_maxpeers: Option<i64>,
+    #[arg(long = "qlight.server.p2p.netrestrict")]
+    pub qlight_server_p2p_netrestrict: Option<String>,
+    #[arg(long = "qlight.server.p2p.permissioning", num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub qlight_server_p2p_permissioning: Option<bool>,
+    #[arg(long = "qlight.server.p2p.permissioning.prefix")]
+    pub qlight_server_p2p_permissioning_prefix: Option<String>,
+    #[arg(long = "qlight.client", num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub qlight_client: Option<bool>,
+    #[arg(long = "qlight.client.psi")]
+    pub qlight_client_psi: Option<String>,
+    #[arg(long = "qlight.client.token.enabled", num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub qlight_client_token_enabled: Option<bool>,
+    #[arg(long = "qlight.client.token.value")]
+    pub qlight_client_token_value: Option<String>,
+    #[arg(long = "qlight.client.token.management")]
+    pub qlight_client_token_management: Option<String>,
+    #[arg(long = "qlight.client.rpc.tls", num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub qlight_client_rpc_tls: Option<bool>,
+    #[arg(long = "qlight.client.rpc.tls.insecureskipverify", num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub qlight_client_rpc_tls_insecureskipverify: Option<bool>,
+    #[arg(long = "qlight.client.rpc.tls.cacert")]
+    pub qlight_client_rpc_tls_cacert: Option<String>,
+    #[arg(long = "qlight.client.rpc.tls.cert")]
+    pub qlight_client_rpc_tls_cert: Option<String>,
+    #[arg(long = "qlight.client.rpc.tls.key")]
+    pub qlight_client_rpc_tls_key: Option<String>,
+    #[arg(long = "qlight.client.serverNode")]
+    pub qlight_client_servernode: Option<String>,
+    #[arg(long = "qlight.client.serverNodeRPC")]
+    pub qlight_client_servernoderpc: Option<String>,
+    #[arg(long = "qlight.tls", num_args = 0..=1, default_missing_value = "true", require_equals = true)]
+    pub qlight_tls: Option<bool>,
+    #[arg(long = "qlight.tls.cert")]
+    pub qlight_tls_cert: Option<String>,
+    #[arg(long = "qlight.tls.key")]
+    pub qlight_tls_key: Option<String>,
+    #[arg(long = "qlight.tls.cacerts")]
+    pub qlight_tls_cacerts: Option<String>,
+    #[arg(long = "qlight.tls.clientauth")]
+    pub qlight_tls_clientauth: Option<i64>,
+    #[arg(long = "qlight.tls.ciphersuites")]
+    pub qlight_tls_ciphersuites: Option<String>,
     #[arg(long = "istanbul.blockperiod")]
     pub istanbul_blockperiod: Option<u64>,
     #[arg(long, num_args = 0..=1, default_missing_value = "true", require_equals = true)]

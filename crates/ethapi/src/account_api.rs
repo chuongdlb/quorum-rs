@@ -58,6 +58,8 @@ pub struct PrivateAccountApi {
     b: Arc<dyn Backend>,
     /// the transaction API used for the shared signing helpers
     tx: PublicTransactionPoolApi,
+    /// `PrivateAccountProxyAPI.proxyClient`: the QLight server node
+    proxy: Option<Arc<dyn crate::tx_api::ProxyClient>>,
 }
 
 fn keystore(am: &Manager) -> Result<Arc<dyn AccountsBackend>, ApiError> {
@@ -67,7 +69,14 @@ fn keystore(am: &Manager) -> Result<Arc<dyn AccountsBackend>, ApiError> {
 impl PrivateAccountApi {
     pub fn new(b: Arc<dyn Backend>, nonce_lock: Arc<AddrLocker>) -> PrivateAccountApi {
         let tx = PublicTransactionPoolApi::new(b.clone(), nonce_lock.clone());
-        PrivateAccountApi { am: b.account_manager(), nonce_lock, b, tx }
+        PrivateAccountApi { am: b.account_manager(), nonce_lock, b, tx, proxy: None }
+    }
+
+    /// `NewPrivateAccountProxyAPI`: with a proxy client the signing and sending calls are forwarded.
+    pub fn new_proxy(b: Arc<dyn Backend>, nonce_lock: Arc<AddrLocker>, proxy: Option<Arc<dyn crate::tx_api::ProxyClient>>) -> PrivateAccountApi {
+        let mut a = PrivateAccountApi::new(b, nonce_lock);
+        a.proxy = proxy;
+        a
     }
 
     /// `ListAccounts` will return a list of addresses for accounts this node manages.
@@ -223,6 +232,11 @@ impl PrivateAccountApi {
     /// it with the key associated with args.From. If the given password isn't able to decrypt
     /// the key it fails.
     pub fn send_transaction(&self, ctx: &CallContext, mut args: SendTxArgs, passwd: String) -> Result<Hash, ApiError> {
+        if let Some(p) = &self.proxy {
+            log::info!("QLight - proxy enabled");
+            let v = p.call("personal_sendTransaction", vec![serde_json::to_value(&args).expect("args"), serde_json::Value::String(passwd)])?;
+            return serde_json::from_value(v).map_err(|e| err(e.to_string()));
+        }
         let locked = args.nonce.is_none();
         if locked {
             self.nonce_lock.lock_addr(&args.from);
@@ -283,6 +297,10 @@ impl PrivateAccountApi {
     /// `SignTransaction` will create a transaction from the given arguments and tries to sign
     /// it with the key associated with args.From.
     pub fn sign_transaction(&self, ctx: &CallContext, mut args: SendTxArgs, passwd: String) -> Result<SignTransactionResult, ApiError> {
+        if let Some(p) = &self.proxy {
+            log::info!("QLight - proxy enabled");
+            return crate::tx_api::sign_result_of(p.call("personal_signTransaction", vec![serde_json::to_value(&args).expect("args"), serde_json::Value::String(passwd)])?);
+        }
         if args.gas.is_none() {
             return Err(err("gas not specified"));
         }
@@ -310,6 +328,11 @@ impl PrivateAccountApi {
     ///
     /// The key used to calculate the signature is decrypted with the given password.
     pub fn sign(&self, _ctx: &CallContext, data: Bytes, addr: Address, passwd: String) -> Result<Bytes, ApiError> {
+        if let Some(p) = &self.proxy {
+            log::info!("QLight - proxy enabled");
+            let v = p.call("personal_sign", vec![serde_json::to_value(&data).expect("bytes"), serde_json::to_value(addr).expect("addr"), serde_json::Value::String(passwd)])?;
+            return serde_json::from_value(v).map_err(|e| err(e.to_string()));
+        }
         // Look up the wallet containing the requested signer
         let account = Account { address: addr, url: Default::default() };
         let wallet = self.b.account_manager().find(&account).map_err(|e| err(e.to_string()))?;

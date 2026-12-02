@@ -37,6 +37,8 @@ quorum-p2p = { path = "../../crates/p2p" }
 quorum-permission = { path = "../../crates/permission" }
 quorum-params = { path = "../../crates/params" }
 quorum-private = { path = "../../crates/private" }
+quorum-qlight = { path = "../../crates/qlight" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
 quorum-raft = { path = "../../crates/raft" }
 quorum-rpc = { path = "../../crates/rpc" }
 quorum-state = { path = "../../crates/state" }

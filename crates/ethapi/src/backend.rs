@@ -219,6 +219,11 @@ pub trait Backend: Send + Sync {
     fn supports_multitenancy(&self, ctx: &CallContext) -> (Option<Arc<PreAuthenticatedToken>>, bool);
     /// Go `IsPrivacyMarkerTransactionCreationEnabled`.
     fn is_privacy_marker_transaction_creation_enabled(&self) -> bool;
+    /// Go `ProxyAPISupport`: `ProxyClient()`, the RPC client of the server node of a QLight
+    /// client; `ProxyEnabled()` is `proxy_client().is_some()`.
+    fn proxy_client(&self) -> Option<Arc<dyn crate::tx_api::ProxyClient>> {
+        None
+    }
 
     /// Go tracers `Backend.StateAtTransaction` followed by `API.traceTx`: re-executes the
     /// transaction `tx_index` of `block` on the state it saw (regenerating up to `reexec`

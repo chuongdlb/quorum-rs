@@ -123,10 +123,20 @@ pub fn is_quorum_privacy_enabled() -> bool {
     IS_PRIVACY_ENABLED.load(Ordering::SeqCst)
 }
 
+static QLIGHT_PTM: RwLock<Option<Arc<qlightptm::CachingProxyTxManager>>> = RwLock::new(None);
+
+/// The caching proxy that `NewQLightTxManager` installed as `private.P` (Go: `private.P.(*qlightptm.CachingProxyTxManager)`
+/// in `NewClientCache`).
+pub fn qlight_caching_proxy() -> Option<Arc<qlightptm::CachingProxyTxManager>> {
+    QLIGHT_PTM.read().unwrap().clone()
+}
+
 /// Go `NewQLightTxManager`.
 pub fn new_qlight_tx_manager() -> Result<Arc<dyn PrivateTransactionManager>, String> {
     IS_PRIVACY_ENABLED.store(true, Ordering::SeqCst);
-    Ok(Arc::new(qlightptm::CachingProxyTxManager::new()))
+    let ptm = Arc::new(qlightptm::CachingProxyTxManager::new());
+    *QLIGHT_PTM.write().unwrap() = Some(ptm.clone());
+    Ok(ptm)
 }
 
 /// Go `NewPrivateTxManager`.
