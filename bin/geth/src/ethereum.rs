@@ -506,10 +506,11 @@ impl Ethereum {
             let rt = node.runtime_handle();
             let _guard = rt.enter();
             let sync = SyncMode::unmarshal_text(&config.sync_mode).map_err(|e| format!("invalid sync mode {}: {e}", config.sync_mode))?;
-            // fast and snap sync are not ported (an empty chain would need them; a chain that has
-            // blocks switches to full sync like Go does)
-            if sync != SyncMode::FULL_SYNC && blockchain.current_block().number_u64() == 0 {
-                return Err(format!("--syncmode {} is not supported by this node (only full sync is ported)", config.sync_mode));
+            // Go: fast (and snap) sync only run on an empty chain, otherwise the handler switches
+            // to full sync. Snap sync has no syncer behind it yet: refuse it instead of running a
+            // node that never syncs.
+            if sync == SyncMode::SNAP_SYNC && blockchain.current_block().number_u64() == 0 {
+                return Err(format!("--syncmode {} is not supported by this node (snap sync is not ported; full and fast are)", config.sync_mode));
             }
             let algo = if consensus.istanbul.is_some() {
                 ConsensusAlgorithm::Istanbul

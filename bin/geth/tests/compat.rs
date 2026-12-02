@@ -372,3 +372,46 @@ fn qbft_validator_contract_transition_keeps_sealing() {
     assert!(v["sealed_after_transition"].as_u64().unwrap() >= 10, "{stdout}");
     assert_eq!(v["log_errors"], serde_json::json!([]), "{stdout}");
 }
+
+/// A Rust geth that starts on an empty datadir with `--syncmode fast` syncs the 3000 block clique
+/// chain of a Go node (state sync of the pivot, then full blocks): hashes, state roots and receipt
+/// roots of every height, head state reads and `eth_syncing` equal Go's. The log must show the state sync.
+#[test]
+fn fast_sync_from_a_go_node_matches_go() {
+    if skipped("fast sync against the Go node") {
+        return;
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/smoke_fast_sync.py");
+    let work = std::env::temp_dir().join(format!("geth-fast-{}", std::process::id()));
+    let out = Command::new("python3").arg(&script).arg(geth_dir()).arg(&work).output().expect("run python3");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let _ = std::fs::remove_dir_all(&work);
+    assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    let v: serde_json::Value = serde_json::from_str(stdout.lines().last().unwrap_or("")).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    assert_eq!(v["verdict"], "PASS", "{stdout}");
+    assert!(v["checks"].as_u64().unwrap() >= 6, "{stdout}");
+    assert!(!v["fast_sync_log"].as_array().unwrap().is_empty(), "{stdout}");
+}
+
+/// `--syncmode snap` has no syncer behind it: on an empty chain the node refuses to start with a
+/// clear error (Go would start a snap sync). `--syncmode fast` is accepted (see the fast sync test).
+#[test]
+fn snap_sync_on_an_empty_chain_is_a_clear_startup_error() {
+    let genesis = r#"{"config":{"chainId":1337,"homesteadBlock":0,"eip150Block":0,"eip155Block":0,"eip158Block":0,"byzantiumBlock":0,"constantinopleBlock":0,"petersburgBlock":0,"istanbulBlock":0,"isQuorum":true,"clique":{"period":1,"epoch":30000}},"difficulty":"0x1","gasLimit":"0x47b760","extraData":"0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","alloc":{}}"#;
+    let gpath = tmp("snap-genesis").with_extension("json");
+    std::fs::write(&gpath, genesis).unwrap();
+    let bin = env!("CARGO_BIN_EXE_geth");
+    let d = tmp("snap-rust");
+    let i = Command::new(bin).arg("--datadir").arg(&d).arg("init").arg(&gpath).env("PRIVATE_CONFIG", "ignore").output().unwrap();
+    assert!(i.status.success(), "init: {}", String::from_utf8_lossy(&i.stderr));
+    let o = Command::new(bin)
+        .arg("--datadir").arg(&d)
+        .args(["--nodiscover", "--ipcdisable", "--nat", "none", "--networkid", "1337", "--port", "0", "--syncmode", "snap", "--nousb"])
+        .env("PRIVATE_CONFIG", "ignore")
+        .output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr).to_string();
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::remove_file(&gpath);
+    assert!(!o.status.success(), "{err}");
+    assert!(err.contains("--syncmode snap is not supported by this node"), "{err}");
+}
