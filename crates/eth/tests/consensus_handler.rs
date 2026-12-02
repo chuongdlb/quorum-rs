@@ -425,3 +425,76 @@ async fn set_accept_txs_enables_incoming_transactions() {
     assert!(!task.is_finished(), "the peer was not dropped for it");
     tokio::time::timeout(Duration::from_secs(15), h.stop()).await.expect("stop");
 }
+
+/// A downloader peer that accepts every request and never answers: the sync against it stays
+/// active until it is cancelled.
+struct StallPeer;
+
+impl quorum_eth::downloader::peer::LightPeer for StallPeer {
+    fn head(&self) -> (Hash, quorum_common::U256) {
+        (Hash([1; 32]), quorum_common::U256::from(1000u64))
+    }
+    fn request_headers_by_hash(&self, _hash: Hash, _amount: usize, _skip: usize, _reverse: bool) -> quorum_p2p::util::BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn request_headers_by_number(&self, _number: u64, _amount: usize, _skip: usize, _reverse: bool) -> quorum_p2p::util::BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl quorum_eth::downloader::peer::Peer for StallPeer {
+    fn request_bodies(&self, _hashes: Vec<Hash>) -> quorum_p2p::util::BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn request_receipts(&self, _hashes: Vec<Hash>) -> quorum_p2p::util::BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn request_node_data(&self, _hashes: Vec<Hash>) -> quorum_p2p::util::BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// Go `handleConsensusLoop`: "allow the P2P connection to remain active during sync (when the
+/// engine is stopped)". An `ErrStoppedEngine` from the engine is ignored while the downloader is
+/// synchronising and ends the loop otherwise; any other error always ends it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopped_engine_is_ignored_only_while_synchronising() {
+    let backend = TestBackend::new(2);
+    let engine = Arc::new(MockEngine { fail: Some(quorum_istanbul::errors::ERR_STOPPED_ENGINE()), ..Default::default() });
+    let h = manager(&backend, Some(engine.clone()), Some(quorum_consensus::istanbul_protocol()));
+    h.downloader.register_peer("stall", 66, Arc::new(StallPeer)).expect("register");
+    let sync = tokio::spawn({
+        let h = h.clone();
+        async move { h.downloader.synchronise("stall", Hash([1; 32]), quorum_common::U256::from(1000u64), quorum_eth::downloader::SyncMode::FULL_SYNC).await }
+    });
+    let mut waited = 0;
+    while !h.downloader.synchronising() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        waited += 1;
+        assert!(waited < 500, "the downloader never started synchronising");
+    }
+
+    let (p2p, _) = keyed_peer("validator");
+    let (app, net) = quorum_p2p::message::msg_pipe();
+    let (app, net) = (Arc::new(app), Arc::new(net) as Arc<dyn MsgReadWriter>);
+    let peer = ethp::Peer::new(100, p2p, net.clone(), backend.txpool.clone());
+    let task = tokio::spawn({
+        let h = h.clone();
+        async move { h.handle_consensus_loop(peer, net, None).await }
+    });
+    // while a sync is active the engine's stopped error is ignored, however often it comes
+    for _ in 0..3 {
+        app.write_msg(Msg::new(0x13, vec![0xc0])).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!task.is_finished(), "the loop ended on a stopped engine during a sync");
+    assert_eq!(engine.seen.lock().unwrap().len(), 3, "the engine was offered all three messages");
+
+    // once the sync is over the same error ends the loop
+    h.downloader.cancel_sync().await;
+    let _ = tokio::time::timeout(Duration::from_secs(10), sync).await.expect("the sync ends after cancel");
+    assert!(!h.downloader.synchronising());
+    app.write_msg(Msg::new(0x13, vec![0xc0])).await.unwrap();
+    let r = tokio::time::timeout(Duration::from_secs(5), task).await.expect("loop ends").unwrap();
+    assert_eq!(r.unwrap_err().to_string(), "stopped engine");
+}

@@ -203,13 +203,15 @@ impl PeerPair {
 /// `eth` protocol and convert them into a more easily testable form.
 pub struct TestEthHandler {
     pub block_broadcasts: tokio::sync::broadcast::Sender<Arc<ethp::NewBlockPacket>>,
+    /// (not in Go, where an announcement panics the test backend) the block announcements
+    pub block_announces: tokio::sync::broadcast::Sender<Vec<ethp::NewBlockHash>>,
     pub tx_announces: tokio::sync::broadcast::Sender<Vec<Hash>>,
     pub tx_broadcasts: tokio::sync::broadcast::Sender<Vec<Arc<Transaction>>>,
 }
 
 impl TestEthHandler {
     pub fn new() -> Arc<TestEthHandler> {
-        Arc::new(TestEthHandler { block_broadcasts: tokio::sync::broadcast::channel(4096).0, tx_announces: tokio::sync::broadcast::channel(4096).0, tx_broadcasts: tokio::sync::broadcast::channel(4096).0 })
+        Arc::new(TestEthHandler { block_broadcasts: tokio::sync::broadcast::channel(4096).0, block_announces: tokio::sync::broadcast::channel(4096).0, tx_announces: tokio::sync::broadcast::channel(4096).0, tx_broadcasts: tokio::sync::broadcast::channel(4096).0 })
     }
 
     /// `go eth.Handle(backend, peer)`.
@@ -243,6 +245,9 @@ impl Backend for TestEthHandler {
             match packet {
                 Packet::NewBlock(p) => {
                     let _ = self.block_broadcasts.send(p);
+                }
+                Packet::NewBlockHashes(p) => {
+                    let _ = self.block_announces.send(p.0);
                 }
                 Packet::NewPooledTransactionHashes(p) => {
                     let _ = self.tx_announces.send(p.0);
