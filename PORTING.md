@@ -1,8 +1,39 @@
 # Porting rules (read fully before writing code)
 
 This workspace is a Rust port of GoQuorum 24.4.1 (go-ethereum 1.10.3 fork).
-Acceptance: every function behaves the same as the Go implementation, and CPU and memory
-footprint are at most half of the Go binary on the same workload.
+Acceptance (owner's criteria): the port functions the same as the Go implementation **at the
+blockchain protocol level**, CPU and memory footprint are at most half of the Go binary on the
+same workload, and existing data produced by the Go version keeps working.
+
+## Scope: protocol level is strict, node level is flexible
+
+The owner clarified on 2026-12-02: "functioning the same is at the blockchain protocol level,
+at the node level you can be flexible". Applied as follows.
+
+**Strict (Go is the specification, bit for bit):**
+- Consensus and state: encodings and hashes of transactions, blocks, headers and receipts; the
+  EVM; state and storage roots; genesis and fork rules; private-transaction processing (private
+  state, privacy enhancements, multiple private states, privacy marker transactions); block
+  validity and sealing under ethash, clique, IBFT, QBFT and raft.
+- Network: everything a Go node sees on the wire, so Rust and Go nodes work in one network —
+  RLPx, discovery, `eth`/`snap`, the istanbul/QBFT and raft transports, qlight, and the
+  requests sent to the private transaction manager (Tessera).
+- Data: rule 10 (Go data directories are opened as they are; Rust-written data stays readable
+  by Go).
+
+**Flexible (must work and be sensible, need not match Go):**
+- Command-line flags and help text, config file handling, log and metrics formats, error
+  wording, admin/debug conveniences, internal threading and caching.
+- JSON-RPC: keep the standard and Quorum method names and the shape of successful results (the
+  acceptance harness and existing applications depend on them); error texts and rarely used
+  debug methods need not match.
+- Auxiliary tools and layers are out of scope unless the lead assigns them: `abigen` and the
+  bind code generators, `clef`/`signer`, `puppeth`, `faucet`, `p2psim` and `p2p/simulations`,
+  the JavaScript console, GraphQL, `ethstats`, the plugin system, mobile bindings, hardware
+  wallets, the light client (`les`, `light`).
+
+Do not spend effort on byte-identical output for anything in the flexible list. Spend it on
+protocol behaviour, Go/Rust interoperability in one network, Go data compatibility and footprint.
 
 ## Locations
 
@@ -37,9 +68,10 @@ export CARGO_TARGET_DIR=/Users/henry/source/quorum-rs/target-<your-agent-name>  
 3. Commit your own work often: `git add <your crate dirs> Cargo.toml Cargo.lock && git commit -m "..."`.
    Never `git add -A`, never reset/checkout/stash/rebase/amend, never touch other agents' files.
    If the index is locked, wait a few seconds and retry.
-4. The Go code is the specification. Port behaviour, including edge cases and error text that
-   is observable (RPC errors, CLI output, log-independent results). Byte-identical encodings,
-   hashes, roots, signatures and on-disk formats are mandatory.
+4. The Go code is the specification for everything in the strict scope above: port its
+   behaviour including edge cases. Byte-identical encodings, hashes, roots, signatures, wire
+   messages and on-disk formats are mandatory. For the flexible scope, build what a node
+   operator needs in the simplest sound way.
 5. Every ported unit comes with tests: port the Go `_test.go` vectors, run the
    ethereum/tests fixtures where they exist, and add differential tests against the Go oracle
    (small Go programs in your scratch dir with

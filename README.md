@@ -7,8 +7,10 @@ truth for what exists; anything not listed as verified must be assumed missing.
 
 ## Goal
 
-1. Every function of GoQuorum behaves the same in the port (same encodings, hashes, state
-   roots, RPC answers, CLI, on-disk formats, wire protocols).
+1. The port functions the same as GoQuorum at the blockchain protocol level: same encodings,
+   hashes, EVM results, state roots, private-transaction semantics, consensus rules and wire
+   protocols, so Rust and Go nodes can run in one network. At the node level (command line,
+   logs, metrics, error wording, auxiliary tools) the port is free to differ; see `PORTING.md`.
 2. CPU time and peak memory are at most half of the Go binary on the same workload.
 3. Backward compatibility with existing data: the port opens a data directory produced by the
    Go version as it is (chain database, freezer, state, private state, raft logs, keystore,
