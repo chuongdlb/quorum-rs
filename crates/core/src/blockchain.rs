@@ -192,12 +192,12 @@ impl Drop for WgGuard<'_> {
 
 /// `event.SubscriptionScope`
 #[derive(Default)]
-struct Scope {
+pub(crate) struct Scope {
     inner: Mutex<(bool, Vec<Box<dyn Fn() + Send + Sync>>)>,
 }
 
 impl Scope {
-    fn track<T: Clone + Send + 'static>(&self, sub: (Receiver<T>, Subscription<T>)) -> Option<(Receiver<T>, Subscription<T>)> {
+    pub(crate) fn track<T: Clone + Send + 'static>(&self, sub: (Receiver<T>, Subscription<T>)) -> Option<(Receiver<T>, Subscription<T>)> {
         let mut g = self.inner.lock().unwrap();
         if g.0 {
             return None;
@@ -206,7 +206,7 @@ impl Scope {
         Some(sub)
     }
 
-    fn close(&self) {
+    pub(crate) fn close(&self) {
         let mut g = self.inner.lock().unwrap();
         g.0 = true;
         for f in g.1.drain(..) {

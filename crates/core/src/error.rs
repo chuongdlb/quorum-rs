@@ -46,6 +46,25 @@ pub enum Error {
     Prefixed(String, Box<Error>),
     /// `ErrInvalidGasPrice`: gas price is not enabled for this chain (Quorum)
     InvalidGasPrice,
+    // Transaction pool errors (`core/tx_pool.go`)
+    /// ErrAlreadyKnown is returned if the transactions is already contained within the pool.
+    AlreadyKnown,
+    /// ErrInvalidSender is returned if the transaction contains an invalid signature.
+    InvalidSender,
+    /// ErrUnderpriced is returned if a transaction's gas price is below the minimum configured for the transaction pool.
+    Underpriced,
+    /// ErrTxPoolOverflow is returned if the transaction pool is full and can't accpet another remote transaction.
+    TxPoolOverflow,
+    /// ErrReplaceUnderpriced is returned if a transaction is attempted to be replaced with a different one without the required price bump.
+    ReplaceUnderpriced,
+    /// ErrGasLimit is returned if a transaction's requested gas limit exceeds the maximum allowance of the current block.
+    GasLimit,
+    /// ErrNegativeValue is a sanity error to ensure no one is able to specify a transaction with a negative value.
+    NegativeValue,
+    /// ErrOversizedData is returned if the input data of a transaction is greater than some meaningful limit a user might use.
+    OversizedData,
+    /// ErrEtherValueUnsupported is returned if a transaction specifies an Ether Value for a private Quorum transaction.
+    EtherValueUnsupported,
     /// Any other error text.
     Other(String),
 }
@@ -101,6 +120,15 @@ impl fmt::Display for Error {
             Error::Wrapped(b, d) => write!(f, "{}: {}", b, d),
             Error::Prefixed(p, b) => write!(f, "{}: {}", p, b),
             Error::InvalidGasPrice => f.write_str("Gas price not 0"),
+            Error::AlreadyKnown => f.write_str("already known"),
+            Error::InvalidSender => f.write_str("invalid sender"),
+            Error::Underpriced => f.write_str("transaction underpriced"),
+            Error::TxPoolOverflow => f.write_str("txpool is full"),
+            Error::ReplaceUnderpriced => f.write_str("replacement transaction underpriced"),
+            Error::GasLimit => f.write_str("exceeds block gas limit"),
+            Error::NegativeValue => f.write_str("negative value"),
+            Error::OversizedData => f.write_str("oversized data"),
+            Error::EtherValueUnsupported => f.write_str("ether value is not supported for private transactions"),
             Error::Other(s) => f.write_str(s),
         }
     }
