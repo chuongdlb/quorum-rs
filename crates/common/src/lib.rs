@@ -44,7 +44,28 @@ pub fn keccak256(data: &[u8]) -> Hash {
 }
 
 /// Keccak-256 over several slices, as Go `crypto.Keccak256(data...)`.
+///
+/// With the default `asm-keccak` feature on x86_64 / aarch64 the permutation runs in the
+/// assembly kernels of `keccak-asm`; elsewhere in portable Rust (`tiny-keccak`). The digests
+/// are identical (`tests::keccak_backends_agree`).
+#[cfg(all(feature = "asm-keccak", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub fn keccak256_concat(parts: &[&[u8]]) -> Hash {
+    use keccak_asm::Digest;
+    let mut k = keccak_asm::Keccak256::new();
+    for p in parts {
+        k.update(p);
+    }
+    Hash(k.finalize().into())
+}
+
+/// Keccak-256 over several slices, as Go `crypto.Keccak256(data...)` (portable backend).
+#[cfg(not(all(feature = "asm-keccak", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+pub fn keccak256_concat(parts: &[&[u8]]) -> Hash {
+    keccak256_concat_portable(parts)
+}
+
+/// Portable Keccak-256 (`tiny-keccak`); the reference for the assembly backend.
+pub fn keccak256_concat_portable(parts: &[&[u8]]) -> Hash {
     use tiny_keccak::{Hasher, Keccak};
     let mut k = Keccak::v256();
     for p in parts {
@@ -70,6 +91,23 @@ pub const EMPTY_ROOT_HASH: Hash = Hash([
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keccak_backends_agree() {
+        let mut s = 7u64;
+        for len in 0..700usize {
+            let data: Vec<u8> = (0..len)
+                .map(|_| {
+                    s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    (s >> 33) as u8
+                })
+                .collect();
+            assert_eq!(keccak256(&data), keccak256_concat_portable(&[&data]), "len {len}");
+            let cut = (s >> 20) as usize % (len + 1);
+            assert_eq!(keccak256_concat(&[&data[..cut], &[], &data[cut..]]), keccak256_concat_portable(&[&data]), "len {len} cut {cut}");
+        }
+        assert_eq!(keccak256(&[]), EMPTY_CODE_HASH);
+    }
 
     #[test]
     fn constants() {

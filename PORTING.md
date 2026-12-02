@@ -86,7 +86,9 @@ These may gain items but existing signatures do not change.
 `common`->`crates/common`, `rlp`->`crates/rlp`, `crypto`->`crates/crypto`,
 `params`->`crates/params`, `core/types`->`crates/types`, `ethdb`+`core/rawdb`->`crates/ethdb`,
 `trie`->`crates/trie`, `core/state`->`crates/state`, `core/vm`->`crates/vm`,
-`core`->`crates/core`, `consensus/*`->`crates/consensus`, `p2p/*`->`crates/p2p`,
+`core`->`crates/core`, `consensus` (interfaces, `misc`, `ethash`)->`crates/consensus`,
+`consensus/clique`->`crates/clique`, `consensus/istanbul`->`crates/istanbul` (separate crates:
+they sit above `crates/consensus` and avoid a dependency cycle with `core`), `p2p/*`->`crates/p2p`,
 `eth/*`->`crates/eth`, `rpc`->`crates/rpc`, `internal/ethapi`->`crates/ethapi`,
 `node`->`crates/node`, `accounts/*`->`crates/accounts`, `private/*`->`crates/private`,
 `permission`->`crates/permission`, `extension`->`crates/extension`, `plugin`->`crates/plugin`,

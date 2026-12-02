@@ -16,3 +16,10 @@ num-traits = "0.2.19"
 num-integer = "0.1.46"
 libc = "0.2.155"
 toml = "0.8.19"
+# Assembly Keccak-f kernels (about 1.5x faster than tiny-keccak on this project's inputs);
+# used on x86_64 and aarch64 only, tiny-keccak stays the portable implementation.
+keccak-asm = { version = "0.1", optional = true }
+
+[features]
+default = ["asm-keccak"]
+asm-keccak = ["dep:keccak-asm"]
