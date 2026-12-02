@@ -5,6 +5,7 @@
 pub mod geth;
 pub mod interop;
 pub mod node;
+pub mod test_handler;
 
 use quorum_common::{Address, Hash, U256};
 use quorum_consensus::ethash::Ethash;
