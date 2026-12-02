@@ -180,10 +180,14 @@ and test in seconds.
 7. Quorum logic: ported `handler_test.go`, `minter_test.go`, `backend_test.go`
    (speculative chain accept/unwind, extraSeal, InvalidRaftOrdering, entriesToApply,
    address and snapshot RLP in both formats, role strings, `raft_cluster` shapes).
-8. Integration: 3-node cluster with Go and Rust members (all combinations of leader), join
-   as learner, promote, remove, restart from D4 in Rust and Go (Go restarts from what Rust
-   wrote), the auditor compat phases on D4 and interop row I-RAFT as soon as `bin/geth`
-   wires the service in.
+8. Integration: `tests/handler_d4.rs` (Rust restarts from D4, Go from what Rust wrote, Rust
+   again from what Go wrote; `raft_*` answers equal Go's recorded ones) and
+   `tests/cluster_mixed.rs` (3-member Go/Rust clusters from static-nodes.json in both
+   leadership arrangements with leader SIGKILL and re-election, transactions sent to
+   non-minters, a Go and a Rust member each as learner + promote and as voter, removal of a Go
+   and of a Rust member, and a Go and a Rust member that fall 280 blocks behind and catch up
+   by raft snapshot and block sync). The auditor compat phases on D4 and interop row I-RAFT
+   run as soon as `bin/geth` wires the service in.
 
 Rule 11: every test above that needs the Go oracle or a Go-written file fails if it is
 missing; the opt-out is `QUORUM_NO_GO_ORACLE=1`.
@@ -191,15 +195,24 @@ missing; the opt-out is `QUORUM_NO_GO_ORACLE=1`.
 ## 5. Interface for the node wiring (also at the top of `lib.rs`)
 
 ```rust
-let service = RaftService::new(RaftConfig { .. }, deps)?;   // Go: raft.New
-service.start()?;                                            // Go: Start (lifecycle)
-service.stop();                                              // Go: Stop
-service.apis()                                               // `raft` RPC namespace
+let service = quorum_raft::service::register_raft_service(
+    &stack, &RaftFlags { block_time_millis, join_existing_id, use_dns, raft_port, raft_log_dir },
+    static_nodes, RaftServiceConfig { blockchain, tx_pool, downloader, etherbase, calc_gas_limit,
+                                       pending_logs, on_sync_status, .. })?;   // Go: RegisterRaftService + raft.New
+// the node starts and stops it as a `quorum_node::Lifecycle` (Go: Start / Stop)
 ```
 
-`RaftConfig` carries `raft_id`, `raft_port`, `join_existing`, `block_time`, `start_peers`
-(enodes with `raftport`), `raft_log_dir`, `use_dns`; `deps` carries the chain, tx pool, node
-key, p2p server hooks (`AddPeer`, `RemovePeer`, `SetCheckPeerInRaft`, `NodeInfo`), the
-downloader (`Synchronise` bounded full sync), the event feeds and `calc_gas_limit`. The exact
-trait names are filled in as the pieces land; the first commit that compiles the service
-documents them in the crate docs.
+`register_raft_service` derives the raft id (`--raftjoinexisting`, else the 1-based position
+of the local enode in static-nodes.json, Go's `Fatalf` texts as the `Err`), builds the minter
+and the `ProtocolManager`, registers the `raft` API (`api.rs`) and the lifecycle. The p2p server
+(`ServerP2p`) and the downloader (`DownloaderSyncer`, `BoundedFullSync` through a tokio
+`Handle` and a std channel) are reached through the `P2pControl` / `ChainSyncer` traits of
+`handler.rs`, so the handler is also tested with plain stand-ins. `tests/bin/raft_member.rs`
+is a complete example of the wiring (a node with the p2p server, the eth `Handler` in raft
+mode and the service) and is the Rust member of the mixed-cluster tests.
+
+Deliberate differences from Go: `addPeer` records the peer before it asks the p2p server to
+dial it and does not hold the handler lock across that request (Go's `addPeer` holds `pm.mu`
+while the p2p server loop may wait for it in `peerExist`: a lock inversion that hangs a Go
+member now and then); the `raft_cluster` peers are listed in raft id order (Go ranges over a
+map); `syncBlockchainUntil` without peers sleeps instead of spinning.

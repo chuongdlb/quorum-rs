@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub mod cluster;
+
 /// Rule 11: tests that need the Go-written data fail when it is missing; the opt-out is
 /// `QUORUM_NO_GO_ORACLE=1`.
 pub fn no_go_oracle() -> bool {

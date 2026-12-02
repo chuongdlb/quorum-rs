@@ -27,3 +27,11 @@ quorum-vm = { path = "../vm" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time"] }
+
+# A minimal Quorum node with the raft service (p2p server, eth handler in raft mode, `raft_*` and
+# a few `tst_*` RPC methods): the Rust member of the mixed Go/Rust cluster tests, run as a process
+# of its own like `geth --raft`.
+[[bin]]
+name = "raft-member"
+path = "tests/bin/raft_member.rs"
+test = false
