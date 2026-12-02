@@ -57,7 +57,18 @@ impl quorum_miner::Backend for MinerBackend {
     }
 }
 
+/// The qlight role of a node started by `start_node_with_db`.
+pub enum QMode {
+    None,
+    /// qlight client of the given server (qlight enode URL), PSI and token
+    Client { server_enode: String, psi: String, token: String, cache: Arc<dyn quorum_qlight::PrivateClientCache + Send + Sync>, validator: Option<Arc<dyn quorum_qlight::PrivateStateRootHashValidator>> },
+    /// also a qlight server (second p2p server on its own port)
+    Server { auth: Arc<dyn quorum_qlight::AuthProvider>, resolver: Arc<dyn quorum_qlight::PrivateBlockDataResolver> },
+}
+
 pub struct RustNode {
+    pub qhandler: Option<Arc<Handler>>,
+    pub qserver: Option<Arc<Server>>,
     pub miner: Option<Arc<quorum_miner::Miner>>,
     pub counting: Option<Arc<CountingHandler>>,
     pub db: Arc<dyn Database>,
@@ -102,7 +113,24 @@ async fn start_node(genesis_file: &str, network: u64, name: &str, key: Option<Pr
     start_node_with_db(genesis_file, network, name, key, snap, mine, sync, rawdb::new_memory_database()).await
 }
 
+/// A Rust qlight client (Go `--qlight.client`): full sync only, `maxpeers` 1, no listener, the
+/// qlight server as its static node, qlight client transport.
+pub async fn start_rust_qlight_client(genesis_file: &str, network: u64, name: &str, server_enode: &str, psi: &str, token: &str, cache: Arc<dyn quorum_qlight::PrivateClientCache + Send + Sync>, validator: Option<Arc<dyn quorum_qlight::PrivateStateRootHashValidator>>, db: Option<Arc<dyn Database>>) -> RustNode {
+    let q = QMode::Client { server_enode: server_enode.into(), psi: psi.into(), token: token.into(), cache, validator };
+    start_node_q(genesis_file, network, name, None, false, false, SyncMode::FULL_SYNC, db.unwrap_or_else(rawdb::new_memory_database), q).await
+}
+
+/// A Rust clique signer that also serves qlight clients on a second p2p server (Go
+/// `--qlight.server`).
+pub async fn start_rust_qlight_server(genesis_file: &str, network: u64, name: &str, key: PrivateKey, auth: Arc<dyn quorum_qlight::AuthProvider>, resolver: Arc<dyn quorum_qlight::PrivateBlockDataResolver>) -> RustNode {
+    start_node_q(genesis_file, network, name, Some(key), false, true, SyncMode::FULL_SYNC, rawdb::new_memory_database(), QMode::Server { auth, resolver }).await
+}
+
 async fn start_node_with_db(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool, mine: bool, sync: SyncMode, db: Arc<dyn Database>) -> RustNode {
+    start_node_q(genesis_file, network, name, key, snap, mine, sync, db, QMode::None).await
+}
+
+async fn start_node_q(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool, mine: bool, sync: SyncMode, db: Arc<dyn Database>, q: QMode) -> RustNode {
     let key = key.unwrap_or_else(quorum_crypto::generate_key);
     let raw = std::fs::read(genesis_file).unwrap();
     let mut genesis = Genesis::from_json(&raw).expect("genesis");
@@ -146,7 +174,7 @@ async fn start_node_with_db(genesis_file: &str, network: u64, name: &str, key: O
         None
     };
     let counting = istanbul.clone().map(|b| Arc::new(CountingHandler { inner: b, counts: Default::default() }));
-    let handler = Handler::new(HandlerConfig {
+    let hconfig = HandlerConfig {
         database: db.clone(),
         chain: chain.clone(),
         tx_pool: txpool.clone(),
@@ -160,18 +188,94 @@ async fn start_node_with_db(genesis_file: &str, network: u64, name: &str, key: O
         quorum_protocol: Some(engine.protocol()),
         mined_blocks: miner.as_ref().map(|m| m.subscribe_mined_blocks()),
         sync_status_hook: None,
-    })
-    .expect("handler");
-    handler.start(10);
-    let server = Server::new(Config {
-        private_key: Some(key.clone()),
-        max_peers: 10,
-        no_discovery: true,
-        listen_addr: "127.0.0.1:0".into(),
-        name: name.into(),
-        protocols: handler.protocols(None, None, snap).expect("protocols"),
-        ..Default::default()
-    });
+    };
+    let (handler, server, qhandler, qserver);
+    match q {
+        QMode::Client { server_enode, psi, token, cache, validator } => {
+            let tokens = quorum_qlight::TokenHolder::new(&psi);
+            tokens.set_current_token(&token);
+            handler = Handler::new_qlight_client(hconfig, quorum_eth::handler_qlight::QLightClientConfig { psi, private_client_cache: cache, token_holder: Some(tokens) }).expect("qlight client handler");
+            chain.set_private_state_root_hash_validator(validator);
+            handler.start_qlight_client();
+            quorum_p2p::qlight_transport::set_qlight_tls_config(None);
+            server = Server::new(Config {
+                private_key: Some(key.clone()),
+                max_peers: 1,
+                no_discovery: true,
+                listen_addr: String::new(),
+                name: name.into(),
+                protocols: handler.qlight_client_protocols(None),
+                static_nodes: vec![quorum_p2p::enode::Node::must_parse(&server_enode)],
+                new_transport: Some(Arc::new(|c, d| Box::pin(quorum_p2p::qlight_transport::new_qlight_client_transport(c, d)))),
+                ..Default::default()
+            });
+            qhandler = None;
+            qserver = None;
+        }
+        QMode::Server { auth, resolver } => {
+            handler = Handler::new(hconfig).expect("handler");
+            handler.start(10);
+            server = Server::new(Config {
+                private_key: Some(key.clone()),
+                max_peers: 10,
+                no_discovery: true,
+                listen_addr: "127.0.0.1:0".into(),
+                name: name.into(),
+                protocols: handler.protocols(None, None, snap).expect("protocols"),
+                ..Default::default()
+            });
+            // the second handler and p2p server of `--qlight.server`
+            let qh = Handler::new_qlight_server(
+                HandlerConfig {
+                    database: db.clone(),
+                    chain: chain.clone(),
+                    tx_pool: txpool.clone(),
+                    network,
+                    sync: SyncMode::FULL_SYNC,
+                    checkpoint: None,
+                    authorization_list: HashMap::new(),
+                    raft_mode: false,
+                    consensus_handler: None,
+                    consensus_algorithm: algo,
+                    quorum_protocol: None,
+                    mined_blocks: None,
+                    sync_status_hook: None,
+                },
+                quorum_eth::handler_qlight::QLightServerConfig { auth_provider: auth, private_block_data_resolver: resolver },
+            )
+            .expect("qlight server handler");
+            qh.start_qlight_server(10).await;
+            quorum_p2p::qlight_transport::set_qlight_tls_config(None);
+            let qs = Server::new(Config {
+                private_key: Some(key.clone()),
+                max_peers: 10,
+                no_discovery: true,
+                listen_addr: "127.0.0.1:0".into(),
+                name: format!("{name}-qlight"),
+                protocols: qh.qlight_server_protocols(None),
+                new_transport: Some(Arc::new(|c, d| Box::pin(quorum_p2p::qlight_transport::new_qlight_server_transport(c, d)))),
+                ..Default::default()
+            });
+            qs.start().await.expect("start Rust qlight server");
+            qhandler = Some(qh);
+            qserver = Some(qs);
+        }
+        QMode::None => {
+            handler = Handler::new(hconfig).expect("handler");
+            handler.start(10);
+            server = Server::new(Config {
+                private_key: Some(key.clone()),
+                max_peers: 10,
+                no_discovery: true,
+                listen_addr: "127.0.0.1:0".into(),
+                name: name.into(),
+                protocols: handler.protocols(None, None, snap).expect("protocols"),
+                ..Default::default()
+            });
+            qhandler = None;
+            qserver = None;
+        }
+    }
     server.start().await.expect("start Rust server");
     if let Some(m) = &miner {
         // the miner follows the downloader's events (Go: the event mux)
@@ -195,7 +299,7 @@ async fn start_node_with_db(genesis_file: &str, network: u64, name: &str, key: O
         handler.set_accept_txs();
         m.start(signer);
     }
-    RustNode { miner, counting, db, chain, txpool, handler, server, istanbul, key }
+    RustNode { qhandler, qserver, miner, counting, db, chain, txpool, handler, server, istanbul, key }
 }
 
 impl RustNode {
@@ -240,6 +344,12 @@ impl RustNode {
     pub async fn stop(&self) {
         // a hang in the handler's shutdown (a peer task that never ends, a broadcast loop that
         // is not woken) is a failure, not something to ignore
+        if let Some(q) = &self.qhandler {
+            tokio::time::timeout(Duration::from_secs(15), q.stop()).await.expect("qlight Handler::stop did not finish within 15 s");
+        }
+        if let Some(q) = &self.qserver {
+            tokio::time::timeout(Duration::from_secs(15), q.stop()).await.expect("qlight Server::stop did not finish within 15 s");
+        }
         tokio::time::timeout(Duration::from_secs(15), self.handler.stop()).await.expect("Handler::stop did not finish within 15 s");
         tokio::time::timeout(Duration::from_secs(15), self.server.stop()).await.expect("Server::stop did not finish within 15 s");
     }

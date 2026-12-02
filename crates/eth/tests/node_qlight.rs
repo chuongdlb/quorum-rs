@@ -1,0 +1,231 @@
+//! The qlight protocol against the Go oracle, both directions, over the real `qlight/65`
+//! protocol on the qlight p2p server: a Rust qlight client full-syncs from and follows a Go
+//! `--qlight.server`, and a Go `--qlight.client` does the same from a Rust qlight server.
+//!
+//! These are crate level tests of public transactions (the same single-signer clique chain as
+//! `node_fast_sync`); the private transaction legs are in `node_qlight_private.rs`.
+
+mod common;
+
+use common::geth::*;
+use common::node::*;
+use common::workload::*;
+use common::ACC1_KEY;
+use quorum_eth::protocols::qlight::QLIGHT65;
+use quorum_private::qlightptm::CachingProxyTxManager;
+use quorum_qlight::{AuthProvider, BlockPrivateData, PrivateBlockDataResolver};
+use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
+
+const DEADLINE: u64 = 200;
+
+/// The resolver of a server with no private transaction manager: no private data at all.
+struct NoPrivateData;
+impl PrivateBlockDataResolver for NoPrivateData {
+    fn prepare_block_private_data(&self, _: &quorum_types::Block, _: &str) -> Result<Option<BlockPrivateData>, String> {
+        Ok(None)
+    }
+}
+
+/// Go `authProviderImpl` without an authentication manager: everything is authorized.
+struct AllowAll;
+#[async_trait::async_trait]
+impl AuthProvider for AllowAll {
+    async fn initialize(&self) -> Result<(), String> {
+        Ok(())
+    }
+    async fn authorize(&self, _token: &str, _psi: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn go_key() -> (String, quorum_crypto::PrivateKey, quorum_common::Address) {
+    let mut b = [0u8; 32];
+    getrandom::fill(&mut b).unwrap();
+    b[0] |= 1;
+    let hex = hex::encode(b);
+    let key = quorum_crypto::hex_to_ecdsa(&hex).unwrap();
+    let addr = quorum_crypto::pubkey_to_address(&key.public_key());
+    (hex, key, addr)
+}
+
+/// Starts a Go signer that is also a qlight server, returns it with the qlight port.
+fn start_go_qlight_server(genesis_file: &str, root: &std::path::Path, key_hex: &str, addr: &quorum_common::Address) -> (Geth, u16) {
+    let datadir = root.join("go");
+    let geth = geth_path();
+    let ok = |o: std::process::Output, what: &str| assert!(o.status.success(), "{what}: {}", String::from_utf8_lossy(&o.stderr));
+    ok(std::process::Command::new(&geth).env("PRIVATE_CONFIG", "ignore").args(["--datadir", datadir.to_str().unwrap(), "init", genesis_file]).output().unwrap(), "geth init");
+    let (keyfile, pwfile) = (root.join("key"), root.join("pw"));
+    std::fs::write(&keyfile, key_hex).unwrap();
+    std::fs::write(&pwfile, "pw").unwrap();
+    ok(
+        std::process::Command::new(&geth).env("PRIVATE_CONFIG", "ignore").args(["--datadir", datadir.to_str().unwrap(), "account", "import", "--password", pwfile.to_str().unwrap(), keyfile.to_str().unwrap()]).output().unwrap(),
+        "geth account import",
+    );
+    let a = format!("0x{}", addr_hex(addr));
+    let qport = free_tcp_port();
+    let go = Geth::start_on(
+        &datadir,
+        root.to_path_buf(),
+        &[
+            "--networkid", &NETWORK.to_string(), "--syncmode", "full", "--allow-insecure-unlock", "--unlock", &a, "--password", pwfile.to_str().unwrap(), "--mine", "--miner.threads", "1", "--miner.etherbase", &a,
+            "--qlight.server", "--qlight.server.p2p.port", &qport.to_string(),
+        ],
+    );
+    go.set_deadline(Duration::from_secs(DEADLINE));
+    (go, qport)
+}
+
+fn client_cache(db: Arc<dyn quorum_ethdb::Database>) -> Arc<quorum_qlight::ClientCache> {
+    quorum_qlight::ClientCache::new(db, Arc::new(CachingProxyTxManager::new()))
+}
+
+/// A Rust qlight client full-syncs the chain of a Go qlight server and then follows it block by
+/// block (the server pushes `NewBlock` and the private data message).
+#[test]
+fn rust_qlight_client_follows_go_server() {
+    let name = "rust_qlight_client_follows_go_server";
+    if skip_without_go_oracle(name) {
+        return;
+    }
+    run_test(async {
+        tokio::time::timeout(Duration::from_secs(DEADLINE - 10), async {
+            let (key_hex, _key, addr) = go_key();
+            let (genesis_file, root) = genesis(&addr);
+            let (go, qport) = start_go_qlight_server(&genesis_file, &root, &key_hex, &addr);
+            let created = go_workload(&go, 40).await;
+            let before = go.block_number();
+            assert!(before >= 40, "the workload made {before} blocks");
+
+            let db = quorum_ethdb::rawdb::new_memory_database();
+            let cache = client_cache(db.clone());
+            let qenode = enode_with_port(&go.enode_url(), qport);
+            let rs = start_rust_qlight_client(&genesis_file, NETWORK, "quorum-rs-qclient", &qenode, "private", "", cache.clone(), Some(cache.clone() as Arc<dyn quorum_qlight::PrivateStateRootHashValidator>), Some(db)).await;
+            wait_rust_block(&rs, before, Duration::from_secs(60), || tail(&go)).await;
+            assert_eq!(rs.hash_at(before), hash_of(&go.rpc("eth_getBlockByNumber", json!([format!("{before:#x}"), false]))["hash"]), "synced head hash");
+
+            // the only peer is the qlight server, over the qlight protocol
+            let peers = rs.handler.peers.all();
+            assert_eq!(peers.len(), 1, "the client has one peer");
+            let q = peers[0].qlight.as_ref().expect("the peer is a qlight peer");
+            assert!(q.qlight_server(), "the peer is a qlight server");
+            assert_eq!(q.version(), QLIGHT65);
+            assert!(go.log().contains("QLight handshake result for peer"), "no qlight handshake in Go's log; {}", tail(&go));
+
+            // follow: new blocks arrive by propagation (the fetcher imports them)
+            let imports = rs.handler.fetcher_imports();
+            let mut created2 = created;
+            for i in 40..52u64 {
+                let (tx, sink) = workload_tx(i);
+                let raw = format!("0x{}", hex::encode(quorum_rlp::encode(&*tx)));
+                go.rpc("eth_sendRawTransaction", json!([raw]));
+                let r = wait_receipt(&go, &tx.hash()).await;
+                assert_eq!(r["status"], "0x1");
+                match sink {
+                    Some(a) => created2.sinks.push((a, i)),
+                    None => created2.contracts.push((hash_of(&r["contractAddress"]).to_address(), i)),
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            let target = go.block_number();
+            wait_rust_block(&rs, target, Duration::from_secs(40), || tail(&go)).await;
+            assert!(rs.handler.fetcher_imports() > imports, "no block arrived by propagation");
+            assert_eq!(rs.hash_at(target), hash_of(&go.rpc("eth_getBlockByNumber", json!([format!("{target:#x}"), false]))["hash"]), "head hash");
+            assert_same_state(&go, &rs, target, &created2);
+            println!("Rust qlight client followed {target} blocks of a Go qlight server ({} by propagation)", rs.handler.fetcher_imports() - imports);
+
+            // Go's server never saw a message it could not serve
+            let log = go.log();
+            assert!(!log.contains("Invalid message code"), "Go server complained: {}", tail(&go));
+            rs.stop().await;
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{name}: deadline exceeded"))
+    })
+}
+
+/// A Go qlight client full-syncs the chain of a Rust qlight server and follows it.
+#[test]
+fn go_qlight_client_follows_rust_server() {
+    let name = "go_qlight_client_follows_rust_server";
+    if skip_without_go_oracle(name) {
+        return;
+    }
+    run_test(async {
+        tokio::time::timeout(Duration::from_secs(DEADLINE - 10), async {
+            let rs_key = quorum_crypto::generate_key();
+            let rs_addr = quorum_crypto::pubkey_to_address(&rs_key.public_key());
+            let (genesis_file, _root) = genesis(&rs_addr);
+            let rs = Arc::new(start_rust_qlight_server(&genesis_file, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(AllowAll), Arc::new(NoPrivateData)).await);
+
+            // one transaction per block, i is in block i + 1
+            let send = {
+                let rs = rs.clone();
+                move |i: u64| {
+                    let rs = rs.clone();
+                    async move {
+                        let (tx, sink) = workload_tx(i);
+                        let before = rs.head();
+                        for r in rs.txpool.add_remotes(vec![tx.clone()]) {
+                            r.expect("Rust pool accepts the transaction");
+                        }
+                        let start = std::time::Instant::now();
+                        while rs.head() <= before {
+                            assert!(start.elapsed() < Duration::from_secs(20), "the Rust signer did not seal a block for transaction {i} (head {before})");
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                        match sink {
+                            Some(a) => (Some((a, i)), None),
+                            None => (None, Some((quorum_crypto::create_address(common::addr_of(ACC1_KEY), i), i))),
+                        }
+                    }
+                }
+            };
+            let mut created = Created { sinks: vec![], contracts: vec![] };
+            for i in 0..40u64 {
+                let (s, c) = send(i).await;
+                created.sinks.extend(s);
+                created.contracts.extend(c);
+            }
+            assert!(rs.head() >= 40);
+
+            let qurl = rs.qserver.as_ref().unwrap().self_node().url_v4();
+            let go = Geth::start_fresh(
+                &genesis_file,
+                &["--networkid", &NETWORK.to_string(), "--syncmode", "full", "--qlight.client", "--qlight.client.psi", "private", "--qlight.client.serverNode", &qurl, "--qlight.client.serverNodeRPC", "http://127.0.0.1:1"],
+            );
+            go.set_deadline(Duration::from_secs(DEADLINE));
+            let mut i = 40u64;
+            let mut stalled = std::time::Instant::now();
+            let mut best = 0;
+            while go.block_number() < rs.head() || i < 52 {
+                let (s, c) = send(i).await;
+                created.sinks.extend(s);
+                created.contracts.extend(c);
+                i += 1;
+                let n = go.block_number();
+                if n > best {
+                    best = n;
+                    stalled = std::time::Instant::now();
+                }
+                assert!(stalled.elapsed() < Duration::from_secs(25), "Go stalled at {n} of {}; {}", rs.head(), tail(&go));
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            let target = rs.head();
+            wait_go_block(&go, target, Duration::from_secs(40)).await;
+            for n in [1, 10, target - 1, target] {
+                let g = go.rpc("eth_getBlockByNumber", json!([format!("{n:#x}"), false]));
+                assert_eq!(hash_of(&g["hash"]), rs.hash_at(n), "block {n} synced by the Go qlight client; {}", tail(&go));
+            }
+            let log = go.log();
+            assert!(log.contains("QLight handshake result for peer"), "no qlight handshake in Go's log; {}", tail(&go));
+            assert!(rs.qhandler.as_ref().unwrap().peers.len() == 1, "the Rust qlight server has one peer");
+            println!("Go qlight client followed {target} blocks of a Rust qlight server");
+            drop(go);
+            rs.stop().await;
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{name}: deadline exceeded"))
+    })
+}
