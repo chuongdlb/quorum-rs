@@ -56,8 +56,13 @@ func must(err error) {
 	}
 }
 
+// keySeed: empty (the default) gives the fixed acceptance keys, so every committed input hash
+// stays valid. The AKS/compose bench (acceptance/k8s) passes a random seed generated at deploy
+// time, so the keys of a deployed test network exist only inside that deployment.
+var keySeed = flag.String("keyseed", "", "secret prefix of every derived key (default: the fixed acceptance keys)")
+
 func key(label string) *ecdsa.PrivateKey {
-	k, err := crypto.ToECDSA(crypto.Keccak256([]byte("quorum-rs-acceptance/" + label)))
+	k, err := crypto.ToECDSA(crypto.Keccak256([]byte(*keySeed + "quorum-rs-acceptance/" + label)))
 	must(err)
 	return k
 }

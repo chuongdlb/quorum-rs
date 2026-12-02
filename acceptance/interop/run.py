@@ -8,7 +8,7 @@ Usage:
   --a / --b   the two implementations ("sides"). For the criterion one is the Go oracle and
               the other the candidate; the row is run once and again with --a/--b swapped.
               ADAPTER defaults to adapters/go.py.
-  ROW         I-CLIQUE I-IBFT I-QBFT I-QBFT-CONTRACT I-RAFT I-SYNC-FULL I-SYNC-SNAP I-PRIV I-MPS
+  ROW         I-CLIQUE I-IBFT I-QBFT I-QBFT-B1 I-QBFT-CONTRACT I-RAFT I-SYNC-FULL I-SYNC-FAST I-SYNC-SNAP I-PRIV I-MPS
               I-QLIGHT; I-GUARD (--a = the broken peer, --b = the implementation under test)
   --control   harness controls only: clique2-guard (only side A may seal: the sealed-blocks
               guard must fail), same-side-peer (sync row with a same-side peer: the peer-set
@@ -329,6 +329,12 @@ ROWS = {
     "I-IBFT": dict(engine="ibft", genesis="genesis-ibft4.json", sides="AABB", during=ibft_during),
     "I-QBFT": dict(engine="qbft", genesis="genesis-ibft2qbft4.json", sides="AABB", after=qbft_after),
     "I-QBFT-CONTRACT": dict(engine="qbft", genesis="genesis-qbft4contract.json", sides="AABB", after=contract_after),
+    # audit 5: QBFT from block 0 with the load started as soon as the peers are up (within the
+    # first 10 s round timer). The class of W-4: in QBFT a non-proposer restarts its round timer on
+    # every new proposal request (Go qbft/core/request.go:52), so a first PRE-PREPARE lost at
+    # start-up stalls the network for as long as the load lasts. I-QBFT starts in IBFT, which
+    # does not do that, so it does not cover the class
+    "I-QBFT-B1": dict(engine="qbft", genesis="genesis-qbft4.json", sides="AABB"),
 }
 CONTROL_SPECS = {
     # only nodes 0, 1 (side A) are signers; side B runs --mine but is never authorised
@@ -434,7 +440,10 @@ def sync_row(row, mode):
     a = row.args
     # snap: a Go node serves snap/1 only for roots its snapshot tree still holds, so the source
     # keeps sealing (it is the chain's clique signer) and the pivot stays servable
-    src = row.node("A", 0, "genesis-clique1-w4.json", "clique", validator=(mode == "snap"), name="sourceA")
+    # fast (audit 5) needs the same: `geth import` persists only the head states, and fast sync
+    # pivots at head-64, so a static source cannot serve the pivot state (Go+Go control: "trie node
+    # ... failed with all peers")
+    src = row.node("A", 0, "genesis-clique1-w4.json", "clique", validator=(mode in ("snap", "fast")), name="sourceA")
     syncer = row.node("B", 1, "genesis-clique1-w4.json", "clique", validator=False, name="syncB", syncmode=mode)
     src.init()
     t = time.time()
@@ -470,20 +479,32 @@ def sync_row(row, mode):
     row.check("same-hash-root-receipts-at-every-height", h is None, d)
     rows = lib.headertool("clique", raw, row.workdir)
     row.check("header-hash-rebuilt-from-json(go-oracle-code)", all(x[1] for x in rows) and len(rows) == head + 1, {"headers": len(rows)})
-    if mode == "snap":
+    if mode in ("snap", "fast"):
         head_now = min(src.head(), syncer.head())
         lib.wait_heads([syncer], head_now, 300)
     k = lib.keys()
     reads = {}
     for n in (src, syncer):
         r = n.rpc()
-        at = hex(head_now) if mode == "snap" else "latest"
+        at = hex(head_now) if mode in ("snap", "fast") else "latest"
         calls = [("eth_getProof", [k["counter"], [], at]), ("eth_getProof", [k["heavy"], [], at])]
         calls += [("eth_getBalance", [s["address"], at]) for s in k["senders"]]
         calls += [("eth_call", [{"to": k["counter"], "data": "0x" + s["address"][2:].lower().rjust(64, "0")}, at]) for s in k["senders"]]
         reads[n.name] = r.batch(calls)
     same = reads[src.name] == reads[syncer.name] and not any(isinstance(x, dict) and "error" in x and len(x) == 1 for x in reads[syncer.name])
     row.check("head-state-readable-and-equal(proofs,balances,calls)", same, {"n_reads": len(reads[src.name])})
+    # audit 5, anti-vacuity of the sync mode: the syncer runs with --gcmode archive, so a node
+    # that full-syncs holds the state of every block (I-SYNC-FULL checks that: the discriminator
+    # is not vacuous), while a fast or snap synced node has no state below its pivot (head-64).
+    # (The source does not hold it either: `geth import` persists only the head states.) A
+    # fast/snap syncer that silently full-syncs therefore fails here.
+    probe = [("eth_getBalance", [s["address"], hex(1000)]) for s in k["senders"][:3]]
+    rn = syncer.rpc().batch(probe)
+    has = [not (isinstance(x, dict) and "error" in x) for x in rn]
+    if mode in ("fast", "snap"):
+        row.check(f"syncer-used-{mode}-sync(no-state-at-1000-on-archive-syncer)", not any(has), {"syncer": rn[:1]})
+    else:
+        row.check("full-syncer-has-state-at-1000(archive)", all(has), {"syncer": rn[:1]})
     # CRITERIA §5.2: when the syncing node is the Go oracle, Go's `snapshot verify-state` on its
     # synced datadir (a copy, after a clean stop) must succeed
     if os.path.realpath(syncer.s.bin) == os.path.realpath(lib.GO_GETH):
@@ -815,11 +836,19 @@ def _interrupt(signum, frame):
     raise KeyboardInterrupt(f"signal {signum}")
 
 
+def loadavg():
+    try:
+        return [round(x, 2) for x in os.getloadavg()]
+    except OSError:
+        return None
+
+
 def main():
     # background launches ignore SIGINT; make INT and TERM always end the run through cleanup()
     import signal
     signal.signal(signal.SIGINT, _interrupt)
     signal.signal(signal.SIGTERM, _interrupt)
+    load_start = loadavg()
     ap = argparse.ArgumentParser()
     ap.add_argument("--row", required=True)
     ap.add_argument("--a", required=True)
@@ -857,6 +886,8 @@ def main():
             sync_row(row, "full")
         elif a.row == "I-SYNC-SNAP":
             sync_row(row, "snap")
+        elif a.row == "I-SYNC-FAST":
+            sync_row(row, "fast")
         elif a.row == "I-PRIV":
             priv_row(row, mps=False)
         elif a.row == "I-MPS":
@@ -885,11 +916,14 @@ def main():
            "min_sealed": a.min_sealed, "runtime_s": round(time.time() - row.t0, 1),
            "impls": {s: dict(i.describe(), name=i.name) for s, i in impls.items()},
            "checks": row.checks, "events": row.events, "workdir": a.workdir,
-           "extra": getattr(row, "result_extra", None), "date": time.strftime("%Y-%m-%d %H:%M:%S")}
+           "extra": getattr(row, "result_extra", None), "date": time.strftime("%Y-%m-%d %H:%M:%S"),
+           # host 1/5/15-minute load averages when the row started and ended (timing rows are
+           # only judged at a load the Go/Go control also passed at)
+           "loadavg_start": load_start, "loadavg_end": loadavg()}
     out = a.out or a.workdir.rstrip("/") + ".json"
     with open(out, "w") as f:
         json.dump(doc, f, indent=1, sort_keys=True)
-    log(f"{a.row} {a.control or ''}: {verdict} in {doc['runtime_s']}s -> {out}")
+    log(f"{a.row} {a.control or ''}: {verdict} in {doc['runtime_s']}s load {load_start} -> {doc['loadavg_end']} -> {out}")
     if verdict == "PASS" and not a.keep:
         shutil.rmtree(a.workdir, ignore_errors=True)
     sys.exit(0 if verdict == "PASS" else 1)

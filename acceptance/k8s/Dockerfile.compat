@@ -1,0 +1,8 @@
+# syntax=docker/dockerfile:1
+# Runner for the compat check (compat/check.py) and the interop harness inside Linux (audit 5):
+# python3 plus the shared libraries of the Rust geth. The binaries, the acceptance tree and the
+# datadir archives are bind-mounted at their macOS paths, so the harness runs unchanged.
+ARG PY_IMAGE=python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+FROM --platform=linux/amd64 ${PY_IMAGE}
+RUN apt-get update && apt-get install -y --no-install-recommends libpcsclite1 procps \
+    && rm -rf /var/lib/apt/lists/*

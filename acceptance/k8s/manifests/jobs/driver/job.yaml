@@ -1,0 +1,27 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kbench-driver
+  labels: {app.kubernetes.io/part-of: kbench}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels: {app.kubernetes.io/part-of: kbench, kbench/role: harness, kbench/set: driver}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsUser: 10001, runAsGroup: 10001, runAsNonRoot: true}
+      containers:
+      - name: driver
+        image: kbench-bench
+        command: ["python3", "/opt/kbench/driver.py"]
+        env:
+        - {name: HUB_URL, value: "http://hub:9200"}
+        - {name: GO_NODES, value: "go-0.go,go-1.go,go-2.go,go-3.go"}
+        - {name: RUST_NODES, value: "rust-0.rust,rust-1.rust,rust-2.rust,rust-3.rust"}
+        - {name: SRC_NODE, value: "src-0.src"}
+        resources: {requests: {cpu: "1", memory: 1Gi}, limits: {memory: 2Gi}}
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}

@@ -1,0 +1,173 @@
+# Local end-to-end run of the container footprint bench (CRITERIA §3.5) with Docker Compose:
+# the same images, the same supervisor/meter pairs and the same cgroup readings as the Kubernetes
+# manifests in manifests/. A node "pod" is two containers: <name> (image under test, runs
+# supervisor.sh) and <name>-meter (kbench image) sharing its PID and network namespaces and the
+# /work volume, as `shareProcessNamespace: true` does in a pod.
+#
+#   set -a; . ./k8s-build/images.env; set +a      # RUST_IMAGE, GO_IMAGE, BENCH_IMAGE
+#   docker compose -p kbench -f compose.yaml up -d
+#   docker compose -p kbench -f compose.yaml run --rm driver
+#   docker compose -p kbench -f compose.yaml run --rm collector
+#   docker compose -p kbench -f compose.yaml down -v
+#
+# No port is published: everything talks on the project's private bridge network. The node
+# containers have no CPU limit (a CFS quota would shape the very CPU time being measured) and
+# the same memory limit; cpu_shares are equal.
+x-node: &node
+  user: "10001:10001"
+  entrypoint: ["sh", "/opt/supervisor/supervisor.sh"]
+  mem_limit: ${NODE_MEMORY:-3g}
+  cpu_shares: 1024
+  environment:
+    WORK: /work
+  restart: "no"
+x-meter: &meter
+  image: ${BENCH_IMAGE:?set BENCH_IMAGE}
+  user: "10001:10001"
+  command: ["python3", "/opt/kbench/meter.py"]
+  environment:
+    WORK: /work
+    HUB_URL: http://hub:9200
+  restart: "no"
+services:
+  hub:
+    image: ${BENCH_IMAGE:?set BENCH_IMAGE}
+    user: "10001:10001"
+    command: ["python3", "/opt/kbench/hub.py"]
+    environment:
+      HUB_DATA: /hub
+      W4_BLOCKS: "${W4_BLOCKS:-3000}"
+      W5_TXS_PER_SENDER: "${W5_TXS_PER_SENDER:-600}"
+    volumes: ["hubdata:/hub"]
+  src-0:
+    <<: *node
+    image: ${GO_IMAGE:?set GO_IMAGE}
+    hostname: src-0
+    volumes: ["work-src-0:/work", "./bench/supervisor.sh:/opt/supervisor/supervisor.sh:ro"]
+  src-0-meter:
+    <<: *meter
+    pid: "service:src-0"
+    network_mode: "service:src-0"
+    volumes: ["work-src-0:/work"]
+    depends_on: [src-0, hub]
+  go-0:
+    <<: *node
+    image: ${GO_IMAGE:?set GO_IMAGE}
+    hostname: go-0
+    volumes: ["work-go-0:/work", "./bench/supervisor.sh:/opt/supervisor/supervisor.sh:ro"]
+  go-0-meter:
+    <<: *meter
+    pid: "service:go-0"
+    network_mode: "service:go-0"
+    volumes: ["work-go-0:/work"]
+    depends_on: [go-0, hub]
+  go-1:
+    <<: *node
+    image: ${GO_IMAGE:?set GO_IMAGE}
+    hostname: go-1
+    volumes: ["work-go-1:/work", "./bench/supervisor.sh:/opt/supervisor/supervisor.sh:ro"]
+  go-1-meter:
+    <<: *meter
+    pid: "service:go-1"
+    network_mode: "service:go-1"
+    volumes: ["work-go-1:/work"]
+    depends_on: [go-1, hub]
+  go-2:
+    <<: *node
+    image: ${GO_IMAGE:?set GO_IMAGE}
+    hostname: go-2
+    volumes: ["work-go-2:/work", "./bench/supervisor.sh:/opt/supervisor/supervisor.sh:ro"]
+  go-2-meter:
+    <<: *meter
+    pid: "service:go-2"
+    network_mode: "service:go-2"
+    volumes: ["work-go-2:/work"]
+    depends_on: [go-2, hub]
+  go-3:
+    <<: *node
+    image: ${GO_IMAGE:?set GO_IMAGE}
+    hostname: go-3
+    volumes: ["work-go-3:/work", "./bench/supervisor.sh:/opt/supervisor/supervisor.sh:ro"]
+  go-3-meter:
+    <<: *meter
+    pid: "service:go-3"
+    network_mode: "service:go-3"
+    volumes: ["work-go-3:/work"]
+    depends_on: [go-3, hub]
+  rust-0:
+    <<: *node
+    image: ${RUST_IMAGE:?set RUST_IMAGE}
+    hostname: rust-0
+    volumes: ["work-rust-0:/work", "./bench/supervisor.sh:/opt/supervisor/supervisor.sh:ro"]
+  rust-0-meter:
+    <<: *meter
+    pid: "service:rust-0"
+    network_mode: "service:rust-0"
+    volumes: ["work-rust-0:/work"]
+    depends_on: [rust-0, hub]
+  rust-1:
+    <<: *node
+    image: ${RUST_IMAGE:?set RUST_IMAGE}
+    hostname: rust-1
+    volumes: ["work-rust-1:/work", "./bench/supervisor.sh:/opt/supervisor/supervisor.sh:ro"]
+  rust-1-meter:
+    <<: *meter
+    pid: "service:rust-1"
+    network_mode: "service:rust-1"
+    volumes: ["work-rust-1:/work"]
+    depends_on: [rust-1, hub]
+  rust-2:
+    <<: *node
+    image: ${RUST_IMAGE:?set RUST_IMAGE}
+    hostname: rust-2
+    volumes: ["work-rust-2:/work", "./bench/supervisor.sh:/opt/supervisor/supervisor.sh:ro"]
+  rust-2-meter:
+    <<: *meter
+    pid: "service:rust-2"
+    network_mode: "service:rust-2"
+    volumes: ["work-rust-2:/work"]
+    depends_on: [rust-2, hub]
+  rust-3:
+    <<: *node
+    image: ${RUST_IMAGE:?set RUST_IMAGE}
+    hostname: rust-3
+    volumes: ["work-rust-3:/work", "./bench/supervisor.sh:/opt/supervisor/supervisor.sh:ro"]
+  rust-3-meter:
+    <<: *meter
+    pid: "service:rust-3"
+    network_mode: "service:rust-3"
+    volumes: ["work-rust-3:/work"]
+    depends_on: [rust-3, hub]
+  driver:
+    image: ${BENCH_IMAGE:?set BENCH_IMAGE}
+    profiles: ["run"]
+    command: ["python3", "/opt/kbench/driver.py"]
+    environment:
+      HUB_URL: http://hub:9200
+      GO_NODES: go-0,go-1,go-2,go-3
+      RUST_NODES: rust-0,rust-1,rust-2,rust-3
+      SRC_NODE: src-0
+      WORKLOADS: "${WORKLOADS:-K-W4 K-SYNC K-RPC K-NET-clique K-NET-ibft K-NET-qbft}"
+      PAIRS: "${PAIRS:-5}"
+      TX_LIMIT: "${TX_LIMIT:-0}"
+      RPC_SECONDS: "${RPC_SECONDS:-120}"
+      SESSION: "${SESSION:-}"
+  collector:
+    image: ${BENCH_IMAGE:?set BENCH_IMAGE}
+    profiles: ["run"]
+    command: ["python3", "/opt/kbench/collector.py"]
+    environment:
+      HUB_URL: http://hub:9200
+      MIN_PAIRS: "${MIN_PAIRS:-5}"
+      SESSION: "${SESSION:-}"
+volumes:
+  hubdata: {}
+  work-src-0: {}
+  work-go-0: {}
+  work-go-1: {}
+  work-go-2: {}
+  work-go-3: {}
+  work-rust-0: {}
+  work-rust-1: {}
+  work-rust-2: {}
+  work-rust-3: {}

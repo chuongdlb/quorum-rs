@@ -235,6 +235,13 @@ Candidate runs (dated; adapter `interop/adapters/rust.py`; results in
 
 ## Footprint (CRITERIA §3; decided only from interleaved runs, `bench/compare.py`)
 
+**Verdict: deferred by the owner (2026-12-02).** Owner's words: 'Blocking "CPU and memory at
+most half of Go" -> we can relax this for now'. The criterion does not gate the goal at
+present; its text and method are kept (CRITERIA §3). The owner also moved the measurement to an
+AKS cluster ('For the load test wait until you deploy to Aks to test'); every number below is
+macOS and indicative only. The container method prepared for the cluster (CRITERIA §3.5, `k8s/`)
+is deferred with it.
+
 Thresholds and workloads are unchanged by the 2026-12-02 scope revision. The Rust node may use different flags or config for the same workload; the flags used are recorded with each result (CRITERIA §3.2).
 
 Decision run: `bench/run_candidate.sh GO_BINDIR RUST_BINDIR` on a quiet machine (refuses at 1-min load > 2.0). Its table also has a retired-instructions row (`/usr/bin/time -l`). That row is information only; the verdict stays on CPU and RSS (CRITERIA §3.3 item 6).

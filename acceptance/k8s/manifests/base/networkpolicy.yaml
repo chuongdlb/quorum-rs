@@ -1,0 +1,13 @@
+# Pods of the test network accept traffic only from pods of this namespace, and the namespace's
+# pods are the only ones that talk to them. Nothing outside the namespace is selected or changed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kbench-namespace-only
+  labels: {app.kubernetes.io/part-of: kbench}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector: {}

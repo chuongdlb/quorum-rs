@@ -509,6 +509,15 @@ recorded with it stay valid as recorded.
 
 ## 3. Footprint: "cpu/mem footprint should be cut in half"
 
+> **Deferred by the owner, 2026-12-02.** Owner's words: 'Blocking "CPU and memory at most half
+> of Go" -> we can relax this for now'. This criterion does not gate the goal at present. It is
+> deferred, not dropped: its text and method below stay as written, and its verdict is
+> "deferred by the owner" until the owner reinstates it. Earlier the same day the owner also
+> decided that the footprint verdict will be measured on a Kubernetes (AKS) cluster after the Rust
+> node is deployed there ('For the load test wait until you deploy to Aks to test'), not on the
+> shared Mac; local Mac numbers are "indicative" only. §3.5 records the container method that
+> was prepared for that, also deferred.
+
 ### 3.1 Metric
 
 For each process of a workload: **peak RSS** = `maximum resident set size` and **CPU** =
@@ -592,6 +601,40 @@ rafthttp listener to `0.0.0.0:<raftport>` hard-coded (`raft/handler.go:630`).
    - Using instructions as a stand-in for the verdict would therefore change what is
      measured, not only the noise. Under load, the instruction ratio is reported as
      "indicative" and never as PASS.
+
+### 3.5 Container (AKS) mode — prepared, deferred with §3
+
+Written 2026-12-02 (audit 5) for the cluster measurement the owner asked for; not validated
+end to end and not in force while §3 is deferred. Implementation: `k8s/` (images, manifests,
+`bench/` hub, meter, driver, collector; `compose.yaml` runs the same images locally).
+
+1. **Placement.** Go and Rust node pods have identical resource requests (CPU request, no CPU
+   limit, because a CFS quota would shape the CPU time measured; memory request = limit), run
+   on one dedicated node pool (label + taint, parameters `NODE_SELECTOR`, `TOLERATION`) of one
+   VM size, preferably one node pod per VM (`ANTI_AFFINITY=required`). Only one
+   implementation's network is active at a time.
+2. **Workloads** (driven from a Job pod, digests compared with Go's as in §3.2): K-W4 block
+   import of the W4 chain; K-NET-clique/ibft/qbft, 4 validators under the W5/W6 load; K-SYNC,
+   full sync of the W4 chain from a Go source; K-RPC, a fixed, seeded read set (blocks, receipts,
+   historical balances and calls, logs, storage) at a fixed open-loop rate. Raft when wired.
+3. **Readings**, per node container, over the window the driver opens and closes, by a meter
+   sidecar that shares the pod's PID namespace and reads the node container's cgroup v2 through
+   /proc/<pid>/root (its own usage is in its own cgroup):
+   - CPU = `cpu.stat usage_usec` (end − start); `nr_throttled` must stay 0;
+   - **memory verdict figure = peak of `memory.stat` anon + kernel**, sampled at 5 Hz. Reason:
+     `memory.current` and `memory.peak` include the page cache filled by chain-database I/O,
+     which is reclaimable and depends on the I/O pattern and the node's free memory, and can
+     push the Go/Rust ratio toward 1.0 whatever the heaps are. The page cache (`memory.stat
+     file`), the working set (current − inactive_file), `memory.current`, `memory.peak` and the
+     geth process's VmHWM (peak RSS, as `/usr/bin/time` reports on the Mac) are recorded in
+     every run as information.
+4. **Rule.** At least 5 interleaved pairs (pair k: Go first if k is even). A run is invalid on
+   an error, an OOM kill, any CPU throttling or a pod restart; a Rust digest that differs from
+   Go's is a FAIL. Go noise gate 1.15 (CPU) / 1.10 (memory) as §3.3. PASS for a metric iff
+   max(Rust) ≤ 0.50 × min(Go); K-NET is judged on the sum over the 4 nodes and on the largest
+   node.
+5. **Unknowns left as parameters**: registry, namespace, node pool and VM size, storage class,
+   the consensus and GoQuorum version of any existing network.
 
 ## 4. Known weaknesses of these criteria (to be closed or accepted by the owner)
 

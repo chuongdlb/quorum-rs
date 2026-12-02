@@ -1,0 +1,212 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: go
+  labels: {app.kubernetes.io/part-of: kbench, kbench/role: node, kbench/impl: go}
+spec:
+  clusterIP: None
+  selector: {kbench/set: go}
+  ports:
+  - {name: rpc, port: 8545}
+  - {name: p2p, port: 30303}
+  - {name: meter, port: 9100}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: go
+  labels: {app.kubernetes.io/part-of: kbench}
+spec:
+  serviceName: go
+  replicas: 4
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {kbench/set: go}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/part-of: kbench, kbench/role: node, kbench/set: go}
+    spec:
+      # the meter reads the node container's cgroup through /proc/<pid>/root (same uid)
+      shareProcessNamespace: true
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, runAsNonRoot: true}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {kbench/role: node}
+      containers:
+      - name: node
+        image: kbench-go
+        command: ["sh", "/opt/supervisor/supervisor.sh"]
+        env: [{name: WORK, value: /work}]
+        # identical for Go and Rust; no CPU limit: a CFS quota would shape the CPU time measured
+        resources:
+          requests: {cpu: "2", memory: 4Gi}
+          limits: {memory: 4Gi}
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+        volumeMounts:
+        - {name: work, mountPath: /work}
+        - {name: supervisor, mountPath: /opt/supervisor, readOnly: true}
+      - name: meter
+        image: kbench-bench
+        command: ["python3", "/opt/kbench/meter.py"]
+        env: [{name: WORK, value: /work}, {name: HUB_URL, value: "http://hub:9200"}]
+        ports: [{containerPort: 9100, name: meter}]
+        readinessProbe: {httpGet: {path: /health, port: 9100}, periodSeconds: 5}
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {memory: 256Mi}
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+        volumeMounts: [{name: work, mountPath: /work}]
+      volumes:
+      - name: work
+        emptyDir: {sizeLimit: 20Gi}
+      - name: supervisor
+        configMap: {name: kbench-supervisor}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rust
+  labels: {app.kubernetes.io/part-of: kbench, kbench/role: node, kbench/impl: rust}
+spec:
+  clusterIP: None
+  selector: {kbench/set: rust}
+  ports:
+  - {name: rpc, port: 8545}
+  - {name: p2p, port: 30303}
+  - {name: meter, port: 9100}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rust
+  labels: {app.kubernetes.io/part-of: kbench}
+spec:
+  serviceName: rust
+  replicas: 4
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {kbench/set: rust}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/part-of: kbench, kbench/role: node, kbench/set: rust}
+    spec:
+      # the meter reads the node container's cgroup through /proc/<pid>/root (same uid)
+      shareProcessNamespace: true
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, runAsNonRoot: true}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {kbench/role: node}
+      containers:
+      - name: node
+        image: kbench-rust
+        command: ["sh", "/opt/supervisor/supervisor.sh"]
+        env: [{name: WORK, value: /work}]
+        # identical for Go and Rust; no CPU limit: a CFS quota would shape the CPU time measured
+        resources:
+          requests: {cpu: "2", memory: 4Gi}
+          limits: {memory: 4Gi}
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+        volumeMounts:
+        - {name: work, mountPath: /work}
+        - {name: supervisor, mountPath: /opt/supervisor, readOnly: true}
+      - name: meter
+        image: kbench-bench
+        command: ["python3", "/opt/kbench/meter.py"]
+        env: [{name: WORK, value: /work}, {name: HUB_URL, value: "http://hub:9200"}]
+        ports: [{containerPort: 9100, name: meter}]
+        readinessProbe: {httpGet: {path: /health, port: 9100}, periodSeconds: 5}
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {memory: 256Mi}
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+        volumeMounts: [{name: work, mountPath: /work}]
+      volumes:
+      - name: work
+        emptyDir: {sizeLimit: 20Gi}
+      - name: supervisor
+        configMap: {name: kbench-supervisor}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: src
+  labels: {app.kubernetes.io/part-of: kbench, kbench/role: node, kbench/impl: src}
+spec:
+  clusterIP: None
+  selector: {kbench/set: src}
+  ports:
+  - {name: rpc, port: 8545}
+  - {name: p2p, port: 30303}
+  - {name: meter, port: 9100}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: src
+  labels: {app.kubernetes.io/part-of: kbench}
+spec:
+  serviceName: src
+  replicas: 1
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {kbench/set: src}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/part-of: kbench, kbench/role: node, kbench/set: src}
+    spec:
+      # the meter reads the node container's cgroup through /proc/<pid>/root (same uid)
+      shareProcessNamespace: true
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, runAsNonRoot: true}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {kbench/role: node}
+      containers:
+      - name: node
+        image: kbench-go
+        command: ["sh", "/opt/supervisor/supervisor.sh"]
+        env: [{name: WORK, value: /work}]
+        # identical for Go and Rust; no CPU limit: a CFS quota would shape the CPU time measured
+        resources:
+          requests: {cpu: "2", memory: 4Gi}
+          limits: {memory: 4Gi}
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+        volumeMounts:
+        - {name: work, mountPath: /work}
+        - {name: supervisor, mountPath: /opt/supervisor, readOnly: true}
+      - name: meter
+        image: kbench-bench
+        command: ["python3", "/opt/kbench/meter.py"]
+        env: [{name: WORK, value: /work}, {name: HUB_URL, value: "http://hub:9200"}]
+        ports: [{containerPort: 9100, name: meter}]
+        readinessProbe: {httpGet: {path: /health, port: 9100}, periodSeconds: 5}
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {memory: 256Mi}
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+        volumeMounts: [{name: work, mountPath: /work}]
+      volumes:
+      - name: work
+        emptyDir: {sizeLimit: 20Gi}
+      - name: supervisor
+        configMap: {name: kbench-supervisor}

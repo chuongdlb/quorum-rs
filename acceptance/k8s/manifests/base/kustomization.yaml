@@ -1,0 +1,9 @@
+# Base of the container footprint bench (CRITERIA §3.5). Do not apply directly: deploy.sh
+# writes an overlay with the deployment's parameters (namespace, images, node pool, sizes).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- namespace.yaml
+- networkpolicy.yaml
+- hub.yaml
+- nodes.yaml
