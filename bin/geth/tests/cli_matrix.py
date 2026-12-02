@@ -106,9 +106,24 @@ def first_line(text, sb):
 
 def keylines(text, sb, pats):
     out = []
+    seg = [0, 0, None, 0]  # blocks, txs, last number, lines
     for l in norm(text, sb).splitlines():
         if any(re.search(p, l) for p in pats):
+            m = re.search(r"Imported new chain segment\s+blocks=(\d+)\s+txs=(\d+)\s.*\snumber=(\d+)", l)
+            if m:
+                # Go and Rust report an import in segments whose boundaries follow the clock (a report every
+                # 8 s and at the end), so under load the number of lines and the split differ between two
+                # runs of the same binary: what is compared is the total and the last block
+                seg[0] += int(m.group(1))
+                seg[1] += int(m.group(2))
+                seg[2] = m.group(3)
+                seg[3] += 1
+                if seg[3] == 1:
+                    out.append("@SEGMENTS@")
+                continue
             out.append(re.sub(r"\s+", " ", l.strip()))
+    if seg[3]:
+        out[out.index("@SEGMENTS@")] = f"Imported new chain segments: blocks={seg[0]} txs={seg[1]} last number={seg[2]}"
     return out
 
 

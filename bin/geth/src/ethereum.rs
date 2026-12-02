@@ -202,6 +202,8 @@ pub struct Ethereum {
     pub consensus: Consensus,
     pub blockchain: Arc<BlockChain>,
     pub tx_pool: Arc<TxPool>,
+    /// `eth.bloomIndexer` (none for the commands that do not go through `eth.New` in Go)
+    bloom_indexer: Option<Arc<quorum_core::chain_indexer::ChainIndexer>>,
     pub backend: Arc<ChainBackend>,
     pub node: Arc<Node>,
     pub miner: Arc<Miner>,
@@ -514,6 +516,11 @@ impl Ethereum {
             rawdb::write_chain_config(&*chain_db, &genesis_hash, Some(&chain_config));
         }
 
+        // Go `eth.New`: `eth.bloomIndexer = core.NewBloomIndexer(...)` (backend.go:191) and `Start(eth.blockchain)`
+        // (:280), after the rewind of an incompatible config and before the transaction pool. `geth import` and
+        // `export` do not go through `eth.New` in Go (`utils.MakeChain`), so they do not start it.
+        let bloom_indexer = if network { Some(quorum_core::bloom_indexer::start_bloom_indexer(chain_db.clone(), &*blockchain)) } else { None };
+
         let mut tx_pool_cfg = config.tx_pool.clone();
         if !tx_pool_cfg.journal.is_empty() {
             tx_pool_cfg.journal = node.resolve_path(&tx_pool_cfg.journal);
@@ -568,6 +575,9 @@ impl Ethereum {
                 let node_id = quorum_p2p::enode::pubkey_to_id_v4(&node.get_node_key().public_key());
                 Arc::new(move |from: &Address| crate::permission_service::core().validate_node_for_txn(&node_id, from))
             });
+        if let Some(b) = &bloom_indexer {
+            backend = backend.with_bloom_indexer(b.clone());
+        }
 
         // the protocol manager (Go `newHandler`) and its protocols
         let mut handler = None;
@@ -726,6 +736,7 @@ impl Ethereum {
             consensus,
             blockchain,
             tx_pool,
+            bloom_indexer,
             backend,
             node: node.clone(),
             miner,
@@ -943,7 +954,10 @@ impl Lifecycle for Ethereum {
                 h.stop().await
             });
         }
-        // Then stop everything else.
+        // Then stop everything else. Go closes the bloom indexer first (`eth/backend.go:842`).
+        if let Some(b) = &self.bloom_indexer {
+            let _ = b.close();
+        }
         self.tx_pool.stop();
         // Go `s.miner.Stop()` (which also stops the istanbul engine); the worker threads are
         // joined before the chain is stopped, as the process does not outlive them in Go
