@@ -23,6 +23,12 @@ fn field_padding() -> &'static Mutex<HashMap<String, usize>> {
     M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Resets the global field padding state (for differential tests that compare whole runs).
+#[doc(hidden)]
+pub fn __reset_field_padding() {
+    field_padding().lock().unwrap().clear();
+}
+
 /// Go `PrintOrigins`: sets or unsets log location (file:line) printing for terminal format
 /// output.
 pub fn print_origins(print: bool) {
@@ -124,7 +130,9 @@ fn logfmt(buf: &mut String, ctx: &[Value], color: u32, term: bool) {
         }
         let (k, v) = match ctx[i].as_str() {
             Some(k) => (k.to_string(), format_logfmt_value(&ctx[i + 1], term)),
-            None => (ERROR_KEY.to_string(), format_logfmt_value(&ctx[i], term)),
+            // Go quirk: `k, v = errorKey, formatLogfmtValue(k, term)` formats the empty `k` left
+            // by the failed type assertion, not the offending key.
+            None => (ERROR_KEY.to_string(), format_logfmt_value(&Value::Str(String::new()), term)),
         };
         // XXX: we should probably check that all of your key bytes aren't invalid
         let mut padding = field_padding().lock().unwrap().get(&k).copied().unwrap_or(0);
@@ -386,7 +394,7 @@ pub fn json_format_ex(pretty: bool, line_separated: bool) -> Arc<dyn Format> {
         props.insert(r.key_names.msg.to_string(), Json::Str(r.msg.clone()));
         let mut i = 0;
         while i < r.ctx.len() {
-            let k = key_name(&r.ctx[i], &mut props, "  is not a string key".trim_start_matches(' '));
+            let k = key_name(&r.ctx[i], &mut props, " is not a string key");
             props.insert(k, json_value(&r.ctx[i + 1]));
             i += 2;
         }
@@ -404,7 +412,7 @@ pub fn json_format_ordered_ex(pretty: bool, line_separated: bool) -> Arc<dyn For
         let mut ctx = Vec::with_capacity(r.ctx.len());
         let mut i = 0;
         while i < r.ctx.len() {
-            let k = key_name(&r.ctx[i], &mut props, ",");
+            let k = key_name(&r.ctx[i], &mut props, " is not a string key,");
             ctx.push(Json::Str(k));
             ctx.push(Json::Str(format_logfmt_value(&r.ctx[i + 1], true)));
             i += 2;
