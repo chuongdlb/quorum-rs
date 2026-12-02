@@ -1,0 +1,136 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"os"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/params"
+)
+
+type out struct {
+	Input      json.RawMessage   `json:"input"`
+	DecodeErr  string            `json:"decodeErr,omitempty"`
+	Marshaled  string   `json:"marshaled,omitempty"`
+	String     string            `json:"string,omitempty"`
+	Preds      map[string][]bool `json:"preds,omitempty"`
+	MaxCode    []int             `json:"maxCode,omitempty"`
+	TxLimit    []uint64          `json:"txLimit,omitempty"`
+	Reward     []string          `json:"reward,omitempty"`
+	MinGas     []uint64          `json:"minGas,omitempty"`
+	IsValid    string            `json:"isValid"`
+	CheckMax   string            `json:"checkMax"`
+	CheckTr    string            `json:"checkTr"`
+	ForkOrder  string            `json:"forkOrder"`
+}
+
+type compat struct {
+	A, B    int
+	Head    uint64
+	Q       bool
+	Err     string
+	What    string
+	Stored  string
+	New     string
+	Rewind  uint64
+	HasErr  bool
+}
+
+func errs(e error) string {
+	if e == nil {
+		return ""
+	}
+	return e.Error()
+}
+
+func main() {
+	var inputs []json.RawMessage
+	data, _ := os.ReadFile(os.Args[1])
+	if err := json.Unmarshal(data, &inputs); err != nil {
+		panic(err)
+	}
+	blocks := []int64{0, 1, 2, 3, 5, 9, 10, 11, 20, 21, 100, 1000, 5000000, 10000000}
+	var outs []out
+	var cfgs []*params.ChainConfig
+	for _, in := range inputs {
+		o := out{Input: in}
+		var c params.ChainConfig
+		if err := json.Unmarshal(in, &c); err != nil {
+			o.DecodeErr = err.Error()
+			outs = append(outs, o)
+			cfgs = append(cfgs, nil)
+			continue
+		}
+		cfgs = append(cfgs, &c)
+		m, err := json.Marshal(&c)
+		if err != nil {
+			panic(err)
+		}
+		o.Marshaled = string(m)
+		o.String = c.String()
+		o.Preds = map[string][]bool{}
+		add := func(name string, f func(*big.Int) bool) {
+			var r []bool
+			for _, b := range blocks {
+				r = append(r, f(big.NewInt(b)))
+			}
+			o.Preds[name] = r
+		}
+		add("homestead", c.IsHomestead)
+		add("dao", c.IsDAOFork)
+		add("eip150", c.IsEIP150)
+		add("eip155", c.IsEIP155)
+		add("eip158", c.IsEIP158)
+		add("byzantium", c.IsByzantium)
+		add("constantinople", c.IsConstantinople)
+		add("petersburg", c.IsPetersburg)
+		add("istanbul", c.IsIstanbul)
+		add("muir", c.IsMuirGlacier)
+		add("berlin", c.IsBerlin)
+		add("catalyst", c.IsCatalyst)
+		add("ewasm", c.IsEWASM)
+		add("qip714", c.IsQIP714)
+		add("privEnh", c.IsPrivacyEnhancementsEnabled)
+		add("privPre", c.IsPrivacyPrecompileEnabled)
+		add("gasPrice", c.IsGasPriceEnabled)
+		cb := common.HexToAddress("0x00000000000000000000000000000000000000cb")
+		for _, b := range blocks {
+			bb := big.NewInt(b)
+			o.MaxCode = append(o.MaxCode, c.GetMaxCodeSize(bb))
+			o.TxLimit = append(o.TxLimit, c.GetTransactionSizeLimit(bb))
+			o.MinGas = append(o.MinGas, c.GetMinerMinGasLimit(bb, 77))
+			addr, err := c.GetRewardAccount(bb, cb)
+			br := c.GetBlockReward(bb)
+			o.Reward = append(o.Reward, fmt.Sprintf("%s|%s|%s", addr.Hex(), errs(err), br.String()))
+		}
+		o.IsValid = errs(c.IsValid())
+		o.CheckMax = errs(c.CheckMaxCodeConfigData())
+		o.CheckTr = errs(c.CheckTransitionsData())
+		o.ForkOrder = errs(c.CheckConfigForkOrder())
+		outs = append(outs, o)
+	}
+	var comps []string
+	heads := []uint64{0, 1, 4, 5, 9, 10, 12, 30, 100, 6000000}
+	for i, a := range cfgs {
+		for j, b := range cfgs {
+			if a == nil || b == nil {
+				continue
+			}
+			for _, h := range heads {
+				for _, q := range []bool{false, true} {
+					e := a.CheckCompatible(b, h, q)
+					c := fmt.Sprintf("%d|%d|%d|%v|", i, j, h, q)
+					if e != nil {
+						c += fmt.Sprintf("%s|%s|%v|%v|%d", e.Error(), e.What, e.StoredConfig, e.NewConfig, e.RewindTo)
+					}
+					comps = append(comps, c)
+				}
+			}
+		}
+	}
+	res := map[string]interface{}{"configs": outs, "compat": comps}
+	b, _ := json.Marshal(res)
+	os.Stdout.Write(b)
+}

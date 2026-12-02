@@ -1,0 +1,18 @@
+[
+ {"chainId":1337,"homesteadBlock":0,"eip150Block":0,"eip155Block":0,"eip158Block":0,"byzantiumBlock":0,"constantinopleBlock":0,"petersburgBlock":0,"istanbulBlock":0,"berlinBlock":0,"ethash":{}},
+ {"chainId":10,"homesteadBlock":0,"byzantiumBlock":0,"constantinopleBlock":0,"petersburgBlock":0,"istanbulBlock":0,"eip150Block":0,"eip155Block":0,"eip158Block":0,"isQuorum":true,"maxCodeSize":35,"txnSizeLimit":64,"ibft":{"epochlength":30000,"policy":0,"ceil2Nby3Block":0,"blockperiodseconds":2,"requesttimeoutseconds":10}},
+ {"chainId":10,"homesteadBlock":0,"byzantiumBlock":0,"constantinopleBlock":0,"petersburgBlock":0,"istanbulBlock":0,"eip150Block":0,"eip155Block":0,"eip158Block":0,"isQuorum":true,"txnSizeLimit":64,"qbft":{"epochlength":30000,"blockReward":"0x12","validators":[],"maxRequestTimeoutSeconds":5,"miningBeneficiary":"0x0000000000000000000000000000000000000007","beneficiaryMode":"fixed"},"transitions":[{"block":5,"algorithm":"qbft","2FPlus1Enabled":true,"validators":["0x0000000000000000000000000000000000000001"],"blockReward":"100"},{"block":10,"beneficiaryMode":"validators","miner.gaslimit":99,"contractsizelimit":40,"transactionSizeLimit":50,"gasPriceEnabled":true,"enhancedPermissioningEnabled":true,"privacyEnhancementsEnabled":true,"privacyPrecompileEnabled":true}]},
+ {"CHAINID":3,"HomesteadBlock":0,"IBFT":{},"IsQuorum":true,"ISMPS":true,"daoForkBlock":null,"muirGlacierBlock":4,"unknownField":5},
+ {"chainId":5,"homesteadBlock":1,"eip150Block":2,"eip155Block":3,"eip158Block":3,"byzantiumBlock":4,"constantinopleBlock":7,"petersburgBlock":8,"istanbulBlock":9,"muirGlacierBlock":10,"berlinBlock":11,"yoloV3Block":50,"ewasmBlock":60,"catalystBlock":70,"daoForkBlock":2,"daoForkSupport":true,"clique":{"period":15,"epoch":30000},"qip714Block":10,"maxCodeSize":30,"maxCodeSizeChangeBlock":5,"privacyEnhancementsBlock":20,"privacyPrecompileBlock":21,"enableGasPriceBlock":22,"txnSizeLimit":40},
+ {"chainId":5,"homesteadBlock":3,"eip150Block":2},
+ {"chainId":11,"homesteadBlock":0,"maxCodeSizeConfig":[{"block":0,"size":24},{"block":5,"size":32},{"block":10,"size":40}],"isQuorum":true},
+ {"chainId":11,"homesteadBlock":0,"maxCodeSizeConfig":[{"block":0,"size":24},{"block":5,"size":32},{"block":8,"size":40}],"isQuorum":true},
+ {"chainId":12,"istanbul":{"epoch":30000,"policy":1,"ceil2Nby3Block":10,"testQBFTBlock":20},"transitions":[{"block":0,"algorithm":"ibft"}]},
+ {"chainId":12,"istanbul":{"epoch":30000,"policy":1,"ceil2Nby3Block":20,"testQBFTBlock":30}},
+ {"chainId":"abc"},
+ {"chainId":13,"transitions":[{"block":0,"algorithm":"qbft","blockperiodseconds":5},{"block":5,"algorithm":"bogus"}]},
+ {"chainId":13,"transitions":[{"block":0,"algorithm":"ibft","blockperiodseconds":5,"epochlength":3},{"block":5,"algorithm":"ibft","blockperiodseconds":6}]},
+ {"chainId":13,"transitions":[{"block":0,"algorithm":"ibft","blockperiodseconds":5,"epochlength":3},{"block":5,"algorithm":"ibft","blockperiodseconds":7}]},
+ {"chainId":13,"transitions":[{"block":0,"algorithm":"qbft","validatorcontractaddress":"0x0000000000000000000000000000000000000009"}]},
+ {"chainId":14,"maxCodeSize":10,"txnSizeLimit":20,"maxCodeSizeChangeBlock":0}
+]
