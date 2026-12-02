@@ -1,28 +1,45 @@
 //! Port of `core/evm.go`: the glue between blocks/transactions and the EVM.
 
 use quorum_common::{Address, Hash, U256};
-use quorum_types::{Header, Message};
+use crate::config::QuorumChainConfig;
+use crate::mps::PrivateStateManager;
+use quorum_consensus::Engine;
+use quorum_params::ChainConfig;
+use quorum_state::StateDb;
+use quorum_types::{Header, Log, Message, PrivateStateIdentifier};
 use quorum_vm::evm::{BlockContext, GetHashFunc, TxContext};
 use quorum_vm::interface::StateDB;
 use std::sync::{Arc, Mutex};
 
 /// ChainContext supports retrieving headers and consensus parameters from the current
 /// blockchain to be used during transaction processing.
-///
-/// (The Quorum additions `QuorumConfig`, `PrivateStateManager` and `CheckAndSetPrivateState`
-/// live on the fuller chain traits of the blockchain port; the EVM glue only needs these.)
 pub trait ChainContext: Send + Sync {
-    /// Go `Engine().Author(header)`: the beneficiary of the block.
-    fn author(&self, header: &Header) -> Result<Address, String>;
+    /// Engine retrieves the chain's consensus engine.
+    fn engine(&self) -> Arc<dyn Engine>;
+
     /// GetHeader returns the header corresponding to the hash/number.
-    fn get_header(&self, hash: &Hash, number: u64) -> Option<Header>;
+    fn get_header(&self, hash: &Hash, number: u64) -> Option<Arc<Header>>;
+
+    /// Config retrieves the chain's fork configuration
+    fn config(&self) -> Arc<ChainConfig>;
+
+    // Quorum
+
+    /// QuorumConfig retrieves the Quorum chain's configuration
+    fn quorum_config(&self) -> QuorumChainConfig;
+
+    /// PrivateStateManager returns the private state manager
+    fn private_state_manager(&self) -> Arc<dyn PrivateStateManager>;
+
+    /// CheckAndSetPrivateState updates the private state as a part contract state extension
+    fn check_and_set_private_state(&self, tx_logs: &[Log], private_state: &StateDb, psi: &PrivateStateIdentifier);
 }
 
 /// NewEVMBlockContext creates a new context for use in the EVM.
 pub fn new_evm_block_context(header: &Header, chain: Option<Arc<dyn ChainContext>>, author: Option<&Address>) -> BlockContext {
     // If we don't have an explicit author (i.e. not mining), extract from the header
     let beneficiary = match author {
-        None => chain.as_ref().expect("chain context").author(header).unwrap_or_default(), // Ignore error, we're past header validation
+        None => chain.as_ref().expect("chain context").engine().author(header).unwrap_or_default(), // Ignore error, we're past header validation
         Some(a) => *a,
     };
     BlockContext {

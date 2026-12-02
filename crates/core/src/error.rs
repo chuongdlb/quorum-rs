@@ -4,7 +4,7 @@ use quorum_vm::errors::VmError;
 use std::fmt;
 
 /// The errors of package `core`. `Wrapped` is Go's `fmt.Errorf("%w: ...", sentinel, ...)`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Error {
     /// ErrKnownBlock is returned when a block to import is already known locally.
     KnownBlock,
@@ -36,6 +36,8 @@ pub enum Error {
     PrivateContractInteractionVerificationFailed,
     /// `multitenancy.ErrNotAuthorized`
     NotAuthorized,
+    /// A consensus engine error (`consensus.ErrUnknownAncestor`, ...)
+    Consensus(quorum_consensus::Error),
     /// A VM error returned as a consensus error (e.g. `vm.ErrInsufficientBalance`).
     Vm(VmError),
     /// `fmt.Errorf("%w: <detail>", base)`
@@ -85,6 +87,7 @@ impl fmt::Display for Error {
                 f.write_str("verification of contract interaction differs from the one returned by Tessera")
             }
             Error::NotAuthorized => f.write_str("not authorized"),
+            Error::Consensus(e) => write!(f, "{}", e),
             Error::Vm(e) => write!(f, "{}", e),
             Error::Wrapped(b, d) => write!(f, "{}: {}", b, d),
             Error::Other(s) => f.write_str(s),
@@ -93,6 +96,12 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl From<quorum_consensus::Error> for Error {
+    fn from(e: quorum_consensus::Error) -> Error {
+        Error::Consensus(e)
+    }
+}
 
 impl From<VmError> for Error {
     fn from(e: VmError) -> Error {

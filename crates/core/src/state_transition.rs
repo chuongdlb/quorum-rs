@@ -33,7 +33,7 @@ use quorum_vm::privacy::PrivacyMetadata as StatePrivacyMetadata;
 
 /// ExecutionResult includes all output after executing given evm message no matter the
 /// execution itself is successful or not.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExecutionResult {
     /// Total used gas but include the refunded gas
     pub used_gas: u64,

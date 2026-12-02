@@ -2,27 +2,11 @@
 //! private transaction manager hook and `engine.ExtraMetadata`. The `private` crate owns the
 //! real client and re-exports/implements these.
 
-use quorum_common::{EncryptedPayloadHash, EncryptedPayloadHashes, Hash};
-use quorum_types::PrivacyFlagType;
+use quorum_common::EncryptedPayloadHash;
 use std::sync::{OnceLock, RwLock};
 
-/// `engine.ExtraMetadata`: additional information for the private transaction that the
-/// Private Transaction Manager carries.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ExtraMetadata {
-    /// Hashes of affected Contracts
-    pub ac_hashes: EncryptedPayloadHashes,
-    /// Root Hash of a Merkle Trie containing all affected contract account in state objects
-    pub ac_merkle_root: Hash,
-    /// Privacy flag for contract: standardPrivate, partyProtection, psv
-    pub privacy_flag: PrivacyFlagType,
-    /// Contract participants that are managed by the corresponding Tessera (multitenancy).
-    pub managed_parties: Vec<String>,
-    /// The sender of the transaction
-    pub sender: String,
-    /// Recipients that are mandated to be included
-    pub mandatory_recipients: Vec<String>,
-}
+/// `engine.ExtraMetadata` (the type of the `private` crate).
+pub use quorum_private::engine::ExtraMetadata;
 
 /// The result of `PrivateTransactionManager.Receive`.
 #[derive(Clone, Debug, Default)]
@@ -51,12 +35,34 @@ pub fn set_private_transaction_manager(p: Option<Box<dyn PrivateTransactionManag
     *P.get_or_init(|| RwLock::new(None)).write().unwrap() = p;
 }
 
-/// `private.P.Receive`; an error when no manager is configured (Go would nil-deref `private.P`
-/// being the unconfigured stub; the stub's `Receive` returns an "unsupported" error).
+/// `private.P.Receive`: the manager installed with [`set_private_transaction_manager`] (tests,
+/// embedders) or else the global `quorum_private::p()`; an error when none is configured.
 pub fn receive(data: &EncryptedPayloadHash) -> Result<Received, String> {
-    let g = P.get_or_init(|| RwLock::new(None)).read().unwrap();
-    match g.as_ref() {
-        Some(p) => p.receive(data),
+    {
+        let g = P.get_or_init(|| RwLock::new(None)).read().unwrap();
+        if let Some(p) = g.as_ref() {
+            return p.receive(data);
+        }
+    }
+    match quorum_private::p() {
+        Some(p) => {
+            let (sender, managed_parties, data, extra_metadata) = p.receive(data).map_err(|e| e.0)?;
+            Ok(Received { sender, managed_parties, data, extra_metadata })
+        }
+        None => Err("Private transaction manager not available".into()),
+    }
+}
+
+/// `private.P.IsSender`, with the same selection as [`receive`].
+pub fn is_sender(data: &EncryptedPayloadHash) -> Result<bool, String> {
+    {
+        let g = P.get_or_init(|| RwLock::new(None)).read().unwrap();
+        if let Some(p) = g.as_ref() {
+            return p.is_sender(data);
+        }
+    }
+    match quorum_private::p() {
+        Some(p) => p.is_sender(data).map_err(|e| e.0),
         None => Err("Private transaction manager not available".into()),
     }
 }
