@@ -380,3 +380,48 @@ async fn tx_packets_reach_the_pool_and_stop_finishes() {
     assert!(err.to_string().starts_with("unexpected eth packet type"), "{err}");
     tokio::time::timeout(Duration::from_secs(15), h.stop()).await.expect("Handler::stop finishes");
 }
+
+/// `Ethereum.StartMining` marks the handler synchronised (`atomic.StoreUint32(&h.acceptTxs, 1)`):
+/// until then a `Transactions` packet is dropped by the protocol handler, afterwards it reaches
+/// the pool.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn set_accept_txs_enables_incoming_transactions() {
+    use quorum_types::{sign_tx, HomesteadSigner, Transaction};
+    let backend = TestBackend::new(2);
+    let h = manager(&backend, None, None);
+    h.start(10);
+    assert!(!h.accept_txs(), "a fresh handler does not accept transactions");
+    let key = quorum_crypto::hex_to_ecdsa(TEST_KEY).unwrap();
+    let mk = |nonce: u64| {
+        let t = Transaction::new_transaction(nonce, addr_of(ACC1_KEY), quorum_common::U256::from(100u64), quorum_params::TX_GAS, quorum_common::U256::from(1u64), vec![]);
+        Arc::new(sign_tx(&t, &HomesteadSigner, &key).unwrap())
+    };
+    let (dropped, accepted) = (mk(0), mk(1));
+    let (p2p, _) = keyed_peer("tx");
+    let (app, net) = quorum_p2p::message::msg_pipe();
+    let (app, net) = (Arc::new(app), Arc::new(net) as Arc<dyn MsgReadWriter>);
+    let peer = ethp::Peer::new(66, p2p, net, backend.txpool.clone());
+    let eb: Arc<dyn quorum_eth::protocols::eth::Backend> = Arc::new(EthBackend(h.clone()));
+    let task = tokio::spawn(async move { ethp::handle(&eb, peer).await });
+    let send = |tx: Arc<Transaction>| {
+        let app = app.clone();
+        async move { quorum_p2p::message::send(&*app, TRANSACTIONS_MSG, &TransactionsPacket(vec![tx])).await.expect("send") }
+    };
+    send(dropped.clone()).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(backend.txpool.get(&dropped.hash()).is_none(), "a transaction received before accept_txs is dropped");
+
+    h.set_accept_txs();
+    assert!(h.accept_txs());
+    send(accepted.clone()).await;
+    for _ in 0..200 {
+        if backend.txpool.get(&accepted.hash()).is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(backend.txpool.get(&accepted.hash()).is_some(), "a transaction received after set_accept_txs reaches the pool");
+    assert!(backend.txpool.get(&dropped.hash()).is_none(), "the dropped one stays dropped");
+    assert!(!task.is_finished(), "the peer was not dropped for it");
+    tokio::time::timeout(Duration::from_secs(15), h.stop()).await.expect("stop");
+}

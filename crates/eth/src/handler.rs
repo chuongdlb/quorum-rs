@@ -33,7 +33,7 @@ use quorum_p2p::util::{BoxFuture, Signal};
 use quorum_params::TrustedCheckpoint;
 use quorum_types::{Block, Transaction};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -53,7 +53,7 @@ pub const ERR_ETH_PEER_NIL: &str = "eth peer was nil";
 pub const ERR_ETH_PEER_NOT_REGISTERED: &str = "eth peer was not registered";
 
 /// Go `syncChallengeTimeout`: time allowance for a node to reply to the sync progress
-/// challenge.
+/// challenge. (A variable in Go that the tests lower: see [`Handler::set_sync_challenge_timeout`].)
 pub const SYNC_CHALLENGE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Go `txPool`: the methods needed from a transaction pool implementation to support all the
@@ -200,6 +200,8 @@ pub struct Handler {
     pub(crate) checkpoint_number: u64,
     /// Block hash for the sync progress validator to cross reference
     pub(crate) checkpoint_hash: Hash,
+    /// Go `syncChallengeTimeout` (a package variable in Go), in milliseconds
+    pub(crate) sync_challenge_timeout_ms: AtomicU64,
 
     pub(crate) database: Arc<dyn Database>,
     pub(crate) txpool: Arc<dyn TxPool>,
@@ -380,6 +382,7 @@ impl Handler {
                 accept_txs,
                 checkpoint_number,
                 checkpoint_hash,
+                sync_challenge_timeout_ms: AtomicU64::new(SYNC_CHALLENGE_TIMEOUT.as_millis() as u64),
                 database: config.database.clone(),
                 peer_txpool: Arc::new(PeerTxPoolAdapter(config.tx_pool.clone())),
                 txpool: config.tx_pool.clone(),
@@ -419,6 +422,19 @@ impl Handler {
     /// Go `ethHandler.AcceptTxs`.
     pub fn accept_txs(&self) -> bool {
         self.accept_txs.load(Ordering::SeqCst) == 1
+    }
+
+    /// Go `atomic.StoreUint32(&h.acceptTxs, 1)`: marks the handler as synchronised so that it
+    /// processes incoming transactions. `Ethereum.StartMining` does this when the miner was not
+    /// running (a validator that has not imported a block from a peer yet would otherwise drop
+    /// gossiped txs).
+    pub fn set_accept_txs(&self) {
+        self.accept_txs.store(1, Ordering::SeqCst);
+    }
+
+    /// Go `syncChallengeTimeout = d` (the checkpoint challenge test lowers it).
+    pub fn set_sync_challenge_timeout(&self, d: Duration) {
+        self.sync_challenge_timeout_ms.store(d.as_millis() as u64, Ordering::SeqCst);
     }
 
     /// Go `h.engine`.
@@ -546,7 +562,7 @@ impl Handler {
             peer.request_headers_by_number(self.checkpoint_number, 1, 0, false).await?;
             // Start a timer to disconnect if the peer doesn't reply in time
             let (h, id, ep) = (self.clone(), peer.id().to_string(), peer.clone());
-            p.set_sync_drop(crate::peerset::SyncDrop::start(SYNC_CHALLENGE_TIMEOUT, async move {
+            p.set_sync_drop(crate::peerset::SyncDrop::start(Duration::from_millis(self.sync_challenge_timeout_ms.load(Ordering::SeqCst)), async move {
                 quorum_log::warn!("Checkpoint challenge timed out, dropping", "peer" => short_id(&id), "addr" => format!("{:?}", ep.peer.remote_addr()), "type" => ep.peer.name());
                 h.remove_peer(&id).await;
             }));
