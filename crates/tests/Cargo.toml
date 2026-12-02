@@ -15,6 +15,9 @@ quorum-state = { path = "../state" }
 quorum-vm = { path = "../vm" }
 quorum-core = { path = "../core" }
 quorum-consensus = { path = "../consensus" }
+quorum-rpc = { path = "../rpc" }
+quorum-private = { path = "../private" }
+quorum-trie = { path = "../trie" }
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
@@ -24,3 +27,7 @@ regex = "1"
 [[bin]]
 name = "fixtures"
 path = "src/bin/fixtures.rs"
+
+[[bin]]
+name = "datadir_check"
+path = "src/bin/datadir_check.rs"
