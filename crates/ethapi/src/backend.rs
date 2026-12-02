@@ -206,6 +206,9 @@ pub trait Backend: Send + Sync {
     /// account extra data (privacy metadata).
     fn account_extra_data_state_getter_by_number(&self, ctx: &CallContext, number: BlockNumber) -> Result<ApiState, ApiError>;
     fn psmr(&self) -> Arc<dyn PrivateStateMetadataResolver>;
+    /// The private state of the default private state (`PrivateStateRepository.DefaultStateMetadata`
+    /// of the current block) at the block (`debug_defaultStateRoot`).
+    fn default_private_state(&self, number: BlockNumber) -> Result<Rc<StateDb>, ApiError>;
     /// Go `SupportsMultitenancy`: the token of the request and whether multitenancy is enabled.
     fn supports_multitenancy(&self, ctx: &CallContext) -> (Option<Arc<PreAuthenticatedToken>>, bool);
     /// Go `IsPrivacyMarkerTransactionCreationEnabled`.

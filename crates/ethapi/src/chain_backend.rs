@@ -488,6 +488,20 @@ impl Backend for ChainBackend {
         self.chain.private_state_manager()
     }
 
+    fn default_private_state(&self, number: BlockNumber) -> Result<Rc<StateDb>, ApiError> {
+        let psr = self.chain.private_state_manager().state_repository(&self.chain.current_block().hash()).map_err(err)?;
+        let psm = psr.default_state_metadata();
+        if number == PENDING_BLOCK_NUMBER {
+            // this is a copy of the private state of the miner
+            let (_, _, private_state) = self.pending.as_ref().and_then(|p| p.pending(&psm.id)).ok_or_else(Self::pending_unavailable)?;
+            return Ok(private_state);
+        }
+        let block = if number == LATEST_BLOCK_NUMBER { Some(self.chain.current_block()) } else { self.chain.get_block_by_number(number.0 as u64) };
+        let block = block.ok_or_else(|| err(format!("block #{} not found", number.0)))?;
+        let (_, private_state) = self.chain.state_at_psi(&block.root(), &psm.id).map_err(|e| err(e.to_string()))?;
+        Ok(private_state)
+    }
+
     /// `SupportsMultitenancy`
     fn supports_multitenancy(&self, ctx: &CallContext) -> (Option<Arc<PreAuthenticatedToken>>, bool) {
         match ctx.preauthenticated_token() {

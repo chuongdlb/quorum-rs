@@ -12,6 +12,11 @@ path = "src/lib.rs"
 name = "geth"
 path = "src/main.rs"
 
+[features]
+# the global allocator (PORTING rule 8: a primitive); see the allocator measurements in the hand-back
+default = ["mimalloc"]
+mimalloc = ["dep:mimalloc"]
+
 [dependencies]
 quorum-common.workspace = true
 quorum-rlp.workspace = true
@@ -39,4 +44,6 @@ toml = "0.8.19"
 serde_json.workspace = true
 hex.workspace = true
 libc = "0.2"
+flate2 = "1"
+mimalloc = { version = "0.1", optional = true }
 log = "0.4"

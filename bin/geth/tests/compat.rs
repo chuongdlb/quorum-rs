@@ -317,3 +317,21 @@ fn consensus_not_specified_is_fatal_like_go() {
     assert_eq!(results[0].1, results[1].1, "exit codes differ: {results:?}");
     assert!(results.iter().all(|r| r.2 && r.1 != Some(0)), "{results:?}");
 }
+
+/// The `eth` service's debug API (dumpBlock, privateStateRoot, defaultStateRoot, accountRange,
+/// dumpAddress, preimage) answers like Go on the private (D5) and the MPS (D6) datadirs, for the
+/// default PSI and for PS1/PS2, at latest, past, pending and missing blocks (errors included).
+#[test]
+fn eth_debug_api_matches_go() {
+    if skipped("eth debug API vs Go") {
+        return;
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/smoke_debug.py");
+    let out = Command::new("python3").arg(&script).arg(geth_dir()).output().expect("run python3");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let last = stdout.lines().last().unwrap_or("");
+    let v: serde_json::Value = serde_json::from_str(last).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    assert_eq!(v["diffs"], serde_json::json!(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(v["answers"].as_u64().unwrap() > 100, "{last}");
+}

@@ -150,6 +150,28 @@ pub fn account(f: &Flags, cmd: &AccountCmd) -> i32 {
     code
 }
 
+/// Go `importBatchSize`.
+const IMPORT_BATCH_SIZE: usize = 2500;
+
+/// Go `missingBlocks`: the blocks of the batch from the first one the chain does not have.
+fn missing_blocks<'a>(chain: &quorum_core::blockchain::BlockChain, blocks: &'a [Arc<quorum_types::Block>]) -> &'a [Arc<quorum_types::Block>] {
+    let head = chain.current_block();
+    for (i, block) in blocks.iter().enumerate() {
+        // If we're behind the chain head, only check block, state is available at head
+        if head.number_u64() > block.number_u64() {
+            if !chain.has_block(&block.hash(), block.number_u64()) {
+                return &blocks[i..];
+            }
+            continue;
+        }
+        // If we're above the chain head, state availability is a must
+        if !chain.has_block_and_state(&block.hash(), block.number_u64()) {
+            return &blocks[i..];
+        }
+    }
+    &[]
+}
+
 /// Go `importChain`.
 pub fn import_chain(f: &Flags, files: &[String]) -> i32 {
     if files.is_empty() {
@@ -160,29 +182,43 @@ pub fn import_chain(f: &Flags, files: &[String]) -> i32 {
     let eth = Ethereum::new(&node, &cfg.eth, None).unwrap_or_else(|e| fatal(e));
     let mut imported = 0usize;
     for file in files {
-        let mut data = Vec::new();
-        std::fs::File::open(file).and_then(|mut x| x.read_to_end(&mut data)).unwrap_or_else(|e| fatal(format!("Import error: {e}")));
-        let mut buf: &[u8] = &data;
-        let mut batch = Vec::new();
-        while !buf.is_empty() {
-            let block: quorum_types::Block = quorum_rlp::Decodable::rlp_decode(&mut buf).unwrap_or_else(|e| fatal(format!("Import error: block {imported}: {e}")));
-            if eth.blockchain.has_block(&block.hash(), block.number_u64()) {
+        // Go `ImportChain`: the file is streamed (gzip unwrapped for `.gz`) and imported in batches
+        // of 2500 blocks, so that the memory does not grow with the size of the file
+        let fh = std::fs::File::open(file).unwrap_or_else(|e| fatal(format!("Import error: {e}")));
+        let reader: Box<dyn Read> = if file.ends_with(".gz") { Box::new(flate2::read::GzDecoder::new(std::io::BufReader::new(fh))) } else { Box::new(std::io::BufReader::with_capacity(1 << 20, fh)) };
+        let mut stream = quorum_rlp::Stream::new(reader, 0);
+        let mut n = 0usize;
+        let mut batch_no = 0usize;
+        loop {
+            let mut blocks: Vec<Arc<quorum_types::Block>> = Vec::with_capacity(IMPORT_BATCH_SIZE);
+            while blocks.len() < IMPORT_BATCH_SIZE {
+                match stream.decode::<quorum_types::Block>() {
+                    Err(quorum_rlp::Error::Eof) => break,
+                    Err(e) => fatal(format!("Import error: at block {n}: {e}")),
+                    Ok(b) => {
+                        // don't import first block
+                        if b.number_u64() == 0 {
+                            continue;
+                        }
+                        blocks.push(Arc::new(b));
+                        n += 1;
+                    }
+                }
+            }
+            if blocks.is_empty() {
+                break;
+            }
+            let missing = missing_blocks(&eth.blockchain, &blocks);
+            if missing.is_empty() {
+                log::info!("Skipping batch as all blocks present batch={} first={:#x} last={:#x}", batch_no, blocks[0].hash(), blocks[blocks.len() - 1].hash());
+                batch_no += 1;
                 continue;
             }
-            batch.push(Arc::new(block));
-            if batch.len() >= 2500 {
-                if let (_, Err(e)) = eth.blockchain.insert_chain(&batch) {
-                    fatal(format!("Import error: {e}"));
-                }
-                imported += batch.len();
-                batch.clear();
+            if let (_, Err(e)) = eth.blockchain.insert_chain(missing) {
+                fatal(format!("Import error: invalid block {n}: {e}"));
             }
-        }
-        if !batch.is_empty() {
-            if let (_, Err(e)) = eth.blockchain.insert_chain(&batch) {
-                fatal(format!("Import error: {e}"));
-            }
-            imported += batch.len();
+            imported += missing.len();
+            batch_no += 1;
         }
     }
     println!("Import done imported={imported}");
