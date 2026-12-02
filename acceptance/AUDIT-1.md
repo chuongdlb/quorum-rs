@@ -310,3 +310,79 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
 ### P-5 `evm` CLI and t8n (no finding beyond V-1)
 
 - 83/83 and 129/129 with real arguments (V-1b).
+
+### P-6 RLP typed decoders on real and mutated data: one wrong result, many undeclared error texts
+
+- Probes: `probes/rlp-typed/go/main.go` (`gen` builds the corpus; `dec` decodes it with Go)
+  and `probes/rlp-typed/rust/src/main.rs`.
+- The corpus is 295,299 inputs:
+  - every header, body and block of D4, D5, D6 and D10, every transaction in RLP and binary
+    form, and every receipt in consensus and storage form, all as Go wrote them;
+  - 18 deterministic mutations of each seventh block and each fifth tx/receipt (bit flips,
+    truncations, trailing bytes, RLP-prefix boundary bytes, inserted bytes; seed 20261202).
+- Each side prints ok, sha256 of the re-encoding and the hash, or err and the text.
+- Result:
+  - Go accepts 173,836 inputs. Rust accepts 173,811 of them with the same re-encoding and
+    hash.
+  - 24 tx/txbin inputs and 1 body input that Go accepts are rejected by Rust with
+    `input string too long for *big.Int` (>256-bit field). This is declared in the README.
+  - 1 body input is accepted by Rust and rejected by Go: W-1.
+  - Of the 121,462 inputs both sides reject, 29,180 have a different error text: D-1.
+
+#### W-1 `quorum-types`/`quorum-rlp`: a list whose last element has too few fields is silently truncated (wrong result)
+
+- Rust: `crates/rlp/src/lib.rs:431-444` `decode_elems` treats `Error::TooFewElements` (the
+  EOL sentinel) returned by an element's decoder as the end of the outer list and returns `Ok`.
+  The hand-written decoders return that sentinel unchanged when their own list runs short,
+  because they use `l.next()?` (`crates/rlp/src/lib.rs:364-367`):
+  - `LegacyTx` (`crates/types/src/transaction.rs:113-129`);
+  - consensus receipt;
+  - `ReceiptForStorage` (`crates/types/src/receipt.rs:343`, via `decode_for_storage`);
+  - `Body`.
+  `Header` maps it correctly.
+- Go: `$Q/rlp/decode.go:399-400`. The struct decoder converts EOL into
+  `too few elements for <type>`, so `decodeSliceElems` (`:306`) never sees EOL from an element.
+- Established (`$S/rlptyped/lists.txt`; Go `zzauditorlist`, Rust `listdbg`):
+  ```
+  [tx_ok, tx_missing_last_field]      go: err rlp: too few elements for types.LegacyTx, decoding into (types.Transactions)[1]
+                                      rust: ok 1 elements
+  [rcpt_ok, rcpt_missing_last_field]  go: err rlp: too few elements for types.v4StoredReceiptRLP, decoding into ([]*types.ReceiptForStorage)[1]
+                                      rust: ok 1 elements
+  ```
+  In the corpus, a mutated D5 block body with 5 transactions whose last transaction lost its
+  v/r/s fields (corpus line 14780) is rejected by Go
+  (`too few elements for types.LegacyTx, decoding into (types.Body).Transactions[4]`). Rust
+  returns `Ok` with 4 transactions (`bodydbg` output).
+- Reach:
+  - `Body` and `Block` decoding (`header.rs:319`, `block.rs:244`), i.e. block bodies from the
+    database and from peers;
+  - `rawdb::read_raw_receipts` (`accessors_chain_blocks.rs:412` `decode_vec_exact`);
+  - any `decode_vec` of these types, e.g. transaction lists from p2p.
+
+  Consensus checks (tx root, receipt root) would catch a truncated body or receipt list in
+  block import. A transaction gossip list or an RPC/IPC input would be accepted, minus its
+  last element, where Go rejects the whole message.
+- In the standalone case Rust also prints `rlp: end of list` where Go prints
+  `rlp: too few elements for types.LegacyTx` (391 corpus inputs across tx, txbin, receipt,
+  rstore, body and block).
+- Severity: **wrong result**.
+
+#### D-1 `quorum-rlp`/`quorum-types`: decode error texts differ from Go well beyond type names (undeclared difference)
+
+- Of the 121,462 inputs that both sides reject, 29,180 have a different error text. Only 480
+  of these differ only in Go reflection type names, which is the declared category. The rest
+  differ in substance, for example (Go / Rust):
+
+  | Go | Rust | count |
+  |---|---|---|
+  | `input list has too many elements for types.LegacyTx` | `call of ListEnd not positioned at EOL` | 3,572 tx/txbin |
+  | `element is larger than containing list` | `value size exceeds available input length` | |
+  | `expected input list for types.Body` | `expected List` | |
+  | `expected input list for types.v4StoredReceiptRLP` | `expected List` | 1,271 |
+
+  In addition, every nested error lacks Go's `, decoding into (types.X).Field[i]` context.
+- Go's text is user-visible: `eth_sendRawTransaction` returns the decode error to the caller.
+- Established with the same corpus (`$S/rlptyped/all.go.out` vs `all.rs.out`; classification
+  script in this audit's session log).
+- Severity: **undeclared difference**. The README's "Known differences" names only
+  type-name cases (`ExtractIstanbulExtra`, `ExtractQBFTExtra`, TOML/JSON).
