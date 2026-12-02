@@ -1,0 +1,29 @@
+[package]
+name = "quorum-permission"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Port of GoQuorum permission/: smart contract based permissioning (v1 and v2 models), caches, node and account enforcement, quorumPermission_* API"
+
+[dependencies]
+quorum-common = { workspace = true }
+quorum-types = { path = "../types" }
+quorum-params = { path = "../params" }
+quorum-core = { path = "../core" }
+quorum-crypto = { path = "../crypto" }
+quorum-accounts = { path = "../accounts" }
+quorum-rpc = { path = "../rpc" }
+quorum-ethapi = { path = "../ethapi" }
+quorum-p2p = { path = "../p2p" }
+quorum-extension = { path = "../extension" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+num-bigint = "0.4.6"
+log = "0.4"
+
+[dev-dependencies]
+quorum-ethdb = { path = "../ethdb" }
+quorum-state = { path = "../state" }
+quorum-vm = { path = "../vm" }
+quorum-consensus = { path = "../consensus" }
+quorum-trie = { path = "../trie" }

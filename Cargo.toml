@@ -22,6 +22,7 @@ members = [
     "crates/miner",
     "crates/p2p",
     "crates/params",
+    "crates/permission",
     "crates/private",
     "crates/raft",
     "crates/rlp",

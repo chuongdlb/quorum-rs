@@ -2332,6 +2332,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "quorum-permission"
+version = "24.4.1"
+dependencies = [
+ "log",
+ "num-bigint",
+ "quorum-accounts",
+ "quorum-common",
+ "quorum-consensus",
+ "quorum-core",
+ "quorum-crypto",
+ "quorum-ethapi",
+ "quorum-ethdb",
+ "quorum-extension",
+ "quorum-p2p",
+ "quorum-params",
+ "quorum-rpc",
+ "quorum-state",
+ "quorum-trie",
+ "quorum-types",
+ "quorum-vm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "quorum-private"
 version = "24.4.1"
 dependencies = [
