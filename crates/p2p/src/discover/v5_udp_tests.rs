@@ -17,6 +17,69 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// The last log lines of the process (shared by the tests that run in it), kept in memory so a
+/// watchdog expiry can print them even when nobody asked for logging.
+static LOG_RING: std::sync::Mutex<std::collections::VecDeque<String>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+const LOG_RING_LINES: usize = 200;
+
+/// Installs the in-memory ring buffer (and, with P2P_TEST_LOG set, also stderr) as the log handler.
+fn init_test_log() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let fmtr = quorum_log::terminal_format(false);
+        let ring = quorum_log::func_handler(move |r| {
+            let line = String::from_utf8_lossy(&fmtr.format(r)).trim_end().to_string();
+            let mut q = LOG_RING.lock().unwrap();
+            if q.len() >= LOG_RING_LINES {
+                q.pop_front();
+            }
+            q.push_back(line);
+            Ok(())
+        });
+        let h = if std::env::var("P2P_TEST_LOG").is_ok() { quorum_log::multi_handler(vec![ring, quorum_log::stderr_handler()]) } else { ring };
+        quorum_log::root().set_handler(h);
+    });
+}
+
+/// What a test registers for the watchdog to describe on expiry.
+#[derive(Default)]
+struct WatchTargets {
+    udps: Vec<UdpV5>,
+    pipes: Vec<Arc<DgramPipe>>,
+}
+
+/// Runs `f` for at most 60 s. On expiry (a hang seen once in ~55 runs of the discv5 lookup tests,
+/// all tokio workers idle) it prints the state of every registered transport (packet pipeline
+/// counters, routing table, active calls with their timers, call queues), of the datagram pipes
+/// and the last 200 log lines, then fails the test.
+async fn with_watchdog<T>(label: &str, targets: Arc<std::sync::Mutex<WatchTargets>>, f: impl std::future::Future<Output = T>) -> T {
+    // (P2P_WATCHDOG_SECS lowers the limit, to see the dump)
+    let limit: u64 = std::env::var("P2P_WATCHDOG_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
+    match tokio::time::timeout(Duration::from_secs(limit), f).await {
+        Ok(v) => v,
+        Err(_) => {
+            let (udps, pipes) = {
+                let t = targets.lock().unwrap();
+                (t.udps.clone(), t.pipes.clone())
+            };
+            let mut out = format!("WATCHDOG: {label} did not finish within {limit} s\n");
+            for u in &udps {
+                out.push_str(&u.debug_dump().await);
+            }
+            for p in &pipes {
+                out.push_str(&format!("{}\n", p.debug()));
+            }
+            out.push_str("last log lines:\n");
+            for l in LOG_RING.lock().unwrap().iter() {
+                out.push_str(l);
+                out.push('\n');
+            }
+            eprintln!("{out}");
+            panic!("{label}: watchdog expired after {limit} s (state dump above)");
+        }
+    }
+}
+
 fn start_localhost_v5(bootnodes: Vec<Node>) -> impl std::future::Future<Output = UdpV5> {
     async move {
         let key = generate_key();
@@ -33,14 +96,19 @@ fn start_localhost_v5(bootnodes: Vec<Node>) -> impl std::future::Future<Output =
 /// Real sockets, real crypto: this test checks end-to-end connectivity for UDPv5.
 #[tokio::test(flavor = "multi_thread")]
 async fn udpv5_lookup_e2e() {
-    if std::env::var("P2P_TEST_LOG").is_ok() {
-        quorum_log::root().set_handler(quorum_log::stderr_handler());
-    }
+    init_test_log();
+    let targets = Arc::new(std::sync::Mutex::new(WatchTargets::default()));
+    with_watchdog("udpv5_lookup_e2e", targets.clone(), udpv5_lookup_e2e_body(targets.clone())).await
+}
+
+async fn udpv5_lookup_e2e_body(targets: Arc<std::sync::Mutex<WatchTargets>>) {
     const N: usize = 5;
     let mut nodes: Vec<UdpV5> = vec![];
     for _ in 0..N {
         let bootnodes = if !nodes.is_empty() { vec![nodes[0].self_node()] } else { vec![] };
-        nodes.push(start_localhost_v5(bootnodes).await);
+        let n = start_localhost_v5(bootnodes).await;
+        targets.lock().unwrap().udps.push(n.clone());
+        nodes.push(n);
     }
     let last = nodes[N - 1].clone();
     let target = nodes[crate::discover::table_tests::TestRng::new().intn(N - 2)].self_node();
@@ -172,6 +240,12 @@ struct UdpV5Test {
 
 impl UdpV5Test {
     async fn new() -> UdpV5Test {
+        UdpV5Test::new_watched(None).await
+    }
+
+    /// `new`, registering the transport and pipe with a watchdog before the wait for the initial
+    /// refresh (a hang there would otherwise leave the watchdog with nothing to describe).
+    async fn new_watched(targets: Option<&Arc<std::sync::Mutex<WatchTargets>>>) -> UdpV5Test {
         let pipe = DgramPipe::new();
         let localkey = generate_key();
         let db = Arc::new(DB::new_memory());
@@ -187,6 +261,11 @@ impl UdpV5Test {
         )
         .unwrap();
         let table = udp.table().clone();
+        if let Some(t) = targets {
+            let mut t = t.lock().unwrap();
+            t.udps.push(udp.clone());
+            t.pipes.push(pipe.clone());
+        }
         let mut nodes_by_id = HashMap::new();
         nodes_by_id.insert(ln.id(), ln);
         // Wait for initial refresh so the table doesn't send unexpected findnode.
@@ -572,7 +651,13 @@ async fn udpv5_talk_request() {
 // This test checks that lookup works.
 #[tokio::test(flavor = "multi_thread")]
 async fn udpv5_lookup() {
-    let mut test = UdpV5Test::new().await;
+    init_test_log();
+    let targets = Arc::new(std::sync::Mutex::new(WatchTargets::default()));
+    with_watchdog("udpv5_lookup", targets.clone(), udpv5_lookup_body(targets.clone())).await
+}
+
+async fn udpv5_lookup_body(targets: Arc<std::sync::Mutex<WatchTargets>>) {
+    let mut test = UdpV5Test::new_watched(Some(&targets)).await;
     let tn = PreminedTestnet::lookup_testnet();
 
     // Lookup on empty table returns no nodes.

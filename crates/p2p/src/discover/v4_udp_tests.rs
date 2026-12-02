@@ -55,6 +55,12 @@ impl DgramPipe {
         Arc::new(DgramPipe { st: Mutex::new((VecDeque::new(), false)), notify: Notify::new(), closing: Signal::new() })
     }
 
+    /// Not in Go: queue length and flags, for the watchdog dump of the discv5 tests.
+    pub(crate) fn debug(&self) -> String {
+        let st = self.st.lock().unwrap();
+        format!("pipe: {} datagrams queued, flag={} closing={}", st.0.len(), st.1, self.closing.is_fired())
+    }
+
     pub(crate) async fn receive(&self) -> Result<(SocketAddr, Vec<u8>), DiscError> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         loop {

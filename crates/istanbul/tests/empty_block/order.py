@@ -157,6 +157,15 @@ def matrix(heights, writers, restarters, out):
                 eb.log("order case", json.dumps({k: rec.get(k) for k in ("writer", "h", "restarter", "start1", "start2", "error")}))
 
 
+def kind_of(vs):
+    """'byte' / 'string' / 'both' / 'other' for a list of 6 character address prefixes"""
+    if not vs:
+        return "?"
+    byte = sorted(vs, key=lambda a: bytes.fromhex(a[2:]))
+    string = sorted(vs)
+    return "both" if byte == string == list(vs) else "byte" if list(vs) == byte else "string" if list(vs) == string else "other"
+
+
 def report(path):
     rows = [json.loads(l) for l in open(path)]
     by_h = {}
@@ -173,7 +182,8 @@ def report(path):
             sn = {k: (json.loads(v)["validators"] and [a[:6] for a in json.loads(v)["validators"]]) if v.startswith("{") else v for k, v in (r["stored_after_start2"] or {}).items()}
             pic = (tuple(s1.get("valSet") or ()), tuple(s2.get("valSet") or ()), json.dumps(r["stored_after_start1"], sort_keys=True), json.dumps(r["stored_after_start2"], sort_keys=True))
             pics.setdefault(pic, []).append(f"{r['writer']}->{r['restarter']}")
-            print(f"   {r['writer']}->{r['restarter']}: head {r.get('head')} start1 {s1.get('valSet')} (seq {s1.get('seq')}, proposer {s1.get('proposer')}) start2 {s2.get('valSet')} stored {sn}")
+            print(f"   {r['writer']}->{r['restarter']}: head {r.get('head')} start1 {kind_of(s1.get('valSet'))} {s1.get('valSet')} (seq {s1.get('seq')}, proposer {s1.get('proposer')}) "
+                  f"start2 {kind_of(s2.get('valSet'))} {s2.get('valSet')} stored {sn}")
         print("   ALL ALIKE" if len(pics) == 1 else f"   DIFFERENT: groups {[v for v in pics.values()]}")
 
 
@@ -234,6 +244,24 @@ def sync_case(newcomer, peer, rec_dir):
     return rec
 
 
+def diff(a_path, b_path):
+    """records of B against the same (writer, height, restarter) in A (the clean matrix): start orders, proposers and
+    stored snapshot bytes; exit status 1 when anything differs"""
+    key = lambda r: (r["writer"], r["h"], r["restarter"])
+    a = {key(r): r for r in map(json.loads, open(a_path))}
+    bad = 0
+    for r in map(json.loads, open(b_path)):
+        o = a.get(key(r))
+        if o is None:
+            continue
+        for f in ("start1", "start2", "stored_after_start1", "stored_after_start2"):
+            if r.get(f) != o.get(f):
+                bad += 1
+                print(f"DIFFERENT {key(r)} {f}: clean {json.dumps(o.get(f))[:160]} vs {json.dumps(r.get(f))[:160]}")
+    print("identical to the clean matrix" if not bad else f"{bad} differences")
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -247,6 +275,9 @@ def main():
     m.add_argument("--out", default=os.path.join(ORD, "matrix.jsonl"))
     sy = sub.add_parser("sync")
     sy.add_argument("--out", default=os.path.join(ORD, "sync.jsonl"))
+    df = sub.add_parser("diff")
+    df.add_argument("clean")
+    df.add_argument("other")
     rp = sub.add_parser("report")
     rp.add_argument("path")
     a = ap.parse_args()
@@ -261,6 +292,8 @@ def main():
                     rec = {"newcomer": nk, "peer": pk, "error": repr(e)}
                 open(a.out, "a").write(json.dumps(rec) + "\n")
                 eb.log("sync case", json.dumps(rec)[:600])
+    elif a.cmd == "diff":
+        sys.exit(diff(a.clean, a.other))
     elif a.cmd == "report":
         report(a.path)
     elif a.cmd == "build":

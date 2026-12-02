@@ -69,6 +69,41 @@ enum Cmd {
     Call(Box<CallV5>),
     CallDone(ID, u64),
     RespTimeout { node: ID, call: u64, gen: u64 },
+    /// Not in Go: asks the dispatch loop for a description of its state (see `debug_dump`).
+    Dump(tokio::sync::oneshot::Sender<String>),
+}
+
+/// Not in Go: progress counters of the packet pipeline, always on (relaxed atomics). They make a
+/// stuck transport diagnosable after the fact: which stage stopped counting?
+#[derive(Default)]
+struct Diag {
+    /// read_loop received the token that arms a read
+    tokens_taken: AtomicU64,
+    /// datagrams read from the socket
+    reads: AtomicU64,
+    /// datagrams accepted by the dispatch channel
+    forwarded: AtomicU64,
+    /// packets processed by dispatch
+    handled: AtomicU64,
+    /// read tokens sent by dispatch
+    armed: AtomicU64,
+    /// commands processed by dispatch
+    cmds: AtomicU64,
+    /// calls put on the wire
+    calls_sent: AtomicU64,
+    lookups_started: AtomicU64,
+    lookups_finished: AtomicU64,
+    read_loop_exited: AtomicBool,
+    dispatch_exited: AtomicBool,
+}
+
+/// Sets a flag when dropped, whichever way the task ends.
+struct ExitFlag<'a>(&'a AtomicBool);
+
+impl Drop for ExitFlag<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 #[derive(Default)]
@@ -99,6 +134,7 @@ pub(crate) struct V5Inner {
     read_next_rx: AsyncMutex<mpsc::Receiver<()>>,
     cmd_tx: mpsc::UnboundedSender<Cmd>,
     next_call_id: AtomicU64,
+    diag: Diag,
 
     codec: Mutex<Box<dyn CodecV5>>,
 
@@ -106,6 +142,29 @@ pub(crate) struct V5Inner {
     close_once: AtomicBool,
     close_ctx: Signal,
     tasks: Mutex<Vec<JoinHandle<()>>>,
+}
+
+/// Describes the dispatch state for `UdpV5::debug_dump`.
+fn dump_state(st: &DispatchState) -> String {
+    let mut out = format!("  dispatch: {} active calls, {} by auth, {} queues\n", st.active_call_by_node.len(), st.active_call_by_auth.len(), st.call_queue.len());
+    for (id, c) in &st.active_call_by_node {
+        out.push_str(&format!(
+            "    active call {} to {} packet={} reqid={} nonce={} handshakes={} timeout_gen={} timer_armed={} timer_finished={}\n",
+            c.id,
+            id,
+            c.packet.name(),
+            hex::encode(&c.reqid),
+            hex::encode(c.nonce),
+            c.handshake_count,
+            c.timeout_gen,
+            c.timeout.is_some(),
+            c.timeout.as_ref().map(|t| t.is_finished()).unwrap_or(false),
+        ));
+    }
+    for (id, q) in &st.call_queue {
+        out.push_str(&format!("    queue for {}: {} calls\n", id, q.len()));
+    }
+    out
 }
 
 /// Go `UDPv5`: the implementation of protocol version 5.
@@ -203,6 +262,7 @@ fn new_udpv5(conn: Arc<dyn UdpConn>, ln: Arc<LocalNode>, cfg: Config, codec: Box
         read_next_rx: AsyncMutex::new(read_next_rx),
         cmd_tx,
         next_call_id: AtomicU64::new(1),
+        diag: Diag::default(),
         codec: Mutex::new(codec),
         close_once: AtomicBool::new(false),
         close_ctx: Signal::new(),
@@ -386,7 +446,10 @@ impl UdpV5 {
     /// Go `Lookup`: performs a recursive lookup for the given target. It returns the closest
     /// nodes to target.
     pub async fn lookup(&self, target: ID) -> Vec<Node> {
-        self.new_lookup(self.inner.close_ctx.clone(), target).run().await
+        self.inner.diag.lookups_started.fetch_add(1, Ordering::Relaxed);
+        let r = self.new_lookup(self.inner.close_ctx.clone(), target).run().await;
+        self.inner.diag.lookups_finished.fetch_add(1, Ordering::Relaxed);
+        r
     }
 
     /// Go `lookupRandom`: looks up a random target. This is needed to satisfy the transport
@@ -565,13 +628,20 @@ impl UdpV5 {
     /// handshake attempt per call.
     async fn dispatch(self, mut cmd_rx: mpsc::UnboundedReceiver<Cmd>, mut packet_in_rx: mpsc::Receiver<ReadPacket>) {
         let mut st = DispatchState::default();
+        let _exit = ExitFlag(&self.inner.diag.dispatch_exited);
 
         // Arm first read.
         let _ = self.inner.read_next_tx.send(()).await;
+        self.inner.diag.armed.fetch_add(1, Ordering::Relaxed);
 
         loop {
             tokio::select! {
-                Some(cmd) = cmd_rx.recv() => match cmd {
+                Some(cmd) = cmd_rx.recv() => {
+                    self.inner.diag.cmds.fetch_add(1, Ordering::Relaxed);
+                    match cmd {
+                    Cmd::Dump(reply) => {
+                        let _ = reply.send(dump_state(&st));
+                    }
                     Cmd::Call(c) => {
                         let id = c.node.id();
                         st.call_queue.entry(id).or_default().push_back(*c);
@@ -601,12 +671,16 @@ impl UdpV5 {
                         st.active_call_by_auth.remove(&c.nonce);
                         self.send_next_call(&mut st, node).await;
                     }
+                    }
                 },
                 Some(p) = packet_in_rx.recv() => {
                     let _ = self.handle_packet(&mut st, p.data, p.addr).await;
+                    self.inner.diag.handled.fetch_add(1, Ordering::Relaxed);
                     // Arm next read.
                     tokio::select! {
-                        _ = self.inner.read_next_tx.send(()) => {}
+                        _ = self.inner.read_next_tx.send(()) => {
+                            self.inner.diag.armed.fetch_add(1, Ordering::Relaxed);
+                        }
                         _ = self.inner.close_ctx.wait() => {}
                     }
                 },
@@ -672,6 +746,7 @@ impl UdpV5 {
         c.nonce = new_nonce;
         st.active_call_by_auth.insert(new_nonce, c.node.id());
         self.start_response_timeout(&mut c);
+        self.inner.diag.calls_sent.fetch_add(1, Ordering::Relaxed);
         st.active_call_by_node.insert(c.node.id(), c);
     }
 
@@ -706,6 +781,7 @@ impl UdpV5 {
     /// Go `readLoop`: runs in its own task and reads packets from the network.
     async fn read_loop(self) {
         let mut buf = vec![0u8; MAX_PACKET_SIZE];
+        let _exit = ExitFlag(&self.inner.diag.read_loop_exited);
         loop {
             // Wait until dispatch armed the next read.
             let token = {
@@ -718,9 +794,11 @@ impl UdpV5 {
             if token.is_none() {
                 return;
             }
+            self.inner.diag.tokens_taken.fetch_add(1, Ordering::Relaxed);
             loop {
                 match self.inner.conn.read_from_udp(&mut buf).await {
                     Ok((n, from)) => {
+                        self.inner.diag.reads.fetch_add(1, Ordering::Relaxed);
                         self.dispatch_read_packet(from, buf[..n].to_vec()).await;
                         break;
                     }
@@ -744,9 +822,62 @@ impl UdpV5 {
     /// Go `dispatchReadPacket`: sends a packet into the dispatch loop.
     pub(crate) async fn dispatch_read_packet(&self, from: SocketAddr, content: Vec<u8>) -> bool {
         tokio::select! {
-            r = self.inner.packet_in_tx.send(ReadPacket { data: content, addr: from }) => r.is_ok(),
+            r = self.inner.packet_in_tx.send(ReadPacket { data: content, addr: from }) => {
+                self.inner.diag.forwarded.fetch_add(1, Ordering::Relaxed);
+                r.is_ok()
+            }
             _ = self.inner.close_ctx.wait() => false,
         }
+    }
+
+    /// Not in Go: a description of the transport for diagnosing a hang (tests): the packet
+    /// pipeline counters, the routing table and, from the dispatch loop itself (with a 2 s
+    /// timeout, which is itself a finding), the active calls with their timers and the call
+    /// queues.
+    pub async fn debug_dump(&self) -> String {
+        let d = &self.inner.diag;
+        let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        let mut out = format!(
+            "node {} closed={} read_loop_exited={} dispatch_exited={}\n  counters: tokens_taken={} reads={} forwarded={} handled={} armed={} cmds={} calls_sent={} lookups_started={} lookups_finished={}\n",
+            self.self_node().id(),
+            self.inner.close_ctx.is_fired(),
+            d.read_loop_exited.load(Ordering::SeqCst),
+            d.dispatch_exited.load(Ordering::SeqCst),
+            g(&d.tokens_taken),
+            g(&d.reads),
+            g(&d.forwarded),
+            g(&d.handled),
+            g(&d.armed),
+            g(&d.cmds),
+            g(&d.calls_sent),
+            g(&d.lookups_started),
+            g(&d.lookups_finished),
+        );
+        let tab = self.tab();
+        out.push_str(&format!("  table: init_done={} {} nodes\n", tab.is_init_done(), tab.len()));
+        {
+            // the table lock is only held while formatting
+            let st = tab.state();
+            for (i, b) in st.buckets.iter().enumerate() {
+                if b.entries.is_empty() && b.replacements.is_empty() {
+                    continue;
+                }
+                let ids: Vec<String> = b.entries.iter().map(|n| format!("{}(live={})", &n.id().to_string()[..8], n.liveness_checks)).collect();
+                out.push_str(&format!("    bucket {i}: entries [{}] replacements {}\n", ids.join(" "), b.replacements.len()));
+            }
+            out.push_str(&format!("    nursery: {}\n", st.nursery.len()));
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if self.inner.cmd_tx.send(Cmd::Dump(tx)).is_err() {
+            out.push_str("  dispatch: command channel closed\n");
+        } else {
+            match tokio::time::timeout(Duration::from_secs(2), rx).await {
+                Ok(Ok(s)) => out.push_str(&s),
+                Ok(Err(_)) => out.push_str("  dispatch: dropped the dump request\n"),
+                Err(_) => out.push_str("  dispatch: NO ANSWER within 2 s (the dispatch loop is stuck or gone)\n"),
+            }
+        }
+        out
     }
 
     /// Go `handlePacket`: decodes and processes an incoming packet from the network.
