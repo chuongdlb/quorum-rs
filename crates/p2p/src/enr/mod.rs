@@ -94,6 +94,15 @@ pub trait IdentityScheme {
 #[derive(Default)]
 pub struct SchemeMap(pub HashMap<String, Box<dyn IdentityScheme + Send + Sync>>);
 
+impl IdentityScheme for SchemeMap {
+    fn verify(&self, r: &Record, sig: &[u8]) -> Result<(), Error> {
+        SchemeMap::verify(self, r, sig)
+    }
+    fn node_addr(&self, r: &Record) -> Option<Vec<u8>> {
+        SchemeMap::node_addr(self, r)
+    }
+}
+
 impl SchemeMap {
     pub fn verify(&self, r: &Record, sig: &[u8]) -> Result<(), Error> {
         match self.0.get(&r.identity_scheme()) {

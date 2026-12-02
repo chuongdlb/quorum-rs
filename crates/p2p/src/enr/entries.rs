@@ -3,7 +3,7 @@ use quorum_rlp::{decode, encode, Decodable, Encodable};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 macro_rules! uint_entry {
-    ($name:ident, $key:expr, $doc:expr) => {
+    ($name:ident, $gname:expr, $key:expr, $doc:expr) => {
         #[doc = $doc]
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
         pub struct $name(pub u16);
@@ -16,18 +16,27 @@ macro_rules! uint_entry {
                 Ok(encode(&self.0))
             }
             fn decode_value(&mut self, raw: &[u8]) -> Result<(), String> {
-                self.0 = decode::<u16>(raw).map_err(|e| e.to_string())?;
+                self.0 = decode::<u16>(raw).map_err(|e| retype(e, "uint16", $gname))?;
                 Ok(())
             }
         }
     };
 }
 
-uint_entry!(Tcp, "tcp", "TCP port (Go `enr.TCP`).");
-uint_entry!(Tcp6, "tcp6", "TCP port for IPv6 (Go `enr.TCP6`).");
-uint_entry!(Udp, "udp", "UDP port (Go `enr.UDP`).");
-uint_entry!(Udp6, "udp6", "UDP port for IPv6 (Go `enr.UDP6`).");
-uint_entry!(RaftPort, "raftport", "Quorum raft port (Go `enr.RaftPort`).");
+/// Rewrites the Go type name in an RLP decode error ("... for uint16" -> "... for enr.TCP").
+fn retype(e: quorum_rlp::Error, from: &str, to: &str) -> String {
+    let s = e.to_string();
+    match s.find(&format!(" for {from}")) {
+        Some(i) => format!("{} for {}{}", &s[..i], to, &s[i + 5 + from.len()..]),
+        None => s,
+    }
+}
+
+uint_entry!(Tcp, "enr.TCP", "tcp", "TCP port (Go `enr.TCP`).");
+uint_entry!(Tcp6, "enr.TCP6", "tcp6", "TCP port for IPv6 (Go `enr.TCP6`).");
+uint_entry!(Udp, "enr.UDP", "udp", "UDP port (Go `enr.UDP`).");
+uint_entry!(Udp6, "enr.UDP6", "udp6", "UDP port for IPv6 (Go `enr.UDP6`).");
+uint_entry!(RaftPort, "enr.RaftPort", "raftport", "Quorum raft port (Go `enr.RaftPort`).");
 
 /// The identity scheme name, key "id" (Go `enr.ID`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -44,7 +53,7 @@ impl Entry for ID {
         Ok(encode(self.0.as_str()))
     }
     fn decode_value(&mut self, raw: &[u8]) -> Result<(), String> {
-        self.0 = decode::<String>(raw).map_err(|e| e.to_string())?;
+        self.0 = decode::<String>(raw).map_err(|e| retype(e, "string", "enr.ID"))?;
         Ok(())
     }
 }
@@ -61,9 +70,15 @@ impl Entry for Hostname {
         Ok(encode(self.0.as_str()))
     }
     fn decode_value(&mut self, raw: &[u8]) -> Result<(), String> {
-        self.0 = decode::<String>(raw).map_err(|e| e.to_string())?;
+        self.0 = decode::<String>(raw).map_err(|e| retype(e, "string", "enr.Hostname"))?;
         Ok(())
     }
+}
+
+/// Go `%v` of a `[]byte`-based type without a `String` method (`enr.IP`, `enr.IPv4`, ...).
+fn go_bytes_v(b: &[u8]) -> String {
+    let parts: Vec<String> = b.iter().map(|x| x.to_string()).collect();
+    format!("[{}]", parts.join(" "))
 }
 
 /// Go `net.IP.String()` for a raw byte slice (invalid lengths print as `?<hex>`).
@@ -122,7 +137,7 @@ impl Entry for Ip {
         self.0 = match b.len() {
             4 => IpAddr::V4(Ipv4Addr::new(b[0], b[1], b[2], b[3])),
             16 => IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(&b[..]).unwrap())),
-            _ => return Err(format!("invalid IP address, want 4 or 16 bytes: {}", go_ip_string(&b))),
+            _ => return Err(format!("invalid IP address, want 4 or 16 bytes: {}", go_bytes_v(&b))),
         };
         Ok(())
     }
@@ -148,7 +163,7 @@ impl Entry for Ipv4 {
     fn decode_value(&mut self, raw: &[u8]) -> Result<(), String> {
         let b = decode_string_bytes(raw)?;
         if b.len() != 4 {
-            return Err(format!("invalid IPv4 address, want 4 bytes: {}", go_ip_string(&b)));
+            return Err(format!("invalid IPv4 address, want 4 bytes: {}", go_bytes_v(&b)));
         }
         self.0 = Ipv4Addr::new(b[0], b[1], b[2], b[3]);
         Ok(())
@@ -175,7 +190,7 @@ impl Entry for Ipv6 {
     fn decode_value(&mut self, raw: &[u8]) -> Result<(), String> {
         let b = decode_string_bytes(raw)?;
         if b.len() != 16 {
-            return Err(format!("invalid IPv6 address, want 16 bytes: {}", go_ip_string(&b)));
+            return Err(format!("invalid IPv6 address, want 16 bytes: {}", go_bytes_v(&b)));
         }
         self.0 = Ipv6Addr::from(<[u8; 16]>::try_from(&b[..]).unwrap());
         Ok(())
