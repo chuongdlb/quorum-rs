@@ -43,10 +43,10 @@ scwallet, external), `multitenancy`, `tests` (fixture runners); `bin/` holds `ev
 
 | Item | Ported | Check | Evidence |
 |---|---|---|---|
-| rlp | partial | F-DIFF-rlp | FAIL (AUDIT-1 W-1, `probes/rlp-typed`, 295,299 typed inputs from D4/D5/D6/D10 + mutations): a list whose last element (tx, header, log, access tuple, stored receipt) has too few fields is silently truncated where Go rejects. Error wording differs (D-1), node level and not counted |
+| rlp | partial | F-DIFF-rlp | At `4d5cc26`: no accept/reject disagreement with Go on the 295,299-input corpus apart from the 25 declared >256-bit cases, and the W-1 vectors agree (AUDIT-1 W-1 re-check). Still partial: F-DIFF-rlp is more than this corpus. At `38f3ffc`: FAIL (AUDIT-1 W-1, `probes/rlp-typed`, 295,299 typed inputs from D4/D5/D6/D10 + mutations): a list whose last element (tx, header, log, access tuple, stored receipt) has too few fields is silently truncated where Go rejects. Error wording differs (D-1), node level and not counted |
 | hexutil / JSON | partial (unverified) | F-DIFF-hex | |
 | keccak, secp256k1, ecies, blake2b F, bn256, bls12-381, ripemd/sha256/modexp precompiles | partial (unverified) | F-DIFF-crypto | |
-| tx/receipt/header/block/bloom encodings incl. Quorum private + PMT | partial | F-DIFF-types | FAIL (W-1). Real Go data: all 173,811 accepted inputs re-encode and hash identically; header/body/receipt/tx JSON of every block of D1–D10 identical (P-1). PMT not covered (no PMT in the corpus) |
+| tx/receipt/header/block/bloom encodings incl. Quorum private + PMT | partial | F-DIFF-types | `38f3ffc` FAIL (W-1); W-1 fixed and re-checked at `4d5cc26`. Real Go data: all 173,811 accepted inputs re-encode and hash identically; header/body/receipt/tx JSON of every block of D1–D10 identical (P-1). PMT not covered (no PMT in the corpus) |
 | trie roots, proofs, stack trie, iterator | partial | F-DIFF-trie | partial PASS (AUDIT-1 P-3, `probes/trie-walk`): NodeIterator, LeafProof, Prove/VerifyProof (incl. absence) identical on the real state of D2, D4, D7 (head + blocks 1/50/120) and D10 (72,545 nodes); missing-node error identical. Stack trie and commit node sets not probed |
 | state transition incl. private state / MPS / revert reason | partial (unverified; `crates/core`) | F-DIFF-state | |
 | genesis (all fixture genesis files) | partial (unverified; `crates/core/genesis.rs`) | F-DIFF-genesis | |

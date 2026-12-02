@@ -26,7 +26,7 @@ genesis, consensus, p2p wire. Node-level items are kept but marked.
 
 | # | Severity | Crate | Finding |
 |---|---|---|---|
-| 1 | wrong result | rlp, types | **W-1**: a list whose last element lacks fields decodes as a shorter list where Go rejects. Shown for LegacyTx, AccessListTx, Header, Log, AccessTuple and ReceiptForStorage lists, and for a real D5 block body (5 txs become 4). |
+| 1 | wrong result (**fixed in `4d5cc26`, re-checked**) | rlp, types | **W-1**: at 38f3ffc, a list whose last element lacks fields decodes as a shorter list where Go rejects. Shown for LegacyTx, AccessListTx, Header, Log, AccessTuple and ReceiptForStorage lists, and for a real D5 block body (5 txs become 4). At `4d5cc26` the full P-6 corpus and all W-1 vectors agree with Go on accept/reject (W-1 re-check). |
 | 2 | wrong result | state (+trie) | **M-3**: `StateSync` panics (`sub-trie ancestor not found`) in all 11 state-sync tests. They are `#[ignore]`d, and the ignore reason looks stale (`AfterChildren` exists). Not in "Known differences". |
 | 3 | missing function | state | **M-1**: the snapshot tree is not wired into `StateDB` (`SNAPSHOT HOOK`s), so a Rust node would not maintain Go's snapshot (rule 10). The trie prefetcher is absent and undeclared (node level, footprint only). |
 | 4 | F-FIX-1 FAIL | tests | TestState `/snap` (35,164 leaves) is reported as skip (declared) and TestBlockchain is absent. All other suites are identical to Go, and F-FIX-2 passes 360/360 compared files (§5). |
@@ -56,10 +56,19 @@ Not covered by this audit:
 
 Other observations:
 - My own harness `bench/fix2_check.py` deadlocked on large statetest outputs. It is fixed (§5).
-- Since 13:01 today the Go repository has two extra git worktrees (`.claude/worktrees/agent-*`,
-  branches `worktree-agent-*`) and an untracked `.claude/` directory. The auditor did not
-  create them. The tracked tree excluding `.git` and `.claude` is byte-identical to the round-0
-  manifest (§6).
+- From 13:01 the Go repository had two extra git worktrees (`.claude/worktrees/agent-*`,
+  branches `worktree-agent-*`) and an untracked `.claude/` directory. The lead says they came
+  from nested subagents of another worker. They were removed, and at the final check (§6) the
+  repository is clean.
+- Hazard for anyone comparing two commits: `git archive` stamps every file with the commit
+  time. Two exported trees that share one `CARGO_TARGET_DIR` can therefore reuse the other
+  tree's newer artifacts. Cargo's metadata hash is the same for both trees, and its mtime
+  fingerprint sees the older sources as fresh.
+  - I hit this once: the W-1 regression tests appeared to pass on 38f3ffc. The isolated re-run
+    is in the W-1 re-check.
+  - For the audit's own 38f3ffc results I checked that this hazard does not apply. Between the
+    briefly built 4238750 and 38f3ffc, the only crate change is the new `crates/clique`
+    (`git diff --stat 4238750 38f3ffc`), so no 38f3ffc artifact can be stale.
 
 ## 1. Vacuous or weak tests
 
@@ -453,6 +462,45 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
   AccessListTx was covered only by the Go-built vector above.
 - Severity: **wrong result**. This is strict scope: encodings and the p2p wire.
 
+#### W-1 re-check at `4d5cc26` (lead's fix, 2026-12-02)
+
+- Setup:
+  - fresh `git archive 4d5cc26` into `$S/audit-src-4d5cc26`, with the unchanged probe added as
+    a member;
+  - release build into `$S/target-audit-rel`. All sources are newer than the earlier
+    artifacts, so everything was rebuilt.
+- P-6 corpus: `audit-rlp-typed $R/all.corpus $R/all.rs.4d5cc26.out`, compared per input with
+  `all.go.out`.
+
+  | outcome | 38f3ffc | 4d5cc26 |
+  |---|---|---|
+  | both accept, identical re-encoding and hash | 173,811 | 173,811 |
+  | both reject | 121,462 | 121,463 |
+  | Go rejects, Rust accepts | **1** (body, line 14780) | **0** |
+  | Go accepts, Rust rejects | 25 (16 tx, 8 txbin, 1 body) | 25 (the same 25) |
+
+  The remaining 25 are the declared >256-bit big-integer cases (README "Known differences").
+  Line 14780 is now rejected with `too few elements for Transaction, decoding into (Body)[4]`;
+  Go says `too few elements for types.LegacyTx, decoding into (types.Body).Transactions[4]`.
+  The wording difference is node level.
+- W-1 vectors:
+  - `w1scope` (txs incl. AccessListTx, headers, logs, access tuples): every truncated-last
+    vector is now `err too few elements for <T>, decoding into [1]`, and every valid vector is
+    `ok (2 elements)`, as in Go;
+  - `listdbg` on `lists.txt` (legacy txs, stored receipts) gives the same pattern.
+- The lead's regression tests (`crates/rlp/tests/short_element.rs`,
+  `crates/types/tests/short_elements.rs`) are not vacuous:
+  - at 4d5cc26 they pass (7/7 and 6/6);
+  - copied into the 38f3ffc tree and run with an isolated target dir (`$S/target-old38`), they
+    fail 4/7 and 6/6.
+  - `fixed_arrays_reject_short_elements`, `well_formed_lists_still_decode` and
+    `exhausted_list_still_reports_the_sentinel` pass on old code too; they guard against
+    over-correction.
+- Verdict: **W-1 is fixed at 4d5cc26.** On this corpus and these vectors, no input is accepted
+  by one side and rejected by the other, apart from the 25 declared big-integer cases.
+- Not re-checked at 4d5cc26: everything else in this audit, including `cargo test --workspace`
+  and the other probes.
+
 #### D-1 `quorum-rlp`/`quorum-types`: decode error texts differ from Go (node level under the 2026-12-02 scope; not a finding)
 
 - Of the 121,462 inputs both sides reject, 29,180 have a different error text
@@ -539,8 +587,13 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
 
 ## 6. Go repository check
 
-`cd $Q && find . -path ./.git -prune -o -path ./.claude -prune -o -type f -print0 | sort -z |
-xargs -0 shasum -a 256` gives output identical to `$S/go-tree-manifest.before`, the round-0
+Final check (after the last Go build of this audit, `zzauditorw1`): the per-file sha256
+manifest of `$Q` without `.git`/`.claude` (`$S/go-tree-manifest.audit1b`) equals
+`$S/go-tree-manifest.before` when both are sorted. `git status --porcelain --ignored` is empty,
+and `git worktree list` shows only `$Q 5ffacc482 [master]`.
+
+Earlier check: `cd $Q && find . -path ./.git -prune -o -path ./.claude -prune -o -type f -print0 | sort -z |
+xargs -0 shasum -a 256` gave output identical to `$S/go-tree-manifest.before`, the round-0
 manifest. `git status --porcelain --ignored` shows only `?? .claude/`. `git worktree list`
 shows two locked worktrees, `.claude/worktrees/agent-a09be4c67feb23d5c` and
 `agent-a2711c403e12a4e21` (branches `worktree-agent-*`, created 2026-12-02 13:01). The auditor
