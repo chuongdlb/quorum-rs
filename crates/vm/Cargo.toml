@@ -18,6 +18,9 @@ serde_json.workspace = true
 hex.workspace = true
 sha2 = "0.10"
 ripemd = "0.1"
+# Footprint: assembly Keccak-f for the SHA3 opcode (about 1.5x faster than tiny-keccak); the
+# other Keccak users still go through quorum-common (see the hand-back)
+keccak-asm = "=0.1.9"
 
 [dev-dependencies]
 flate2 = "1"

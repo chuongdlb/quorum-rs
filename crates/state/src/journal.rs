@@ -3,7 +3,6 @@
 use crate::extra_data::AccountExtraData;
 use crate::state_object::StateObject;
 use quorum_common::{Address, Hash, U256};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// A modification entry in the state change journal that can be reverted on demand.
@@ -53,7 +52,15 @@ pub(crate) struct Journal {
     /// Current changes tracked by the journal
     pub(crate) entries: Vec<Entry>,
     /// Dirty accounts and the number of changes
-    pub(crate) dirties: HashMap<Address, usize>,
+    pub(crate) dirties: crate::FastMap<Address, usize>,
+    /// Footprint optimisation (no Go counterpart): index of the newest `Storage` entry of every
+    /// (account, key). A further change of the same slot after that entry, with no snapshot taken
+    /// in between, does not need its own entry: every revert that undoes the later change also
+    /// undoes the earlier entry, whose `prevalue` is the one that matters.
+    storage_last: crate::FastMap<(Address, Hash), usize>,
+    /// Journal length at the newest valid snapshot (0 if none): entries at or after it can absorb
+    /// further changes of the same slot.
+    barrier: usize,
 }
 
 impl Journal {
@@ -76,6 +83,23 @@ impl Journal {
         *self.dirties.entry(addr).or_insert(0) += 1;
     }
 
+    /// `append(storageChange{...})` with the coalescing described at `storage_last`.
+    pub(crate) fn append_storage(&mut self, account: Address, key: Hash, prevalue: Hash) {
+        if let Some(&i) = self.storage_last.get(&(account, key)) {
+            if i >= self.barrier {
+                return;
+            }
+        }
+        self.storage_last.insert((account, key), self.entries.len());
+        self.append(Entry::Storage { account, key, prevalue });
+    }
+
+    /// Called when a snapshot is taken (`journal_index` = current length) or discarded by a
+    /// revert (`journal_index` = index of the newest remaining snapshot).
+    pub(crate) fn set_barrier(&mut self, journal_index: usize) {
+        self.barrier = journal_index;
+    }
+
     pub(crate) fn length(&self) -> usize {
         self.entries.len()
     }
@@ -85,6 +109,11 @@ impl Journal {
     pub(crate) fn drain_for_revert(&mut self, snapshot: usize) -> Vec<Entry> {
         let entries = self.entries.split_off(snapshot);
         for e in entries.iter().rev() {
+            if let Entry::Storage { account, key, .. } = e {
+                if self.storage_last.get(&(*account, *key)).map_or(false, |&i| i >= snapshot) {
+                    self.storage_last.remove(&(*account, *key));
+                }
+            }
             // Drop any dirty tracking induced by the change
             if let Some(addr) = e.dirtied() {
                 if let Some(c) = self.dirties.get_mut(&addr) {

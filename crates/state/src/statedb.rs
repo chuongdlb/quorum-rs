@@ -11,7 +11,7 @@ use quorum_ethdb::rawdb;
 use quorum_trie::SecureTrie;
 use quorum_types::Log;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// emptyRoot is the known root hash of an empty trie.
@@ -44,11 +44,11 @@ pub(crate) struct Inner {
 
     /// This map holds 'live' objects, which will get modified while processing a state
     /// transition.
-    pub(crate) state_objects: HashMap<Address, StateObject>,
+    pub(crate) state_objects: crate::FastMap<Address, StateObject>,
     /// State objects finalized but not yet written to the trie
-    pub(crate) state_objects_pending: HashSet<Address>,
+    pub(crate) state_objects_pending: crate::FastSet<Address>,
     /// State objects modified in the current execution
-    pub(crate) state_objects_dirty: HashSet<Address>,
+    pub(crate) state_objects_dirty: crate::FastSet<Address>,
 
     /// DB error: remembered and returned by `commit`.
     pub(crate) db_err: Option<String>,
@@ -89,9 +89,9 @@ impl StateDb {
                 original_root: root,
                 trie: tr,
                 account_extra_data_trie: extra_trie,
-                state_objects: HashMap::new(),
-                state_objects_pending: HashSet::new(),
-                state_objects_dirty: HashSet::new(),
+                state_objects: Default::default(),
+                state_objects_pending: Default::default(),
+                state_objects_dirty: Default::default(),
                 db_err: None,
                 refund: 0,
                 thash: Hash::ZERO,
@@ -255,9 +255,9 @@ impl StateDb {
         let mut s = self.inner.borrow_mut();
         let tr = s.db.open_trie(root).map_err(|e| e.to_string())?;
         s.trie = tr;
-        s.state_objects = HashMap::new();
-        s.state_objects_pending = HashSet::new();
-        s.state_objects_dirty = HashSet::new();
+        s.state_objects = Default::default();
+        s.state_objects_pending = Default::default();
+        s.state_objects_dirty = Default::default();
         s.thash = Hash::ZERO;
         s.bhash = Hash::ZERO;
         s.tx_index = 0;
@@ -520,9 +520,9 @@ impl StateDb {
     pub fn copy(&self) -> StateDb {
         let s = self.inner.borrow();
         let dirties: Vec<Address> = s.journal.dirties.keys().copied().collect();
-        let mut state_objects = HashMap::with_capacity(dirties.len());
-        let mut pending = HashSet::with_capacity(s.state_objects_pending.len());
-        let mut dirty = HashSet::with_capacity(dirties.len());
+        let mut state_objects: crate::FastMap<Address, StateObject> = crate::FastMap::with_capacity_and_hasher(dirties.len(), Default::default());
+        let mut pending: crate::FastSet<Address> = crate::FastSet::with_capacity_and_hasher(s.state_objects_pending.len(), Default::default());
+        let mut dirty: crate::FastSet<Address> = crate::FastSet::with_capacity_and_hasher(dirties.len(), Default::default());
         // Copy the dirty states, logs, and preimages
         for addr in &dirties {
             // As documented in the Go code, there is a case where an object is in the journal
@@ -583,6 +583,7 @@ impl StateDb {
         let id = s.next_revision_id;
         s.next_revision_id += 1;
         let ji = s.journal.length();
+        s.journal.set_barrier(ji);
         s.valid_revisions.push(Revision { id, journal_index: ji });
         id
     }
@@ -602,6 +603,8 @@ impl StateDb {
             s.revert_entry(e);
         }
         s.valid_revisions.truncate(idx);
+        let barrier = s.valid_revisions.last().map_or(0, |r| r.journal_index);
+        s.journal.set_barrier(barrier);
     }
 
     /// GetRefund returns the current value of the refund counter.
@@ -663,7 +666,7 @@ impl StateDb {
             }
         }
         if !s.state_objects_dirty.is_empty() {
-            s.state_objects_dirty = HashSet::new();
+            s.state_objects_dirty = Default::default();
         }
         if code_writer.value_size() > 0 {
             if let Err(e) = code_writer.write() {
@@ -927,6 +930,7 @@ impl Inner {
             self.refund = 0;
         }
         self.valid_revisions.clear(); // Snapshots can be created without journal entires
+        self.journal.set_barrier(0);
     }
 
     pub(crate) fn finalise(&mut self, delete_empty_objects: bool) {
@@ -982,7 +986,7 @@ impl Inner {
             }
         }
         if !self.state_objects_pending.is_empty() {
-            self.state_objects_pending = HashSet::new();
+            self.state_objects_pending = Default::default();
         }
         self.trie.hash()
     }

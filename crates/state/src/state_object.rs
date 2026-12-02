@@ -10,7 +10,7 @@ use quorum_trie::SecureTrie;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub(crate) type Storage = HashMap<Hash, Hash>;
+pub(crate) type Storage = crate::FastMap<Hash, Hash>;
 
 /// Address 0x03, the RIPEMD precompile.
 pub(crate) const RIPEMD: Address = {
@@ -95,9 +95,9 @@ impl StateObject {
             trie: None,
             code: None,
             account_extra_data: None,
-            origin_storage: Storage::new(),
-            pending_storage: Storage::new(),
-            dirty_storage: Storage::new(),
+            origin_storage: Storage::default(),
+            pending_storage: Storage::default(),
+            dirty_storage: Storage::default(),
             fake_storage: None,
             dirty_code: false,
             suicided: false,
@@ -210,13 +210,13 @@ impl StateObject {
             return;
         }
         // New value is different, update and journal the change
-        journal.append(Entry::Storage { account: self.address, key, prevalue: prev });
+        journal.append_storage(self.address, key, prev);
         self.set_state_raw(key, value);
     }
 
     /// SetStorage replaces the entire state storage with the given one. Debugging only.
     pub(crate) fn set_storage(&mut self, storage: HashMap<Hash, Hash>) {
-        let fs = self.fake_storage.get_or_insert_with(Storage::new);
+        let fs = self.fake_storage.get_or_insert_with(Storage::default);
         for (k, v) in storage {
             fs.insert(k, v);
         }

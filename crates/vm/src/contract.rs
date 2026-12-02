@@ -48,7 +48,7 @@ pub struct Contract {
     pub code: Code,
     pub code_hash: Hash,
     pub code_addr: Option<Address>,
-    pub input: Vec<u8>,
+    pub input: Input,
 
     pub gas: u64,
     value: U256,
@@ -75,7 +75,7 @@ impl Contract {
             code: crate::interface::empty_code(),
             code_hash: Hash::ZERO,
             code_addr: None,
-            input: Vec::new(),
+            input: Input::empty(),
             gas,
             value,
         }
@@ -202,5 +202,37 @@ impl Contract {
         self.code = code;
         self.code_hash = hash;
         self.code_addr = Some(addr);
+    }
+}
+
+/// The call data of a running contract. Go aliases the caller's memory (`args := GetPtr(...)`);
+/// copying it (as `Vec<u8>` would) makes deeply nested calls with large arguments cost an extra
+/// copy per frame (static_Call1MB1024Calldepth: 1 GiB of copies). The slice is only borrowed for
+/// the duration of `Evm::run_interpreter` (see `Input::borrow`), which resets it afterwards.
+#[derive(Clone, Copy)]
+pub struct Input {
+    ptr: *const u8,
+    len: usize,
+}
+
+impl Input {
+    pub fn empty() -> Input {
+        Input { ptr: std::ptr::NonNull::<u8>::dangling().as_ptr(), len: 0 }
+    }
+
+    /// # Safety
+    /// `s` must stay valid and unmodified until the input is replaced by `Input::empty()` (the
+    /// interpreter guarantees this: the slice is a parameter of the running `run_interpreter`).
+    pub unsafe fn borrow(s: &[u8]) -> Input {
+        Input { ptr: s.as_ptr(), len: s.len() }
+    }
+}
+
+impl std::ops::Deref for Input {
+    type Target = [u8];
+    #[inline]
+    fn deref(&self) -> &[u8] {
+        // SAFETY: see `Input::borrow`
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
     }
 }

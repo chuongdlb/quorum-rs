@@ -11,6 +11,7 @@ quorum-ethdb = { path = "../ethdb" }
 quorum-trie = { path = "../trie" }
 quorum-types = { path = "../types" }
 quorum-vm = { path = "../vm" }
+foldhash = "0.2"
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true

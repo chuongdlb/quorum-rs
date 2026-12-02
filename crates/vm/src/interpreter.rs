@@ -120,7 +120,14 @@ impl Evm {
     }
 
     fn run_loop<const DEBUG: bool>(&mut self, contract: &mut Contract, input: &[u8]) -> (Vec<u8>, Option<VmError>) {
-        contract.input = input.to_vec();
+        // SAFETY: `input` outlives this call and is reset below before the borrow ends
+        contract.input = unsafe { crate::contract::Input::borrow(input) };
+        let r = self.run_loop_inner::<DEBUG>(contract);
+        contract.input = crate::contract::Input::empty();
+        r
+    }
+
+    fn run_loop_inner<const DEBUG: bool>(&mut self, contract: &mut Contract) -> (Vec<u8>, Option<VmError>) {
         let stack = self.take_stack();
         let mut scope = ScopeContext { memory: Memory::new(), stack, contract };
         let jt_arc = Arc::clone(&self.jump_table);

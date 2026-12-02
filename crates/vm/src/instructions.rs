@@ -236,7 +236,12 @@ pub fn op_sha3(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> Op
     let offset = scope.stack.pop();
     let size = scope.stack.peek();
     let data = scope.memory.get_ptr(low_u64(&offset), low_u64(size));
-    let hash = keccak256(data);
+    let hash = {
+        use keccak_asm::Digest;
+        let mut k = keccak_asm::Keccak256::new();
+        k.update(data);
+        quorum_common::Hash(k.finalize().into())
+    };
 
     if evm.vm_config.enable_preimage_recording {
         evm.state_db.add_preimage(&hash, data);

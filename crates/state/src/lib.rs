@@ -3,6 +3,10 @@
 //! Hook points for the (separately ported) snapshot layer are marked `SNAPSHOT HOOK`; in this
 //! crate the snapshot tree is always absent (Go's `snaps == nil` path).
 
+/// Footprint: the hot state maps use a fast (randomly seeded) hasher instead of SipHash.
+pub(crate) type FastMap<K, V> = std::collections::HashMap<K, V, foldhash::fast::RandomState>;
+pub(crate) type FastSet<K> = std::collections::HashSet<K, foldhash::fast::RandomState>;
+
 mod access_list;
 mod account;
 mod database;

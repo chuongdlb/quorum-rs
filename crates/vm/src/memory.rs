@@ -59,7 +59,18 @@ impl Memory {
     #[inline]
     pub fn resize(&mut self, size: u64) {
         if (self.store.len() as u64) < size {
-            self.store.resize(size as usize, 0);
+            if self.store.len() <= 4096 && size >= 65536 {
+                // Big expansion of a small memory: `vec![0; n]` is a zeroed allocation, the OS
+                // hands out lazily mapped zero pages, so memory that is never written does not
+                // count towards the RSS and costs no page faults (static_Call1MB1024Calldepth
+                // expands 1024 nested frames by 1 MiB each). Growing a big memory in place
+                // (W2b) keeps using `resize`.
+                let mut store = vec![0u8; size as usize];
+                store[..self.store.len()].copy_from_slice(&self.store);
+                self.store = store;
+            } else {
+                self.store.resize(size as usize, 0);
+            }
         }
     }
 

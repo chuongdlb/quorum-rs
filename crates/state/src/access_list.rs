@@ -1,12 +1,11 @@
 //! Port of `core/state/access_list.go`.
 
 use quorum_common::{Address, Hash};
-use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Default)]
 pub struct AccessList {
-    addresses: HashMap<Address, i64>,
-    slots: Vec<HashSet<Hash>>,
+    addresses: crate::FastMap<Address, i64>,
+    slots: Vec<crate::FastSet<Hash>>,
 }
 
 impl AccessList {
@@ -15,7 +14,7 @@ impl AccessList {
         self.addresses.keys()
     }
     #[cfg(test)]
-    pub(crate) fn slots_of(&self, a: &Address) -> Option<&HashSet<Hash>> {
+    pub(crate) fn slots_of(&self, a: &Address) -> Option<&crate::FastSet<Hash>> {
         match self.addresses.get(a) {
             Some(&i) if i >= 0 => self.slots.get(i as usize),
             _ => None,
@@ -62,7 +61,7 @@ impl AccessList {
         match present {
             None | Some(-1) => {
                 self.addresses.insert(address, self.slots.len() as i64);
-                let mut m = HashSet::new();
+                let mut m = crate::FastSet::default();
                 m.insert(slot);
                 self.slots.push(m);
                 (present.is_none(), true)
