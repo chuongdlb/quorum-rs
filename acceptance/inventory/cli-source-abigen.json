@@ -1,0 +1,113 @@
+{
+ "names": [
+  "abigen.test"
+ ],
+ "hidden": false,
+ "flags": [
+  {
+   "names": [
+    "abi"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "bin"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "type"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "combined-json"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "sol"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "solc"
+   ],
+   "type": "cli.StringFlag",
+   "default": "solc",
+   "hidden": false
+  },
+  {
+   "names": [
+    "vy"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "vyper"
+   ],
+   "type": "cli.StringFlag",
+   "default": "vyper",
+   "hidden": false
+  },
+  {
+   "names": [
+    "exc"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "pkg"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "out"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "lang"
+   ],
+   "type": "cli.StringFlag",
+   "default": "go",
+   "hidden": false
+  },
+  {
+   "names": [
+    "alias"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  }
+ ],
+ "subcommands": null
+}

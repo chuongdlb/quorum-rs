@@ -1,0 +1,42 @@
+{
+ "binary": "puppeth",
+ "commands": {
+  "<root>": {
+   "commands": [
+    [
+     "help",
+     "h"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    },
+    "loglevel": {
+     "aliases": [],
+     "default": "3",
+     "takes_value": true
+    },
+    "network": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "version": {
+     "aliases": [
+      "v"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 17,
+   "help_sha256": "5152624497055d5e4c9de105d770b1712138d453d8ba8cbb202476b583375649"
+  }
+ }
+}

@@ -1,0 +1,54 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+
+	cli "gopkg.in/urfave/cli.v1"
+)
+
+type zzFlag struct {
+	Names   []string `json:"names"`
+	Type    string   `json:"type"`
+	Default string   `json:"default"`
+	Hidden  bool     `json:"hidden"`
+}
+type zzCmd struct {
+	Names  []string `json:"names"`
+	Hidden bool     `json:"hidden"`
+	Flags  []zzFlag `json:"flags"`
+	Sub    []zzCmd  `json:"subcommands"`
+}
+
+func zzFlags(fs []cli.Flag) []zzFlag {
+	var out []zzFlag
+	for _, f := range fs {
+		names := strings.Split(f.GetName(), ",")
+		for i := range names { names[i] = strings.TrimSpace(names[i]) }
+		v := reflect.Indirect(reflect.ValueOf(f))
+		def := ""
+		if fv := v.FieldByName("Value"); fv.IsValid() { def = fmt.Sprintf("%v", fv.Interface()) }
+		hidden := false
+		if hv := v.FieldByName("Hidden"); hv.IsValid() { hidden = hv.Bool() }
+		out = append(out, zzFlag{names, reflect.TypeOf(f).String(), def, hidden})
+	}
+	return out
+}
+
+func zzWalk(cs []cli.Command) []zzCmd {
+	var out []zzCmd
+	for _, c := range cs {
+		out = append(out, zzCmd{append([]string{c.Name}, c.Aliases...), c.Hidden, zzFlags(c.Flags), zzWalk(c.Subcommands)})
+	}
+	return out
+}
+
+func TestZZAuditorCLITree(t *testing.T) {
+	root := zzCmd{[]string{app.Name}, false, zzFlags(app.Flags), zzWalk(app.Commands)}
+	b, _ := json.MarshalIndent(root, "", " ")
+	os.WriteFile(os.Getenv("ZZ_OUT"), b, 0644)
+}

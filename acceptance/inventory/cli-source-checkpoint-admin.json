@@ -1,0 +1,198 @@
+{
+ "names": [
+  "checkpoint-admin.test"
+ ],
+ "hidden": false,
+ "flags": [
+  {
+   "names": [
+    "oracle"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "rpc"
+   ],
+   "type": "cli.StringFlag",
+   "default": "http://localhost:8545",
+   "hidden": false
+  }
+ ],
+ "subcommands": [
+  {
+   "names": [
+    "status"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "rpc"
+     ],
+     "type": "cli.StringFlag",
+     "default": "http://localhost:8545",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "deploy"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "rpc"
+     ],
+     "type": "cli.StringFlag",
+     "default": "http://localhost:8545",
+     "hidden": false
+    },
+    {
+     "names": [
+      "clef"
+     ],
+     "type": "cli.StringFlag",
+     "default": "http://localhost:8550",
+     "hidden": false
+    },
+    {
+     "names": [
+      "signer"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "signers"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "threshold"
+     ],
+     "type": "cli.Int64Flag",
+     "default": "0",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "sign"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "rpc"
+     ],
+     "type": "cli.StringFlag",
+     "default": "http://localhost:8545",
+     "hidden": false
+    },
+    {
+     "names": [
+      "clef"
+     ],
+     "type": "cli.StringFlag",
+     "default": "http://localhost:8550",
+     "hidden": false
+    },
+    {
+     "names": [
+      "signer"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "index"
+     ],
+     "type": "cli.Int64Flag",
+     "default": "0",
+     "hidden": false
+    },
+    {
+     "names": [
+      "hash"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "oracle"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "publish"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "rpc"
+     ],
+     "type": "cli.StringFlag",
+     "default": "http://localhost:8545",
+     "hidden": false
+    },
+    {
+     "names": [
+      "clef"
+     ],
+     "type": "cli.StringFlag",
+     "default": "http://localhost:8550",
+     "hidden": false
+    },
+    {
+     "names": [
+      "signer"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "index"
+     ],
+     "type": "cli.Int64Flag",
+     "default": "0",
+     "hidden": false
+    },
+    {
+     "names": [
+      "signatures"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  }
+ ]
+}

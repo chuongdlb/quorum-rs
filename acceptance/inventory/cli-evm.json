@@ -1,0 +1,277 @@
+{
+ "binary": "evm",
+ "commands": {
+  "<root>": {
+   "commands": [
+    [
+     "compile"
+    ],
+    [
+     "disasm"
+    ],
+    [
+     "help"
+    ],
+    [
+     "run"
+    ],
+    [
+     "statetest"
+    ],
+    [
+     "transition"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "bench": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "code": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "codefile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "cpuprofile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "create": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "debug": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "dump": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "gas": {
+     "aliases": [],
+     "default": "10000000000",
+     "takes_value": true
+    },
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    },
+    "input": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "inputfile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "json": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "memprofile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nomemory": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "noreturndata": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nostack": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nostorage": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "prestate": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "price": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "receiver": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "sender": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "statdump": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "value": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "verbosity": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "version": {
+     "aliases": [
+      "v"
+     ],
+     "default": null,
+     "takes_value": true
+    },
+    "vm.evm": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 41,
+   "help_sha256": "682fe004ede3831fa319015e61f7be130b4ed9be39e25e5478dd5ae464d232f9"
+  },
+  "compile": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 1,
+   "help_sha256": "a3a19dff3eee939156e871b9749084f5ada2853124160a6f2844afb082d48a4b"
+  },
+  "disasm": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 1,
+   "help_sha256": "ca2f0a23fc2499da152d75aa894935ef6f594817ff76907661317b37c1edfd0c"
+  },
+  "run": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 2,
+   "help_sha256": "f1e70730125937740199f14583206d6d035cbf5d00150e71a928b3ce94eb42c4"
+  },
+  "statetest": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 1,
+   "help_sha256": "62f038cf4800d4b9ee13990830e3dadc1faff016b220f4b148c8f7d804b95234"
+  },
+  "transition": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "input.alloc": {
+     "aliases": [],
+     "default": "\"alloc.json\"",
+     "takes_value": true
+    },
+    "input.env": {
+     "aliases": [],
+     "default": "\"env.json\"",
+     "takes_value": true
+    },
+    "input.txs": {
+     "aliases": [],
+     "default": "\"txs.json\"",
+     "takes_value": true
+    },
+    "output.alloc": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "output.basedir": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "output.body": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "output.result": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "state.chainid": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "state.fork": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "state.reward": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "trace": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "trace.nomemory": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "trace.noreturndata": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "trace.nostack": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "verbosity": {
+     "aliases": [],
+     "default": "3",
+     "takes_value": true
+    }
+   },
+   "help_lines": 46,
+   "help_sha256": "19c7cfb07882912a1cbe55876b0d671b6aede2b394ae9950e3d377028986ae14"
+  }
+ }
+}

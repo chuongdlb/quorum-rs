@@ -1,0 +1,156 @@
+{
+ "binary": "ethkey",
+ "commands": {
+  "<root>": {
+   "commands": [
+    [
+     "changepassword"
+    ],
+    [
+     "generate"
+    ],
+    [
+     "help"
+    ],
+    [
+     "inspect"
+    ],
+    [
+     "signmessage"
+    ],
+    [
+     "verifymessage"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    },
+    "version": {
+     "aliases": [
+      "v"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 17,
+   "help_sha256": "0e7abfd32438044602aafaf723496fbbbb498013b8f52a43e3b328214d4fda09"
+  },
+  "changepassword": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "newpasswordfile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "passwordfile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 8,
+   "help_sha256": "d649a85b666be73bde0b6b9e8158a29588584333f2e7c38b7ead95633939dfa4"
+  },
+  "generate": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "json": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "passwordfile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "privatekey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 14,
+   "help_sha256": "63e418a0d43eadd2c736041a352143f31643b45ad14c5bfd10c28b361893a7df"
+  },
+  "inspect": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "json": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "passwordfile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "private": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 12,
+   "help_sha256": "25b62eb342ca6e312b1004a8dfaec8093c9fc9fba5c6c22fac421d846bca3d71"
+  },
+  "signmessage": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "json": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "msgfile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "passwordfile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 12,
+   "help_sha256": "96f0381134eb1d46152a7d9663ceb62bd95ee10fc3f32cdc1b6bc2780ba1a729"
+  },
+  "verifymessage": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "json": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "msgfile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "e768f32c1f7554e2de1b099813c85d9cdc250fdbdcff01d8b730384ebff4e577"
+  }
+ }
+}

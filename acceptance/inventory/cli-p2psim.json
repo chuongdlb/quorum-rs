@@ -1,0 +1,209 @@
+{
+ "binary": "p2psim",
+ "commands": {
+  "<root>": {
+   "commands": [
+    [
+     "events"
+    ],
+    [
+     "help",
+     "h"
+    ],
+    [
+     "load"
+    ],
+    [
+     "node"
+    ],
+    [
+     "show"
+    ],
+    [
+     "snapshot"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "api": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    },
+    "version": {
+     "aliases": [
+      "v"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 21,
+   "help_sha256": "aade4095e4445cd961e68c3ff4447d1b721a82b5691a4a51f2208c9f06dc5266"
+  },
+  "events": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "current": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "filter": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "57c19bb42f0b9174a7056ef27d6097884325a49e43e05f5aa1a1855dc37a8cbe"
+  },
+  "load": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "4739d86943e47de071c67cdaabf0ce30e4d7a4e01cb68331b0b6d7fdaca0186e"
+  },
+  "node": {
+   "commands": [
+    [
+     "connect"
+    ],
+    [
+     "create"
+    ],
+    [
+     "disconnect"
+    ],
+    [
+     "list"
+    ],
+    [
+     "rpc"
+    ],
+    [
+     "show"
+    ],
+    [
+     "start"
+    ],
+    [
+     "stop"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 19,
+   "help_sha256": "ca5d5096f14dc7de920ba9d0296503fe3e7d24f0537b423e1295ee949d1e5561"
+  },
+  "node connect": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "72530a3eeb952d16b4797ab2bef9d800213b5f2ab6d81303385743e89215d94c"
+  },
+  "node create": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "key": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "name": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "services": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 11,
+   "help_sha256": "fc86eb28ce55b4e592d10f282983e4a3b602df4fce76c5ea7726a76fcd9a4d05"
+  },
+  "node disconnect": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "0ddd2b54d940d62656aefd31b55cbce48eb85b625e43dd9f3de4fae2f208a68a"
+  },
+  "node list": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "96f3875f76a5f064278421f9ba133fdc274783df7da690a97a6ad403789a460e"
+  },
+  "node rpc": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "subscribe": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "6f7aea64cd7a06996581702c4d7bcd95c296a4d3a1835936d056e20882cbe7f3"
+  },
+  "node show": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "a9fb7e4988e4f93fe277d904e414ecac4eefe9bfb8c6fabf1441d98e4887d7b4"
+  },
+  "node start": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "d4a1468b60a9d3ee9e7386ff10535d9c8d6959eba35ed14dff6550e836586800"
+  },
+  "node stop": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "ee36d1e8bd1bec4b875b50698734f614d323f83304b46fb709bdac784c0c75c4"
+  },
+  "show": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "fd338091eb442e7e3a007bc7d062b7f1e442c217c008e5b9791f3bd5c620643d"
+  },
+  "snapshot": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "c26e9f6be48e7a784e3c5a4e0abf888e77871bb53e1c94c6144d9c2da5405f73"
+  }
+ }
+}

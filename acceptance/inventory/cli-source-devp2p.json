@@ -1,0 +1,680 @@
+{
+ "names": [
+  "devp2p.test"
+ ],
+ "hidden": false,
+ "flags": [
+  {
+   "names": [
+    "verbosity"
+   ],
+   "type": "cli.IntFlag",
+   "default": "3",
+   "hidden": false
+  },
+  {
+   "names": [
+    "vmodule"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "log.json"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "log.backtrace"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "log.debug"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "pprof"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "pprof.addr"
+   ],
+   "type": "cli.StringFlag",
+   "default": "127.0.0.1",
+   "hidden": false
+  },
+  {
+   "names": [
+    "pprof.port"
+   ],
+   "type": "cli.IntFlag",
+   "default": "6060",
+   "hidden": false
+  },
+  {
+   "names": [
+    "pprof.memprofilerate"
+   ],
+   "type": "cli.IntFlag",
+   "default": "524288",
+   "hidden": false
+  },
+  {
+   "names": [
+    "pprof.blockprofilerate"
+   ],
+   "type": "cli.IntFlag",
+   "default": "0",
+   "hidden": false
+  },
+  {
+   "names": [
+    "pprof.cpuprofile"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "trace"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  }
+ ],
+ "subcommands": [
+  {
+   "names": [
+    "enrdump"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "file"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "key"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": [
+    {
+     "names": [
+      "generate"
+     ],
+     "hidden": false,
+     "flags": null,
+     "subcommands": null
+    },
+    {
+     "names": [
+      "to-enode"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "ip"
+       ],
+       "type": "cli.StringFlag",
+       "default": "127.0.0.1",
+       "hidden": false
+      },
+      {
+       "names": [
+        "tcp"
+       ],
+       "type": "cli.IntFlag",
+       "default": "30303",
+       "hidden": false
+      },
+      {
+       "names": [
+        "udp"
+       ],
+       "type": "cli.IntFlag",
+       "default": "30303",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    }
+   ]
+  },
+  {
+   "names": [
+    "discv4"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": [
+    {
+     "names": [
+      "ping"
+     ],
+     "hidden": false,
+     "flags": null,
+     "subcommands": null
+    },
+    {
+     "names": [
+      "requestenr"
+     ],
+     "hidden": false,
+     "flags": null,
+     "subcommands": null
+    },
+    {
+     "names": [
+      "resolve"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "bootnodes"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    },
+    {
+     "names": [
+      "resolve-json"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "bootnodes"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    },
+    {
+     "names": [
+      "crawl"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "bootnodes"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "timeout"
+       ],
+       "type": "cli.DurationFlag",
+       "default": "30m0s",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    },
+    {
+     "names": [
+      "test"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "remote"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "run"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "tap"
+       ],
+       "type": "cli.BoolFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "listen1"
+       ],
+       "type": "cli.StringFlag",
+       "default": "127.0.0.1",
+       "hidden": false
+      },
+      {
+       "names": [
+        "listen2"
+       ],
+       "type": "cli.StringFlag",
+       "default": "127.0.0.2",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    }
+   ]
+  },
+  {
+   "names": [
+    "discv5"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": [
+    {
+     "names": [
+      "ping"
+     ],
+     "hidden": false,
+     "flags": null,
+     "subcommands": null
+    },
+    {
+     "names": [
+      "resolve"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "bootnodes"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    },
+    {
+     "names": [
+      "crawl"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "bootnodes"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "timeout"
+       ],
+       "type": "cli.DurationFlag",
+       "default": "30m0s",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    },
+    {
+     "names": [
+      "test"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "run"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "tap"
+       ],
+       "type": "cli.BoolFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "listen1"
+       ],
+       "type": "cli.StringFlag",
+       "default": "127.0.0.1",
+       "hidden": false
+      },
+      {
+       "names": [
+        "listen2"
+       ],
+       "type": "cli.StringFlag",
+       "default": "127.0.0.2",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    },
+    {
+     "names": [
+      "listen"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "bootnodes"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "nodekey"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "nodedb"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "addr"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    }
+   ]
+  },
+  {
+   "names": [
+    "dns"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": [
+    {
+     "names": [
+      "sync"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "timeout"
+       ],
+       "type": "cli.DurationFlag",
+       "default": "0s",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    },
+    {
+     "names": [
+      "sign"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "domain"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "seq"
+       ],
+       "type": "cli.UintFlag",
+       "default": "0",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    },
+    {
+     "names": [
+      "to-txt"
+     ],
+     "hidden": false,
+     "flags": null,
+     "subcommands": null
+    },
+    {
+     "names": [
+      "to-cloudflare"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "token"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "zoneid"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    },
+    {
+     "names": [
+      "to-route53"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "access-key-id"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "access-key-secret"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "zone-id"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "aws-region"
+       ],
+       "type": "cli.StringFlag",
+       "default": "eu-central-1",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    },
+    {
+     "names": [
+      "nuke-route53"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "access-key-id"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "access-key-secret"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "zone-id"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "aws-region"
+       ],
+       "type": "cli.StringFlag",
+       "default": "eu-central-1",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    }
+   ]
+  },
+  {
+   "names": [
+    "nodeset"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": [
+    {
+     "names": [
+      "info"
+     ],
+     "hidden": false,
+     "flags": null,
+     "subcommands": null
+    },
+    {
+     "names": [
+      "filter"
+     ],
+     "hidden": false,
+     "flags": null,
+     "subcommands": null
+    }
+   ]
+  },
+  {
+   "names": [
+    "rlpx"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": [
+    {
+     "names": [
+      "ping"
+     ],
+     "hidden": false,
+     "flags": null,
+     "subcommands": null
+    },
+    {
+     "names": [
+      "eth-test"
+     ],
+     "hidden": false,
+     "flags": [
+      {
+       "names": [
+        "run"
+       ],
+       "type": "cli.StringFlag",
+       "default": "",
+       "hidden": false
+      },
+      {
+       "names": [
+        "tap"
+       ],
+       "type": "cli.BoolFlag",
+       "default": "",
+       "hidden": false
+      }
+     ],
+     "subcommands": null
+    }
+   ]
+  }
+ ]
+}

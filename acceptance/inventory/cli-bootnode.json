@@ -1,0 +1,63 @@
+{
+ "binary": "bootnode",
+ "commands": {
+  "<root>": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "addr": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "genkey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nat": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "netrestrict": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodekey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodekeyhex": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "v5": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "verbosity": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "vmodule": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "writeaddress": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 21,
+   "help_sha256": "8a7cae4101fc315b9a44fdadd6c3f2b46f0be9cac10c91923af432cd08617e3a"
+  }
+ }
+}

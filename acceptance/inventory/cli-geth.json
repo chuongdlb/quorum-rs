@@ -1,0 +1,5064 @@
+{
+ "binary": "geth",
+ "commands": {
+  "<root>": {
+   "commands": [
+    [
+     "account"
+    ],
+    [
+     "attach"
+    ],
+    [
+     "console"
+    ],
+    [
+     "db"
+    ],
+    [
+     "dump"
+    ],
+    [
+     "dumpconfig"
+    ],
+    [
+     "dumpgenesis"
+    ],
+    [
+     "export"
+    ],
+    [
+     "export-preimages"
+    ],
+    [
+     "help",
+     "h"
+    ],
+    [
+     "import"
+    ],
+    [
+     "import-preimages"
+    ],
+    [
+     "init"
+    ],
+    [
+     "js"
+    ],
+    [
+     "license"
+    ],
+    [
+     "makecache"
+    ],
+    [
+     "makedag"
+    ],
+    [
+     "mpsdbupgrade"
+    ],
+    [
+     "removedb"
+    ],
+    [
+     "show-deprecated-flags"
+    ],
+    [
+     "snapshot"
+    ],
+    [
+     "version"
+    ],
+    [
+     "version-check"
+    ],
+    [
+     "wallet"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "allow-insecure-unlock": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "allowedfutureblocktime": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "authorizationlist": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "bloomfilter.size": {
+     "aliases": [],
+     "default": "2048",
+     "takes_value": true
+    },
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "cache": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "cache.database": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "cache.gc": {
+     "aliases": [],
+     "default": "25",
+     "takes_value": true
+    },
+    "cache.noprefetch": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "cache.preimages": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "cache.snapshot": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "cache.trie": {
+     "aliases": [],
+     "default": "15",
+     "takes_value": true
+    },
+    "cache.trie.journal": {
+     "aliases": [],
+     "default": "\"triecache\"",
+     "takes_value": true
+    },
+    "cache.trie.rejournal": {
+     "aliases": [],
+     "default": "1h0m0s",
+     "takes_value": true
+    },
+    "catalyst": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "config": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "datadir.ancient": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "datadir.minfreedisk": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "dev": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "dev.period": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "discovery.dns": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "emitcheckpoints": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.cachedir": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ethash.cachesinmem": {
+     "aliases": [],
+     "default": "2",
+     "takes_value": true
+    },
+    "ethash.cacheslockmmap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.cachesondisk": {
+     "aliases": [],
+     "default": "3",
+     "takes_value": true
+    },
+    "ethash.dagdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethash\"",
+     "takes_value": true
+    },
+    "ethash.dagsinmem": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "ethash.dagslockmmap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.dagsondisk": {
+     "aliases": [],
+     "default": "2",
+     "takes_value": true
+    },
+    "ethstats": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "exec": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "exitwhensynced": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "fakepow": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "gcmode": {
+     "aliases": [],
+     "default": "\"full\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "gpo.blocks": {
+     "aliases": [],
+     "default": "20",
+     "takes_value": true
+    },
+    "gpo.maxprice": {
+     "aliases": [],
+     "default": "500000000000",
+     "takes_value": true
+    },
+    "gpo.percentile": {
+     "aliases": [],
+     "default": "60",
+     "takes_value": true
+    },
+    "graphql": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "graphql.corsdomain": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "graphql.vhosts": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    },
+    "http": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "http.addr": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "http.api": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "http.corsdomain": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "http.port": {
+     "aliases": [],
+     "default": "8545",
+     "takes_value": true
+    },
+    "http.rpcprefix": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "http.vhosts": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "identity": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "immutabilitythreshold": {
+     "aliases": [],
+     "default": "3162240",
+     "takes_value": true
+    },
+    "ipcdisable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ipcpath": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "istanbul.blockperiod": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "istanbul.requesttimeout": {
+     "aliases": [],
+     "default": "10000",
+     "takes_value": true
+    },
+    "jspath": {
+     "aliases": [],
+     "default": "\".\"",
+     "takes_value": true
+    },
+    "keystore": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "light.egress": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "light.ingress": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "light.maxpeers": {
+     "aliases": [],
+     "default": "100",
+     "takes_value": true
+    },
+    "light.nopruning": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "light.nosyncserve": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "light.serve": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "log.backtrace": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "log.debug": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "log.json": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "maxpeers": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "maxpendpeers": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "metrics": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "metrics.addr": {
+     "aliases": [],
+     "default": "\"127.0.0.1\"",
+     "takes_value": true
+    },
+    "metrics.expensive": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "metrics.influxdb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "metrics.influxdb.database": {
+     "aliases": [],
+     "default": "\"geth\"",
+     "takes_value": true
+    },
+    "metrics.influxdb.endpoint": {
+     "aliases": [],
+     "default": "\"http://localhost:8086\"",
+     "takes_value": true
+    },
+    "metrics.influxdb.password": {
+     "aliases": [],
+     "default": "\"test\"",
+     "takes_value": true
+    },
+    "metrics.influxdb.tags": {
+     "aliases": [],
+     "default": "\"host=localhost\"",
+     "takes_value": true
+    },
+    "metrics.influxdb.username": {
+     "aliases": [],
+     "default": "\"test\"",
+     "takes_value": true
+    },
+    "metrics.port": {
+     "aliases": [],
+     "default": "6060",
+     "takes_value": true
+    },
+    "mine": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.etherbase": {
+     "aliases": [],
+     "default": "\"0\"",
+     "takes_value": true
+    },
+    "miner.extradata": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "miner.gaslimit": {
+     "aliases": [],
+     "default": "800000000",
+     "takes_value": true
+    },
+    "miner.gasprice": {
+     "aliases": [],
+     "default": "1000000000",
+     "takes_value": true
+    },
+    "miner.gastarget": {
+     "aliases": [],
+     "default": "700000000",
+     "takes_value": true
+    },
+    "miner.notify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "miner.notify.full": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.noverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.recommit": {
+     "aliases": [],
+     "default": "3s",
+     "takes_value": true
+    },
+    "miner.threads": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "multitenancy": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nat": {
+     "aliases": [],
+     "default": "\"any\"",
+     "takes_value": true
+    },
+    "netrestrict": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "networkid": {
+     "aliases": [],
+     "default": "1337",
+     "takes_value": true
+    },
+    "nocompaction": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nodekey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodekeyhex": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodiscover": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nousb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "override.berlin": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "password": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "pcscdpath": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "permissioned": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.localverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins.publickey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.skipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "port": {
+     "aliases": [],
+     "default": "30303",
+     "takes_value": true
+    },
+    "pprof": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "pprof.addr": {
+     "aliases": [],
+     "default": "\"127.0.0.1\"",
+     "takes_value": true
+    },
+    "pprof.blockprofilerate": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "pprof.cpuprofile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "pprof.memprofilerate": {
+     "aliases": [],
+     "default": "524288",
+     "takes_value": true
+    },
+    "pprof.port": {
+     "aliases": [],
+     "default": "6060",
+     "takes_value": true
+    },
+    "preload": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "privacymarker.enable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "privatetriecache.enable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ptm.dialtimeout": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "ptm.http.idletimeout": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "ptm.http.readbuffersize": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "ptm.http.writebuffersize": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "ptm.socket": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.timeout": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "ptm.tls.clientcert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.clientkey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.insecureskipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ptm.tls.mode": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.rootca": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.url": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.psi": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.rpc.tls.cacert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls.cert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls.insecureskipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.rpc.tls.key": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.serverNode": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.serverNodeRPC": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.token.enabled": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.token.management": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.token.value": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.server.p2p.maxpeers": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "qlight.server.p2p.netrestrict": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server.p2p.permissioning": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.server.p2p.permissioning.prefix": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server.p2p.port": {
+     "aliases": [],
+     "default": "30305",
+     "takes_value": true
+    },
+    "qlight.tls": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.tls.cacerts": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.cert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.ciphersuites": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.clientauth": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "qlight.tls.key": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "raft": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "raftblocktime": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "raftdnsenable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "raftjoinexisting": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "raftlogdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "raftport": {
+     "aliases": [],
+     "default": "50400",
+     "takes_value": true
+    },
+    "revertreason": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpc": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpc.allow-unprotected-txs": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpc.gascap": {
+     "aliases": [],
+     "default": "25000000",
+     "takes_value": true
+    },
+    "rpc.txfeecap": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "rpcaddr": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "rpcapi": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcclitls.cacert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcclitls.cert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcclitls.ciphersuites": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcclitls.insecureskipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpcclitoken": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpccorsdomain": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcport": {
+     "aliases": [],
+     "default": "8545",
+     "takes_value": true
+    },
+    "rpcvhosts": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "signer": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "snapshot": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "trace": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "txlookuplimit": {
+     "aliases": [],
+     "default": "2350000",
+     "takes_value": true
+    },
+    "txpool.accountqueue": {
+     "aliases": [],
+     "default": "64",
+     "takes_value": true
+    },
+    "txpool.accountslots": {
+     "aliases": [],
+     "default": "16",
+     "takes_value": true
+    },
+    "txpool.globalqueue": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "txpool.globalslots": {
+     "aliases": [],
+     "default": "4096",
+     "takes_value": true
+    },
+    "txpool.journal": {
+     "aliases": [],
+     "default": "\"transactions.rlp\"",
+     "takes_value": true
+    },
+    "txpool.lifetime": {
+     "aliases": [],
+     "default": "3h0m0s",
+     "takes_value": true
+    },
+    "txpool.locals": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "txpool.nolocals": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "txpool.pricebump": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "txpool.pricelimit": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "txpool.rejournal": {
+     "aliases": [],
+     "default": "1h0m0s",
+     "takes_value": true
+    },
+    "ulc.fraction": {
+     "aliases": [],
+     "default": "75",
+     "takes_value": true
+    },
+    "ulc.onlyannounce": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ulc.servers": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "unlock": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "usb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "v5disc": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "verbosity": {
+     "aliases": [],
+     "default": "3",
+     "takes_value": true
+    },
+    "vm.calltimeout": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "vm.evm": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "vm.ewasm": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "vmdebug": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "vmodule": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ws": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ws.addr": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "ws.api": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ws.origins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ws.port": {
+     "aliases": [],
+     "default": "8546",
+     "takes_value": true
+    },
+    "ws.rpcprefix": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 297,
+   "help_sha256": "240c6bf82049cc332276f47a57da67ac6469f1632dd241b4e14130fade4d4108"
+  },
+  "account": {
+   "commands": [
+    [
+     "import"
+    ],
+    [
+     "list"
+    ],
+    [
+     "new"
+    ],
+    [
+     "plugin"
+    ],
+    [
+     "update"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 35,
+   "help_sha256": "d0df32f13d13e6b9d87fd5a486ece7cf5fb9fff23aa01e188ba5b5ce0e428f7b"
+  },
+  "account import": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "keystore": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "password": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 31,
+   "help_sha256": "5f50f7342aa8ba6c953d8b1c51eb437a07286b3038d97f44cc0e8f2793e52e60"
+  },
+  "account list": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "keystore": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 8,
+   "help_sha256": "7cc5271e40d9a6371e8a983953ae8bbe8a0d949c5a1b1028e276e141e0e711d7"
+  },
+  "account new": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "keystore": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "password": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 24,
+   "help_sha256": "a2a4cd185d107b1254348bc24093712d03b48c7b4e96186296c22551806d4f82"
+  },
+  "account plugin": {
+   "commands": [
+    [
+     "import"
+    ],
+    [
+     "list"
+    ],
+    [
+     "new"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 20,
+   "help_sha256": "91af46c013c07b09920df24867e90fda3ec80fe54d33df55afeee8f6f2a8707e"
+  },
+  "account plugin import": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "plugins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.account.config": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.localverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins.publickey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.skipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 25,
+   "help_sha256": "79156afbcd4c23098714efcd1efca8022bceb44486b8ec862fada97b2be0576e"
+  },
+  "account plugin list": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "plugins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.localverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins.publickey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.skipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 11,
+   "help_sha256": "b2a3cf32b3e4e224888e9b7224b9b459ceb26e03cef87ccfd92156553b0d6624"
+  },
+  "account plugin new": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "plugins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.account.config": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.localverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins.publickey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.skipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 21,
+   "help_sha256": "a2de2de718d7f270ed5c77a5eabfdeea2965f9df1828ee98e179ea1f7656b3db"
+  },
+  "account update": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "keystore": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 25,
+   "help_sha256": "76e8c80988bea8df0b517ca0f5b29b32ec6251fe2637b2703442d5aba3addf75"
+  },
+  "attach": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "exec": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "jspath": {
+     "aliases": [],
+     "default": "\".\"",
+     "takes_value": true
+    },
+    "preload": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcclitls.cacert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcclitls.cert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcclitls.ciphersuites": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcclitls.insecureskipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpcclitoken": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 20,
+   "help_sha256": "29689afc8939dc3c8d87570400f4a75bfb39557ae4bf6766cd846b6d25e7c403"
+  },
+  "console": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "allow-insecure-unlock": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "allowedfutureblocktime": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "authorizationlist": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "bloomfilter.size": {
+     "aliases": [],
+     "default": "2048",
+     "takes_value": true
+    },
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "cache": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "cache.database": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "cache.gc": {
+     "aliases": [],
+     "default": "25",
+     "takes_value": true
+    },
+    "cache.noprefetch": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "cache.preimages": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "cache.snapshot": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "cache.trie": {
+     "aliases": [],
+     "default": "15",
+     "takes_value": true
+    },
+    "cache.trie.journal": {
+     "aliases": [],
+     "default": "\"triecache\"",
+     "takes_value": true
+    },
+    "cache.trie.rejournal": {
+     "aliases": [],
+     "default": "1h0m0s",
+     "takes_value": true
+    },
+    "catalyst": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "config": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "datadir.ancient": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "datadir.minfreedisk": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "dev": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "dev.period": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "discovery.dns": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "emitcheckpoints": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.cachedir": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ethash.cachesinmem": {
+     "aliases": [],
+     "default": "2",
+     "takes_value": true
+    },
+    "ethash.cacheslockmmap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.cachesondisk": {
+     "aliases": [],
+     "default": "3",
+     "takes_value": true
+    },
+    "ethash.dagdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethash\"",
+     "takes_value": true
+    },
+    "ethash.dagsinmem": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "ethash.dagslockmmap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.dagsondisk": {
+     "aliases": [],
+     "default": "2",
+     "takes_value": true
+    },
+    "ethstats": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "exec": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "exitwhensynced": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "fakepow": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "gcmode": {
+     "aliases": [],
+     "default": "\"full\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "gpo.blocks": {
+     "aliases": [],
+     "default": "20",
+     "takes_value": true
+    },
+    "gpo.maxprice": {
+     "aliases": [],
+     "default": "500000000000",
+     "takes_value": true
+    },
+    "gpo.percentile": {
+     "aliases": [],
+     "default": "60",
+     "takes_value": true
+    },
+    "graphql": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "graphql.corsdomain": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "graphql.vhosts": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "http": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "http.addr": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "http.api": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "http.corsdomain": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "http.port": {
+     "aliases": [],
+     "default": "8545",
+     "takes_value": true
+    },
+    "http.rpcprefix": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "http.vhosts": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "identity": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "immutabilitythreshold": {
+     "aliases": [],
+     "default": "3162240",
+     "takes_value": true
+    },
+    "ipcdisable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ipcpath": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "istanbul.blockperiod": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "istanbul.requesttimeout": {
+     "aliases": [],
+     "default": "10000",
+     "takes_value": true
+    },
+    "jspath": {
+     "aliases": [],
+     "default": "\".\"",
+     "takes_value": true
+    },
+    "keystore": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "light.egress": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "light.ingress": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "light.maxpeers": {
+     "aliases": [],
+     "default": "100",
+     "takes_value": true
+    },
+    "light.nopruning": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "light.nosyncserve": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "light.serve": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "maxpeers": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "maxpendpeers": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "mine": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.etherbase": {
+     "aliases": [],
+     "default": "\"0\"",
+     "takes_value": true
+    },
+    "miner.extradata": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "miner.gaslimit": {
+     "aliases": [],
+     "default": "800000000",
+     "takes_value": true
+    },
+    "miner.gasprice": {
+     "aliases": [],
+     "default": "1000000000",
+     "takes_value": true
+    },
+    "miner.gastarget": {
+     "aliases": [],
+     "default": "700000000",
+     "takes_value": true
+    },
+    "miner.notify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "miner.notify.full": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.noverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.recommit": {
+     "aliases": [],
+     "default": "3s",
+     "takes_value": true
+    },
+    "miner.threads": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "multitenancy": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nat": {
+     "aliases": [],
+     "default": "\"any\"",
+     "takes_value": true
+    },
+    "netrestrict": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "networkid": {
+     "aliases": [],
+     "default": "1337",
+     "takes_value": true
+    },
+    "nocompaction": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nodekey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodekeyhex": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodiscover": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nousb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "override.berlin": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "password": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "pcscdpath": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "permissioned": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.localverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins.publickey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.skipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "port": {
+     "aliases": [],
+     "default": "30303",
+     "takes_value": true
+    },
+    "preload": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "privacymarker.enable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "privatetriecache.enable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ptm.dialtimeout": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "ptm.http.idletimeout": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "ptm.http.readbuffersize": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "ptm.http.writebuffersize": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "ptm.socket": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.timeout": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "ptm.tls.clientcert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.clientkey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.insecureskipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ptm.tls.mode": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.rootca": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.url": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.psi": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.rpc.tls.cacert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls.cert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls.insecureskipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.rpc.tls.key": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.serverNode": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.serverNodeRPC": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.token.enabled": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.token.management": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.token.value": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.server.p2p.maxpeers": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "qlight.server.p2p.netrestrict": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server.p2p.permissioning": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.server.p2p.permissioning.prefix": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server.p2p.port": {
+     "aliases": [],
+     "default": "30305",
+     "takes_value": true
+    },
+    "qlight.tls": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.tls.cacerts": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.cert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.ciphersuites": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.clientauth": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "qlight.tls.key": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "raft": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "raftblocktime": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "raftdnsenable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "raftjoinexisting": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "raftlogdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "raftport": {
+     "aliases": [],
+     "default": "50400",
+     "takes_value": true
+    },
+    "revertreason": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpc": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpc.allow-unprotected-txs": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpc.gascap": {
+     "aliases": [],
+     "default": "25000000",
+     "takes_value": true
+    },
+    "rpc.txfeecap": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "rpcaddr": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "rpcapi": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpccorsdomain": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcport": {
+     "aliases": [],
+     "default": "8545",
+     "takes_value": true
+    },
+    "rpcvhosts": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "signer": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "snapshot": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "txlookuplimit": {
+     "aliases": [],
+     "default": "2350000",
+     "takes_value": true
+    },
+    "txpool.accountqueue": {
+     "aliases": [],
+     "default": "64",
+     "takes_value": true
+    },
+    "txpool.accountslots": {
+     "aliases": [],
+     "default": "16",
+     "takes_value": true
+    },
+    "txpool.globalqueue": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "txpool.globalslots": {
+     "aliases": [],
+     "default": "4096",
+     "takes_value": true
+    },
+    "txpool.journal": {
+     "aliases": [],
+     "default": "\"transactions.rlp\"",
+     "takes_value": true
+    },
+    "txpool.lifetime": {
+     "aliases": [],
+     "default": "3h0m0s",
+     "takes_value": true
+    },
+    "txpool.locals": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "txpool.nolocals": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "txpool.pricebump": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "txpool.pricelimit": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "txpool.rejournal": {
+     "aliases": [],
+     "default": "1h0m0s",
+     "takes_value": true
+    },
+    "ulc.fraction": {
+     "aliases": [],
+     "default": "75",
+     "takes_value": true
+    },
+    "ulc.onlyannounce": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ulc.servers": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "unlock": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "usb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "v5disc": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "vm.calltimeout": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "vm.evm": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "vm.ewasm": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "vmdebug": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ws": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ws.addr": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "ws.api": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ws.origins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ws.port": {
+     "aliases": [],
+     "default": "8546",
+     "takes_value": true
+    },
+    "ws.rpcprefix": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 232,
+   "help_sha256": "67cdec26c131b3415d3f742d62dd51f18698e9b82687bbf8c50ec4775f046cc7"
+  },
+  "db": {
+   "commands": [
+    [
+     "compact"
+    ],
+    [
+     "delete"
+    ],
+    [
+     "dumptrie"
+    ],
+    [
+     "freezer-index"
+    ],
+    [
+     "get"
+    ],
+    [
+     "inspect"
+    ],
+    [
+     "put"
+    ],
+    [
+     "stats"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 19,
+   "help_sha256": "2aa0d29ec64cbe0ac61ecc3744f87d0e45ec06c3897485ae567ca54f1b455694"
+  },
+  "db compact": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "cache": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "cache.database": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 18,
+   "help_sha256": "d5ad8a65b4fee9aa3a39d3c5c4ff2fe7d1f4bc5603f12c430e19c5592eec552e"
+  },
+  "db delete": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 13,
+   "help_sha256": "3f6c32c667911c305f104938ccf86f839b42c10adcb9c71bcecca3063b23a182"
+  },
+  "db dumptrie": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 12,
+   "help_sha256": "d2e50ab15bba47518ff25e9a98ad7dbec831b3df7c6917532a5f079f0d3201c9"
+  },
+  "db freezer-index": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 12,
+   "help_sha256": "fed10004898a180af2ccd4ff4b7944273eb40dcdbbcb4f9d1c8dc1d90ec69920"
+  },
+  "db get": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 12,
+   "help_sha256": "22648c441d8d999413c9d9959078a9189339487655af2d4095d1a91b649377b8"
+  },
+  "db inspect": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 12,
+   "help_sha256": "ca9db65719eed3cf22d8f2391f76a5f39eca6dfbccdd28934873fcbb795f9a91"
+  },
+  "db put": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 13,
+   "help_sha256": "ba96099ed47428e7a95f78d228627f8bea94a2869e09f415f4b22dbc53220f3a"
+  },
+  "db stats": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 11,
+   "help_sha256": "d7d18345018051c0ba8e0e1c865b7796411940ec1afbb30ef1a975821dad7105"
+  },
+  "dump": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "cache": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "incompletes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "iterative": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nocode": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nostorage": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    }
+   },
+   "help_lines": 18,
+   "help_sha256": "4845dbd8899d80ac5c805f1522f1310ad0e3d557ee9b851fb68b3231892f15dc"
+  },
+  "dumpconfig": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "allow-insecure-unlock": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "allowedfutureblocktime": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "authorizationlist": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "bloomfilter.size": {
+     "aliases": [],
+     "default": "2048",
+     "takes_value": true
+    },
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "cache": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "cache.database": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "cache.gc": {
+     "aliases": [],
+     "default": "25",
+     "takes_value": true
+    },
+    "cache.noprefetch": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "cache.preimages": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "cache.snapshot": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "cache.trie": {
+     "aliases": [],
+     "default": "15",
+     "takes_value": true
+    },
+    "cache.trie.journal": {
+     "aliases": [],
+     "default": "\"triecache\"",
+     "takes_value": true
+    },
+    "cache.trie.rejournal": {
+     "aliases": [],
+     "default": "1h0m0s",
+     "takes_value": true
+    },
+    "catalyst": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "config": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "datadir.ancient": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "datadir.minfreedisk": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "dev": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "dev.period": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "discovery.dns": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "emitcheckpoints": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.cachedir": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ethash.cachesinmem": {
+     "aliases": [],
+     "default": "2",
+     "takes_value": true
+    },
+    "ethash.cacheslockmmap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.cachesondisk": {
+     "aliases": [],
+     "default": "3",
+     "takes_value": true
+    },
+    "ethash.dagdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethash\"",
+     "takes_value": true
+    },
+    "ethash.dagsinmem": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "ethash.dagslockmmap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.dagsondisk": {
+     "aliases": [],
+     "default": "2",
+     "takes_value": true
+    },
+    "ethstats": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "exitwhensynced": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "fakepow": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "gcmode": {
+     "aliases": [],
+     "default": "\"full\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "gpo.blocks": {
+     "aliases": [],
+     "default": "20",
+     "takes_value": true
+    },
+    "gpo.maxprice": {
+     "aliases": [],
+     "default": "500000000000",
+     "takes_value": true
+    },
+    "gpo.percentile": {
+     "aliases": [],
+     "default": "60",
+     "takes_value": true
+    },
+    "graphql": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "graphql.corsdomain": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "graphql.vhosts": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "http": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "http.addr": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "http.api": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "http.corsdomain": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "http.port": {
+     "aliases": [],
+     "default": "8545",
+     "takes_value": true
+    },
+    "http.rpcprefix": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "http.vhosts": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "identity": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "immutabilitythreshold": {
+     "aliases": [],
+     "default": "3162240",
+     "takes_value": true
+    },
+    "ipcdisable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ipcpath": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "istanbul.blockperiod": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "istanbul.requesttimeout": {
+     "aliases": [],
+     "default": "10000",
+     "takes_value": true
+    },
+    "keystore": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "light.egress": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "light.ingress": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "light.maxpeers": {
+     "aliases": [],
+     "default": "100",
+     "takes_value": true
+    },
+    "light.nopruning": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "light.nosyncserve": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "light.serve": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "maxpeers": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "maxpendpeers": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "mine": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.etherbase": {
+     "aliases": [],
+     "default": "\"0\"",
+     "takes_value": true
+    },
+    "miner.extradata": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "miner.gaslimit": {
+     "aliases": [],
+     "default": "800000000",
+     "takes_value": true
+    },
+    "miner.gasprice": {
+     "aliases": [],
+     "default": "1000000000",
+     "takes_value": true
+    },
+    "miner.gastarget": {
+     "aliases": [],
+     "default": "700000000",
+     "takes_value": true
+    },
+    "miner.notify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "miner.notify.full": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.noverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.recommit": {
+     "aliases": [],
+     "default": "3s",
+     "takes_value": true
+    },
+    "miner.threads": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "multitenancy": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nat": {
+     "aliases": [],
+     "default": "\"any\"",
+     "takes_value": true
+    },
+    "netrestrict": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "networkid": {
+     "aliases": [],
+     "default": "1337",
+     "takes_value": true
+    },
+    "nocompaction": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nodekey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodekeyhex": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodiscover": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nousb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "override.berlin": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "password": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "pcscdpath": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "permissioned": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.localverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins.publickey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.skipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "port": {
+     "aliases": [],
+     "default": "30303",
+     "takes_value": true
+    },
+    "privacymarker.enable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "privatetriecache.enable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ptm.dialtimeout": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "ptm.http.idletimeout": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "ptm.http.readbuffersize": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "ptm.http.writebuffersize": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "ptm.socket": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.timeout": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "ptm.tls.clientcert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.clientkey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.insecureskipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ptm.tls.mode": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.rootca": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.url": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.psi": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.rpc.tls.cacert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls.cert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls.insecureskipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.rpc.tls.key": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.serverNode": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.serverNodeRPC": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.token.enabled": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.token.management": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.token.value": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.server.p2p.maxpeers": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "qlight.server.p2p.netrestrict": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server.p2p.permissioning": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.server.p2p.permissioning.prefix": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server.p2p.port": {
+     "aliases": [],
+     "default": "30305",
+     "takes_value": true
+    },
+    "qlight.tls": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.tls.cacerts": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.cert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.ciphersuites": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.clientauth": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "qlight.tls.key": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "raft": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "raftblocktime": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "raftdnsenable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "raftjoinexisting": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "raftlogdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "raftport": {
+     "aliases": [],
+     "default": "50400",
+     "takes_value": true
+    },
+    "revertreason": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpc": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpc.allow-unprotected-txs": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rpc.gascap": {
+     "aliases": [],
+     "default": "25000000",
+     "takes_value": true
+    },
+    "rpc.txfeecap": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "rpcaddr": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "rpcapi": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpccorsdomain": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpcport": {
+     "aliases": [],
+     "default": "8545",
+     "takes_value": true
+    },
+    "rpcvhosts": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "signer": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "snapshot": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "txlookuplimit": {
+     "aliases": [],
+     "default": "2350000",
+     "takes_value": true
+    },
+    "txpool.accountqueue": {
+     "aliases": [],
+     "default": "64",
+     "takes_value": true
+    },
+    "txpool.accountslots": {
+     "aliases": [],
+     "default": "16",
+     "takes_value": true
+    },
+    "txpool.globalqueue": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "txpool.globalslots": {
+     "aliases": [],
+     "default": "4096",
+     "takes_value": true
+    },
+    "txpool.journal": {
+     "aliases": [],
+     "default": "\"transactions.rlp\"",
+     "takes_value": true
+    },
+    "txpool.lifetime": {
+     "aliases": [],
+     "default": "3h0m0s",
+     "takes_value": true
+    },
+    "txpool.locals": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "txpool.nolocals": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "txpool.pricebump": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "txpool.pricelimit": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "txpool.rejournal": {
+     "aliases": [],
+     "default": "1h0m0s",
+     "takes_value": true
+    },
+    "ulc.fraction": {
+     "aliases": [],
+     "default": "75",
+     "takes_value": true
+    },
+    "ulc.onlyannounce": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ulc.servers": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "unlock": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "usb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "v5disc": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "vm.calltimeout": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "vm.evm": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "vm.ewasm": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "vmdebug": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ws": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ws.addr": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "ws.api": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ws.origins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ws.port": {
+     "aliases": [],
+     "default": "8546",
+     "takes_value": true
+    },
+    "ws.rpcprefix": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 226,
+   "help_sha256": "d633a64265a2b2806db979081ca2c1311e0174cd8ad644ae8c2823e2197a2a5c"
+  },
+  "dumpgenesis": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 11,
+   "help_sha256": "e24484339cf655706939bdaf14586a0cd367a713b3a815a193f0251a4d29184d"
+  },
+  "export": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "cache": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    }
+   },
+   "help_lines": 15,
+   "help_sha256": "2ccf1b5b8e63b354759fd8df9d097ed66dcc7942d4a8ca6ffdac767d3119aa9e"
+  },
+  "export-preimages": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "cache": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    }
+   },
+   "help_lines": 11,
+   "help_sha256": "e7db84d75fbb9c993f0570429f15ffd941d00cfa1b688609afb94c7470bf28c3"
+  },
+  "import": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "cache": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "cache.database": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "cache.gc": {
+     "aliases": [],
+     "default": "25",
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "gcmode": {
+     "aliases": [],
+     "default": "\"full\"",
+     "takes_value": true
+    },
+    "metrics": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "metrics.addr": {
+     "aliases": [],
+     "default": "\"127.0.0.1\"",
+     "takes_value": true
+    },
+    "metrics.expensive": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "metrics.influxdb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "metrics.influxdb.database": {
+     "aliases": [],
+     "default": "\"geth\"",
+     "takes_value": true
+    },
+    "metrics.influxdb.endpoint": {
+     "aliases": [],
+     "default": "\"http://localhost:8086\"",
+     "takes_value": true
+    },
+    "metrics.influxdb.password": {
+     "aliases": [],
+     "default": "\"test\"",
+     "takes_value": true
+    },
+    "metrics.influxdb.tags": {
+     "aliases": [],
+     "default": "\"host=localhost\"",
+     "takes_value": true
+    },
+    "metrics.influxdb.username": {
+     "aliases": [],
+     "default": "\"test\"",
+     "takes_value": true
+    },
+    "metrics.port": {
+     "aliases": [],
+     "default": "6060",
+     "takes_value": true
+    },
+    "snapshot": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "txlookuplimit": {
+     "aliases": [],
+     "default": "2350000",
+     "takes_value": true
+    }
+   },
+   "help_lines": 34,
+   "help_sha256": "76971399e6a0ccdf23d05a429e6481bcafa45c77540789ee0c4d9ea9ba59a3ad"
+  },
+  "import-preimages": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "cache": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    }
+   },
+   "help_lines": 11,
+   "help_sha256": "9a46ea4c53b20df2c3354e0a8f45af62ae8b6dff17428ee5c490de2c9a719c09"
+  },
+  "init": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    }
+   },
+   "help_lines": 11,
+   "help_sha256": "1965534c979950a02ac879a20656e5b5a724af5912f68fca7f3e10336a78c29e"
+  },
+  "js": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "allowedfutureblocktime": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "authorizationlist": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "bloomfilter.size": {
+     "aliases": [],
+     "default": "2048",
+     "takes_value": true
+    },
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "cache": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "cache.database": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "cache.gc": {
+     "aliases": [],
+     "default": "25",
+     "takes_value": true
+    },
+    "cache.noprefetch": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "cache.preimages": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "cache.snapshot": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "cache.trie": {
+     "aliases": [],
+     "default": "15",
+     "takes_value": true
+    },
+    "cache.trie.journal": {
+     "aliases": [],
+     "default": "\"triecache\"",
+     "takes_value": true
+    },
+    "cache.trie.rejournal": {
+     "aliases": [],
+     "default": "1h0m0s",
+     "takes_value": true
+    },
+    "catalyst": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "config": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "datadir.ancient": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "datadir.minfreedisk": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "dev": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "dev.period": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "discovery.dns": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "emitcheckpoints": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.cachedir": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ethash.cachesinmem": {
+     "aliases": [],
+     "default": "2",
+     "takes_value": true
+    },
+    "ethash.cacheslockmmap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.cachesondisk": {
+     "aliases": [],
+     "default": "3",
+     "takes_value": true
+    },
+    "ethash.dagdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethash\"",
+     "takes_value": true
+    },
+    "ethash.dagsinmem": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "ethash.dagslockmmap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ethash.dagsondisk": {
+     "aliases": [],
+     "default": "2",
+     "takes_value": true
+    },
+    "ethstats": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "exec": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "exitwhensynced": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "fakepow": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "gcmode": {
+     "aliases": [],
+     "default": "\"full\"",
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "gpo.blocks": {
+     "aliases": [],
+     "default": "20",
+     "takes_value": true
+    },
+    "gpo.maxprice": {
+     "aliases": [],
+     "default": "500000000000",
+     "takes_value": true
+    },
+    "gpo.percentile": {
+     "aliases": [],
+     "default": "60",
+     "takes_value": true
+    },
+    "identity": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "immutabilitythreshold": {
+     "aliases": [],
+     "default": "3162240",
+     "takes_value": true
+    },
+    "istanbul.blockperiod": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "istanbul.requesttimeout": {
+     "aliases": [],
+     "default": "10000",
+     "takes_value": true
+    },
+    "jspath": {
+     "aliases": [],
+     "default": "\".\"",
+     "takes_value": true
+    },
+    "keystore": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "light.egress": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "light.ingress": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "light.maxpeers": {
+     "aliases": [],
+     "default": "100",
+     "takes_value": true
+    },
+    "light.nopruning": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "light.nosyncserve": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "light.serve": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "mainnet": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "maxpeers": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "maxpendpeers": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "mine": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.etherbase": {
+     "aliases": [],
+     "default": "\"0\"",
+     "takes_value": true
+    },
+    "miner.extradata": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "miner.gaslimit": {
+     "aliases": [],
+     "default": "800000000",
+     "takes_value": true
+    },
+    "miner.gasprice": {
+     "aliases": [],
+     "default": "1000000000",
+     "takes_value": true
+    },
+    "miner.gastarget": {
+     "aliases": [],
+     "default": "700000000",
+     "takes_value": true
+    },
+    "miner.notify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "miner.notify.full": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.noverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "miner.recommit": {
+     "aliases": [],
+     "default": "3s",
+     "takes_value": true
+    },
+    "miner.threads": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "multitenancy": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nat": {
+     "aliases": [],
+     "default": "\"any\"",
+     "takes_value": true
+    },
+    "netrestrict": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "networkid": {
+     "aliases": [],
+     "default": "1337",
+     "takes_value": true
+    },
+    "nocompaction": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nodekey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodekeyhex": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodiscover": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "nousb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "override.berlin": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "password": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "pcscdpath": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "permissioned": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.localverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins.publickey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.skipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "port": {
+     "aliases": [],
+     "default": "30303",
+     "takes_value": true
+    },
+    "preload": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "privacymarker.enable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "privatetriecache.enable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ptm.dialtimeout": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "ptm.http.idletimeout": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "ptm.http.readbuffersize": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "ptm.http.writebuffersize": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "ptm.socket": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.timeout": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "ptm.tls.clientcert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.clientkey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.insecureskipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ptm.tls.mode": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.tls.rootca": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ptm.url": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.psi": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.rpc.tls.cacert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls.cert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.rpc.tls.insecureskipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.rpc.tls.key": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.serverNode": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.serverNodeRPC": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.token.enabled": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.client.token.management": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.client.token.value": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.server.p2p.maxpeers": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "qlight.server.p2p.netrestrict": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server.p2p.permissioning": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.server.p2p.permissioning.prefix": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.server.p2p.port": {
+     "aliases": [],
+     "default": "30305",
+     "takes_value": true
+    },
+    "qlight.tls": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "qlight.tls.cacerts": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.cert": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.ciphersuites": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "qlight.tls.clientauth": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "qlight.tls.key": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "raft": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "raftblocktime": {
+     "aliases": [],
+     "default": "50",
+     "takes_value": true
+    },
+    "raftdnsenable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "raftjoinexisting": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "raftlogdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "raftport": {
+     "aliases": [],
+     "default": "50400",
+     "takes_value": true
+    },
+    "revertreason": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "signer": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "snapshot": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "syncmode": {
+     "aliases": [],
+     "default": "full",
+     "takes_value": true
+    },
+    "txlookuplimit": {
+     "aliases": [],
+     "default": "2350000",
+     "takes_value": true
+    },
+    "txpool.accountqueue": {
+     "aliases": [],
+     "default": "64",
+     "takes_value": true
+    },
+    "txpool.accountslots": {
+     "aliases": [],
+     "default": "16",
+     "takes_value": true
+    },
+    "txpool.globalqueue": {
+     "aliases": [],
+     "default": "1024",
+     "takes_value": true
+    },
+    "txpool.globalslots": {
+     "aliases": [],
+     "default": "4096",
+     "takes_value": true
+    },
+    "txpool.journal": {
+     "aliases": [],
+     "default": "\"transactions.rlp\"",
+     "takes_value": true
+    },
+    "txpool.lifetime": {
+     "aliases": [],
+     "default": "3h0m0s",
+     "takes_value": true
+    },
+    "txpool.locals": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "txpool.nolocals": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "txpool.pricebump": {
+     "aliases": [],
+     "default": "10",
+     "takes_value": true
+    },
+    "txpool.pricelimit": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "txpool.rejournal": {
+     "aliases": [],
+     "default": "1h0m0s",
+     "takes_value": true
+    },
+    "ulc.fraction": {
+     "aliases": [],
+     "default": "75",
+     "takes_value": true
+    },
+    "ulc.onlyannounce": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ulc.servers": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "unlock": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "usb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "v5disc": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "vm.calltimeout": {
+     "aliases": [],
+     "default": "5",
+     "takes_value": true
+    },
+    "vm.evm": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "vm.ewasm": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "vmdebug": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "yolov3": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 203,
+   "help_sha256": "27af63d0e87ca992c2d2c687096edaa9036358e47c1875a745de8dd29bf9b8a2"
+  },
+  "license": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 1,
+   "help_sha256": "f489403afed8356499007de5021f3e437b2a0c37e0f4c5e58059ba85ff92e0eb"
+  },
+  "makecache": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 7,
+   "help_sha256": "e860d2969070e49184e8563c7e2f946c60e547f07e26929c0e223ba0f958b92b"
+  },
+  "makedag": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 7,
+   "help_sha256": "733d2ba7cd61349681e5b3447717676ce1157f01f7967079e79d20ec84d52eaa"
+  },
+  "mpsdbupgrade": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "d412ca5dbbcc6f144e8ac80d215487b8779f03b69f0c4ef91f6bf9c9cd326675"
+  },
+  "removedb": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    }
+   },
+   "help_lines": 7,
+   "help_sha256": "021f2d3046472c928dc8fc34dca5c4dc53dffbe5e6ab3a85d17a96f512262ce0"
+  },
+  "show-deprecated-flags": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 2,
+   "help_sha256": "c4919fd87db4697b5f7eacf9144451c54534820e9b88ca564fefb58dc6f40044"
+  },
+  "snapshot": {
+   "commands": [
+    [
+     "prune-state"
+    ],
+    [
+     "traverse-rawstate"
+    ],
+    [
+     "traverse-state"
+    ],
+    [
+     "verify-state"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 16,
+   "help_sha256": "adce1a882e3f60389bbc9e53899d40706e7f9283e7e4feb5d59126b070c03547"
+  },
+  "snapshot prune-state": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "bloomfilter.size": {
+     "aliases": [],
+     "default": "2048",
+     "takes_value": true
+    },
+    "cache.trie.journal": {
+     "aliases": [],
+     "default": "\"triecache\"",
+     "takes_value": true
+    },
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "datadir.ancient": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 29,
+   "help_sha256": "ff00eee2b81d74de20058b0e8944551387ba7d2e6d571a26dda90f0a721cc878"
+  },
+  "snapshot traverse-rawstate": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "datadir.ancient": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 18,
+   "help_sha256": "c21e193c2757a901fb7ad8e4a9795df56fe69279252761ed96cd99af5e10b310"
+  },
+  "snapshot traverse-state": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "datadir.ancient": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 17,
+   "help_sha256": "3fd498df3068f0980362db4d3542cc73e90b399cf3fbc52983fe3912ea5bc3fe"
+  },
+  "snapshot verify-state": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "datadir.ancient": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ropsten": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 15,
+   "help_sha256": "2c5c8ff44849721ee37205aa08c5cd01ba76b8e506ae3c0c472313ecf21682b5"
+  },
+  "version": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 4,
+   "help_sha256": "966ccf18f16811f9dd15e7cce70efcff5dafdde5516fbf781c71e8007aeb5ead"
+  },
+  "version-check": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "check.url": {
+     "aliases": [],
+     "default": "\"https://geth.ethereum.org/docs/vulnerabilities/vulnerabilities.json\"",
+     "takes_value": true
+    },
+    "check.version": {
+     "aliases": [],
+     "default": "\"Geth/v1.10.3-stable(quorum-v24.4.1)/darwin-amd64/go1.20.14\"",
+     "takes_value": true
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "593a92a5559c7004d842095e43b0dbd4935ce85e98a3b8aaef6125f0dbfa468b"
+  },
+  "wallet": {
+   "commands": [
+    [
+     "import"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 18,
+   "help_sha256": "49ef5c7a876a6892ce2f971d9ff8b16639e1cdd6f5f56f83464f31659f169d81"
+  },
+  "wallet import": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "datadir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum\"",
+     "takes_value": true
+    },
+    "keystore": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "password": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 16,
+   "help_sha256": "383fd4fc10276c0585e62bfd06c254bd71c280c45c54ba01ba7504c273df6b53"
+  }
+ }
+}

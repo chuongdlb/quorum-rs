@@ -1,0 +1,12 @@
+{
+ "binary": "abidump",
+ "commands": {
+  "<root>": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 3,
+   "help_sha256": "f6efd2d31b8224f69a23fd694197ccd813b165e491e4840dfa6687403119e564"
+  }
+ }
+}

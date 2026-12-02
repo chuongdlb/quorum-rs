@@ -1,0 +1,383 @@
+{
+ "names": [
+  "Clef"
+ ],
+ "hidden": false,
+ "flags": [
+  {
+   "names": [
+    "loglevel"
+   ],
+   "type": "cli.IntFlag",
+   "default": "4",
+   "hidden": false
+  },
+  {
+   "names": [
+    "keystore"
+   ],
+   "type": "cli.StringFlag",
+   "default": "/Users/henry/Library/Ethereum/keystore",
+   "hidden": false
+  },
+  {
+   "names": [
+    "configdir"
+   ],
+   "type": "cli.StringFlag",
+   "default": "/Users/henry/Library/Signer",
+   "hidden": false
+  },
+  {
+   "names": [
+    "chainid"
+   ],
+   "type": "cli.Int64Flag",
+   "default": "1",
+   "hidden": false
+  },
+  {
+   "names": [
+    "lightkdf"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "nousb"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "pcscdpath"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "http.addr"
+   ],
+   "type": "cli.StringFlag",
+   "default": "localhost",
+   "hidden": false
+  },
+  {
+   "names": [
+    "http.vhosts"
+   ],
+   "type": "cli.StringFlag",
+   "default": "localhost",
+   "hidden": false
+  },
+  {
+   "names": [
+    "ipcdisable"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "ipcpath"
+   ],
+   "type": "utils.DirectoryFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "http"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "http.port"
+   ],
+   "type": "cli.IntFlag",
+   "default": "8550",
+   "hidden": false
+  },
+  {
+   "names": [
+    "signersecret"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "4bytedb-custom"
+   ],
+   "type": "cli.StringFlag",
+   "default": "./4byte-custom.json",
+   "hidden": false
+  },
+  {
+   "names": [
+    "auditlog"
+   ],
+   "type": "cli.StringFlag",
+   "default": "audit.log",
+   "hidden": false
+  },
+  {
+   "names": [
+    "rules"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "stdio-ui"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "stdio-ui-test"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "advanced"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "suppress-bootwarn"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "plugins"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "plugins.localverify"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "plugins.publickey"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "plugins.skipverify"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  }
+ ],
+ "subcommands": [
+  {
+   "names": [
+    "init"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "loglevel"
+     ],
+     "type": "cli.IntFlag",
+     "default": "4",
+     "hidden": false
+    },
+    {
+     "names": [
+      "configdir"
+     ],
+     "type": "cli.StringFlag",
+     "default": "/Users/henry/Library/Signer",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "attest"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "loglevel"
+     ],
+     "type": "cli.IntFlag",
+     "default": "4",
+     "hidden": false
+    },
+    {
+     "names": [
+      "configdir"
+     ],
+     "type": "cli.StringFlag",
+     "default": "/Users/henry/Library/Signer",
+     "hidden": false
+    },
+    {
+     "names": [
+      "signersecret"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "setpw"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "loglevel"
+     ],
+     "type": "cli.IntFlag",
+     "default": "4",
+     "hidden": false
+    },
+    {
+     "names": [
+      "configdir"
+     ],
+     "type": "cli.StringFlag",
+     "default": "/Users/henry/Library/Signer",
+     "hidden": false
+    },
+    {
+     "names": [
+      "signersecret"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "delpw"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "loglevel"
+     ],
+     "type": "cli.IntFlag",
+     "default": "4",
+     "hidden": false
+    },
+    {
+     "names": [
+      "configdir"
+     ],
+     "type": "cli.StringFlag",
+     "default": "/Users/henry/Library/Signer",
+     "hidden": false
+    },
+    {
+     "names": [
+      "signersecret"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "newaccount"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "loglevel"
+     ],
+     "type": "cli.IntFlag",
+     "default": "4",
+     "hidden": false
+    },
+    {
+     "names": [
+      "keystore"
+     ],
+     "type": "cli.StringFlag",
+     "default": "/Users/henry/Library/Ethereum/keystore",
+     "hidden": false
+    },
+    {
+     "names": [
+      "lightkdf"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "suppress-bootwarn"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "gendoc"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": null
+  }
+ ]
+}

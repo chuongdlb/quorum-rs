@@ -1,0 +1,283 @@
+{
+ "binary": "clef",
+ "commands": {
+  "<root>": {
+   "commands": [
+    [
+     "attest"
+    ],
+    [
+     "delpw"
+    ],
+    [
+     "gendoc"
+    ],
+    [
+     "help",
+     "h"
+    ],
+    [
+     "init"
+    ],
+    [
+     "newaccount"
+    ],
+    [
+     "setpw"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "4bytedb-custom": {
+     "aliases": [],
+     "default": "\"./4byte-custom.json\"",
+     "takes_value": true
+    },
+    "advanced": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "auditlog": {
+     "aliases": [],
+     "default": "\"audit.log\"",
+     "takes_value": true
+    },
+    "chainid": {
+     "aliases": [],
+     "default": "1",
+     "takes_value": true
+    },
+    "configdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Signer\"",
+     "takes_value": true
+    },
+    "http": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "http.addr": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "http.port": {
+     "aliases": [],
+     "default": "8550",
+     "takes_value": true
+    },
+    "http.vhosts": {
+     "aliases": [],
+     "default": "\"localhost\"",
+     "takes_value": true
+    },
+    "ipcdisable": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "ipcpath": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "keystore": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum/keystore\"",
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "loglevel": {
+     "aliases": [],
+     "default": "4",
+     "takes_value": true
+    },
+    "nousb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "pcscdpath": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.localverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "plugins.publickey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "plugins.skipverify": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rules": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "signersecret": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "stdio-ui": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "stdio-ui-test": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "suppress-bootwarn": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 45,
+   "help_sha256": "ff57668506e76eb8ffb9a4260ac903f6650292fd1b7660495e53ec5c4845615a"
+  },
+  "attest": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "configdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Signer\"",
+     "takes_value": true
+    },
+    "loglevel": {
+     "aliases": [],
+     "default": "4",
+     "takes_value": true
+    },
+    "signersecret": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 13,
+   "help_sha256": "e4efb40256756994d2b1f74b1661d06cef6e318b240fd2027bf0d0d40f4b591c"
+  },
+  "delpw": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "configdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Signer\"",
+     "takes_value": true
+    },
+    "loglevel": {
+     "aliases": [],
+     "default": "4",
+     "takes_value": true
+    },
+    "signersecret": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "f056cc06039109f85d212409e5b1fdc10a07ebc885ad5f5002f4726375af9164"
+  },
+  "gendoc": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 4,
+   "help_sha256": "f3dfa27681c412c47b74a0a96357f01774dafab83f85392a8ec177b62a94456f"
+  },
+  "init": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "configdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Signer\"",
+     "takes_value": true
+    },
+    "loglevel": {
+     "aliases": [],
+     "default": "4",
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "0e1226c9bf8b5961c46850873c07b34b98c0fcd40128d0abfac0bfeaab55da61"
+  },
+  "newaccount": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "keystore": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Ethereum/keystore\"",
+     "takes_value": true
+    },
+    "lightkdf": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "loglevel": {
+     "aliases": [],
+     "default": "4",
+     "takes_value": true
+    },
+    "suppress-bootwarn": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 11,
+   "help_sha256": "2b3e50c2cf07c8b6a062f5c955f4eb8b9fc592fd269897be9cfcbb4e7430598c"
+  },
+  "setpw": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "configdir": {
+     "aliases": [],
+     "default": "\"/Users/henry/source/quorum-rs-toolchain/scratch/auditor/fakehome/Library/Signer\"",
+     "takes_value": true
+    },
+    "loglevel": {
+     "aliases": [],
+     "default": "4",
+     "takes_value": true
+    },
+    "signersecret": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "23af60896d1a5ca783e750f6b256c00473a5b6cf1c4e69975f40f9a2d0b5f9fa"
+  }
+ }
+}

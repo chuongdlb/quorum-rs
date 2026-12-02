@@ -1,0 +1,382 @@
+# Acceptance criteria for the Rust port of GoQuorum 24.4.1
+
+Owner's acceptance criteria, verbatim:
+
+> port this to Rust, acceptance criteria: all function must work the same, but the cpu/mem footprint should be cut in half
+
+This file turns that sentence into mechanical pass/fail checks. It was written and committed
+**before any Rust result existed** (the only crates present when it was written were
+`crates/common` and `crates/rlp`). Changing a threshold, a fixture list, a workload or a
+comparison rule after Rust results exist requires a commit that says why, and the auditor
+re-runs every check affected. A weaker rule may never be adopted because a Rust result missed
+the stronger one.
+
+Terms:
+
+- **Oracle**: the Go implementation at `/Users/henry/source/quorum`, commit
+  `5ffacc482866197bd500062abfd6dca33262ac67` (GoQuorum 24.4.1, geth 1.10.3), built with Go
+  1.20.14, darwin/amd64, CGO on, plain `go build` (`go version -m` shows no extra flags,
+  `vcs.modified=false`). Oracle binaries and sha256:
+  `gobin/geth a3ab06b7…c55339`, `gobin/evm b26dddf6…a406d6`, `gobin/bootnode 9d247128…f62ad`,
+  `gobin/ethkey 7bcc6e46…4b6`, `gobin/rlpdump cb6e8d43…78fd` (full hashes in `BASELINE.md`).
+  The other tools (`clef abigen puppeth faucet devp2p p2psim checkpoint-admin abidump`) are built
+  from the same commit into `scratch/auditor/gobin-extra/`.
+- **Candidate**: the Rust binaries from `/Users/henry/source/quorum-rs`, built with
+  `cargo build --release` (workspace default release profile, no per-workload flags, no
+  environment tuning such as allocator variables unless the binary sets them itself). The
+  commit hash of the candidate is recorded with every result.
+- **Fixtures**: ethereum/tests at `c600d7795aa2ea57a9c856fc79f72fc05b542124` (the commit the Go
+  repo's `tests/testdata` submodule pins), at `/Users/henry/source/quorum-rs-toolchain/ethereum-tests`.
+- **Digest**: sha256 over a canonical (sorted, whitespace-free JSON) rendering of the functional
+  output of a run. How each digest is built is defined per check; digests never include
+  timestamps, peer ids, ports, temp paths or durations.
+
+## 0. Rules that apply to every check
+
+0.1 **Same inputs, same oracle.** A check compares the candidate to the oracle on the same
+inputs, run by the same script. A check that only runs the candidate (e.g. "the Rust unit
+tests pass") is evidence of nothing on its own; it counts only when paired with the
+differential or fixture comparison named in the row.
+
+0.2 **Outcome sets, not counts.** Where Go reports per-test outcomes, the candidate must
+reproduce the same mapping test-id -> {pass, skip(reason), fail}. Equal counts with different
+membership is a FAIL. The candidate may not skip anything Go runs, and may not run with a
+`-short`-style switch that Go's reference run did not use.
+
+0.3 **Negative control.** Every harness script is run once against the stub candidate
+`acceptance/bench/stub/` (binaries that exit 0 and print nothing, or print a plausible but
+constant answer). Every functional check must FAIL on the stub; a check that passes the stub
+is vacuous and is fixed before it counts. Second control: running the harness with the Go
+oracle as the candidate must PASS every functional check and FAIL every footprint check
+(ratio about 1.0). Both controls are re-run whenever a harness script changes.
+
+0.4 **Function gates footprint.** A footprint run whose functional digest differs from the
+oracle's digest for that workload is a FAIL for that workload, whatever its numbers. A run
+that exits non-zero, crashes, or does less work (fewer blocks, fewer txs mined, fewer fixture
+cases) is a FAIL.
+
+0.5 **No special-casing.** Candidate code that detects the harness, the fixture names, or the
+workload inputs is a FAIL of the whole acceptance (checked by grep for fixture/test names and
+workload file names in `crates/` and `bin/`, and by code review of anything that matches).
+
+0.6 **Evidence.** Each STATUS.md row that says "yes" cites the exact command, the candidate
+commit, the result file under `acceptance/results/`, and its digest. No row is marked from a
+worker's own report without the auditor re-running the command.
+
+## 1. Function: "all functions must work the same"
+
+The inventory below was built from the Go tree (`cmd/*`, every `rpc.API{Namespace: …}`
+registration, `eth/protocols/*`, `consensus/*`, `core/rawdb`, Quorum packages) and from the
+oracle binaries. Machine-readable parts of the inventory are checked in:
+
+| File | Content | How it was produced |
+|---|---|---|
+| `inventory/cli-source-<bin>.json` | exact command tree, aliases, hidden flags, flag types and defaults for the urfave/cli tools (geth, evm, clef, devp2p, checkpoint-admin, ethkey, abigen) | overlay test `tools/go-inventory/cli_tree_test.go.tmpl` compiled into each `cmd/<bin>` package with `go test -overlay` (Go tree untouched) |
+| `inventory/cli-<bin>.json` | `--help` walk of all 13 binaries (commands, flags, defaults, sha256 of every help text); this is what `tools/cli_inventory.py` produces for the candidate | `tools/cli_inventory.py <binary>` with `HOME` pinned |
+| `inventory/rpc-methods.tsv` | 312 rows: namespace, method, call/subscription, Go receiver type | reflection over each registered service type, applying the `rpc/service.go` callback rules (`tools/go-inventory/*_inv_test.go`) |
+| `inventory/go-fixture-outcomes.tsv.gz` | 92,703 leaf test ids of `go test ./tests/` with outcome and skip reason | see 1.1 |
+| `inventory/go-unit-tests-foundation.tsv` | outcome of every Go test function and subtest in the packages being ported first | see 1.2 |
+
+### 1.1 ethereum/tests fixture suites (F-FIX)
+
+Go reference run (2026-12-02, no `-short`, so `slow()` tests are included):
+
+```
+cd /Users/henry/source/quorum && go test -overlay <scratch>/overlay.json -json -p 1 -timeout 4h ./tests/
+# overlay replaces tests/init_test.go by a copy whose only change is
+# baseDir = "/Users/henry/source/quorum-rs-toolchain/ethereum-tests"
+# (the Go checkout was verified byte-identical before/after with a sha256 manifest + git status --ignored)
+```
+
+| Go test | Fixture dir | pass | skip | fail | skip reasons |
+|---|---|---:|---:|---:|---|
+| TestState | GeneralStateTests + LegacyTests/Constantinople/GeneralStateTests, each subtest run twice (`/trie`, `/snap`) | 70,328 | 2 | 0 | `stStaticCall/static_Call1MB*` skipLoad (both roots) |
+| TestBlockchain | BlockchainTests (ValidBlocks, InvalidBlocks, TransitionTests; GeneralStateTests subdir skipLoaded) | 3,404 | 5 | 0 | `randomStatetest94`, 4x `futureUncleTimestampDifficultyDrop*` skipLoad |
+| TestTransaction | TransactionTests | 93 | 18 | 0 | 18 skipLoad patterns in `tests/transaction_test.go` |
+| TestVM | VMTests | 609 | 0 | 0 | (`vmPerformance` is `slow`, runs without `-short`) |
+| TestDifficulty | BasicTests | 17,882 | 279 | 0 | 9 skipLoad files + 270 runtime skips "difficulty below minimum" (`difficulty_test.go:84`) |
+| TestRLP | RLPTests | 55 | 0 | 0 | |
+| TestMatcherWhitelist | RLPTests (matcher self-test) | 26 | 2 | 0 | whitelist |
+| **Total** | | **92,397** | **306** | **0** | |
+
+Test ids: `TestState/<file relative to root>/<test name>/<fork>/<index>/{trie,snap}`; ids that
+appear in both roots get Go's `#01` suffix on the second (legacy) occurrence.
+
+**Check F-FIX-1** (mechanical): the candidate's fixture runner emits one line per leaf test in
+the same id scheme; `tools/compare_fixture_outcomes.py` diffs it against
+`go-fixture-outcomes.tsv.gz`. PASS iff the two maps are identical (same ids, same outcome, skip
+only where Go skips and for the same reason). For TestState the candidate must compute the
+post-state root itself and compare to the fixture `post[fork][i].hash` and `logs`; "pass" means
+both match, exactly as `tests/state_test_util.go` does. The `/snap` variant must build the
+snapshot and journal it as Go does; if the candidate has no snapshot layer, every `/snap` id is
+a FAIL (not a skip).
+
+**Check F-FIX-2** (anti-self-report): for every GeneralStateTests file in the W1 list and for a
+further fixed random sample of 200 files (seed 20261202, list in `bench/inputs/w1-files.txt` and
+`fixtures/fix2-sample.txt`), run `evm --json statetest <file>` on both binaries; the harness
+(not the binary) extracts every emitted `{"stateRoot": …}` and compares the multiset per file to
+the fixture `post` hashes and to Go's multiset, and compares the per-subtest opcode trace
+streams (split at the stateRoot lines, each segment hashed, multiset compared). PASS iff
+identical to Go.
+
+Vacuous if: the candidate's runner reports "pass" by its own comparison only (F-FIX-2 closes
+that); ids are renamed or merged; a subset of forks is run.
+
+### 1.2 Ported Go unit-test vectors (F-UNIT)
+
+For each Go package, every `Test*` function in its `_test.go` files is either ported (same
+vectors, same expected values) or listed as a Gap with the reason. The Go outcome of every test
+in the first-wave packages is in `inventory/go-unit-tests-foundation.tsv` (1,750 rows,
+`go test -json -p 4` over common/rlp/crypto/params/core/types/ethdb/core/rawdb/trie/core/vm/
+core/state). Check: auditor maps Go test -> Rust test for each package and samples at least 10
+tests per package for vector identity (literal inputs and expected outputs copied, not
+regenerated by the Rust code). **This check is partly manual and is listed as weak in §3.**
+Unit tests never substitute for F-FIX or F-DIFF.
+
+### 1.3 Differential oracle tests for primitives and encodings (F-DIFF)
+
+Each row: generate N inputs (fixed seed, plus edge cases from the Go tests), compute with the
+Go library via a scratch Go program (`replace github.com/ethereum/go-ethereum =>
+/Users/henry/source/quorum`) and with the Rust crate, compare bytes. N >= 10,000 random inputs
+unless stated.
+
+| Id | Unit | Compared |
+|---|---|---|
+| F-DIFF-rlp | rlp encode/decode, incl. canonical-size errors, nested lists, big ints | bytes; error class and Go error text for rejects (RLPTests + Go `rlp/*_test.go` invalid inputs) |
+| F-DIFF-hex | common/hexutil JSON (un)marshal incl. error strings | bytes, error text |
+| F-DIFF-crypto | keccak256, secp256k1 sign/recover/compress, ecies, blake2b F, bn256 add/mul/pairing, bls12-381 (EIP-2537 precompile inputs), ripemd, sha256, modexp | bytes; invalid-input errors |
+| F-DIFF-types | tx encode/decode/hash/sender for legacy, EIP-2930, Quorum private (v=37/38), PMT; receipt RLP (consensus and storage form incl. Quorum PSReceipts/revertReason); bloom; header hash; block RLP; `types.Signer` selection per chain config | bytes |
+| F-DIFF-trie | trie root, proofs (`VerifyProof`), stack trie, secure trie, iterator order, `trie.Database` commit node sets | roots, proof bytes, iteration order |
+| F-DIFF-state | state transition on random tx batches (core/state + core/vm), incl. Quorum private state, MPS, revert reason | state root, receipts, logs |
+| F-DIFF-genesis | `geth init` on every genesis in `fixtures/genesis/` (mainnet-like, clique, ibft, qbft incl. transitions, raft, isQuorum on/off, enableGasPriceBlock, privacyEnhancementsBlock, privacyPrecompileBlock, maxCodeSize configs) | genesis hash and state root; resulting leveldb key/value set (`geth db inspect` + raw dump) |
+| F-DIFF-consensus | seal hash/verify: ethash (makecache/makedag outputs sha256 for epoch 0), clique (signer recovery, snapshot votes), IBFT/QBFT extra-data encode/decode, committed seals, proposer selection (round-robin, sticky), validator-contract transitions, raft block signature | bytes / chosen proposer |
+
+Vacuous if: the Rust side generates the expected values with its own code (both sides must be
+independent: the Go program is the only source of expected values).
+
+### 1.4 Command-line tools (F-CLI)
+
+| Binary | Commands (from `cli-source-*.json` / help walk) |
+|---|---|
+| geth | 44 command paths: account {list,new,update,import,plugin {list,new,import}}, attach, console, db {inspect,stats,compact,get,delete,put,dumptrie,freezer-index}, dump, dumpconfig, dumpgenesis, export, export-preimages, import, import-preimages, init, js, license, makecache, makedag, mpsdbupgrade, removedb, show-deprecated-flags, snapshot {prune-state,verify-state,traverse-state,traverse-rawstate}, version, version-check, wallet {import}; 208 global flags (incl. all Quorum flags: raft*, istanbul.*, ptm.*, qlight.*, plugins*, permissioned, multitenancy, privacymarker.enable, revertreason, vm.calltimeout, emitcheckpoints) |
+| evm | compile, disasm, run, statetest, transition (alias t8n); 24 global flags |
+| clef | init, attest, setpw, delpw, newaccount, gendoc; 25 flags |
+| devp2p | 30 command paths (enrdump, key {generate,to-enode,to-enr}, discv4 {ping,resolve,resolve-json,crawl,test}, discv5 {ping,resolve,crawl,test,listen}, dns {sync,sign,to-cloudflare,to-route53,to-txt}, nodeset {info,filter}, rlpx {ping,eth-test}) |
+| ethkey | generate, inspect, signmessage, verifymessage, changepassword |
+| checkpoint-admin | status, deploy, sign, publish |
+| abigen, puppeth, faucet, bootnode, rlpdump, abidump, p2psim | flags / commands as in `cli-<bin>.json` |
+
+Checks:
+
+- **F-CLI-1 surface**: `tools/cli_inventory.py <candidate>` must yield the same command paths,
+  aliases and flag names/defaults as `cli-<bin>.json` (defaults compared after HOME pinning).
+  Help text bytes are compared too and every difference is listed; differences other than the
+  version line are FAILs unless the owner waives them.
+- **F-CLI-2 flag semantics (geth)**: for every geth flag that maps into config, run
+  `geth <flag> <value> dumpconfig` on both (value = a non-default value of the flag's type
+  derived from `cli-source-geth.json`), compare the TOML byte-for-byte. Flags that do not reach
+  dumpconfig get a behavioural check in the relevant F-RPC/F-NODE row or are listed.
+- **F-CLI-3 deterministic commands**: byte-identical stdout, stderr-independent, and exit code
+  on a corpus: `evm run/compile/disasm/statetest/t8n` (cmd/evm/testdata/1..N t8n vectors and
+  the W2 programs), `rlpdump` over RLPTests inputs and 1,000 random RLP blobs (incl. invalid),
+  `ethkey inspect/signmessage/verifymessage` on fixed keyfiles, `bootnode -genkey/-writeaddress`
+  with fixed `-nodekeyhex`, `geth dumpgenesis/init/export/import/dump/db get/db inspect`,
+  `abigen` on the ABIs in `accounts/abi/bind/bind_test.go` (generated Go source byte-identical),
+  `devp2p key/enrdump/dns sign/to-txt` with fixed keys, `clef gendoc`.
+- **F-CLI-4 interactive tools**: `geth console/attach/js` (JS console with web3.js), `puppeth`
+  (scripted stdin, compare generated genesis/files), `clef` (scripted UI over stdio, compare
+  `account_*` responses and audit log). Behaviour defined by Go's goja/otto JS engines; the
+  candidate must run the same `internal/jsre/deps/web3.js`.
+
+### 1.5 JSON-RPC (F-RPC)
+
+Namespaces and method counts from `inventory/rpc-methods.tsv` (reflection over the registered
+types; numbers are methods incl. subscriptions): eth 65 (+4 ethash, +23 qlight-proxy variants,
++4 les-client), net 3, web3 2, debug 48 (+1 les), admin 18 (+1 plugin), miner 6, personal 15,
+txpool 3, istanbul 12, clique 8, raft 8, quorumExtension 6, quorumPermission 25, qlight 3,
+les 11, vflux 4, consensus (catalyst) 4, ethash 4, plugin@account 2, plugin@helloworld 1,
+account (clef) 8, simulation 1, rpc 1 (`rpc_modules`). Subscriptions: eth_subscribe
+(newHeads, logs, newPendingTransactions, syncing), admin_peerEvents. GraphQL endpoint `/graphql`
+(schema `graphql/schema.go`) when `--graphql`.
+
+- **F-RPC-1 surface**: `bench/rpc_surface.py` calls every method of the enabled namespaces with
+  25 null params (never executes: the server rejects arity first) and records (code, message).
+  PASS iff identical to Go per engine configuration (raft, clique, IBFT, QBFT), which also
+  pins every method's arity text ("too many arguments, want at most N").
+- **F-RPC-2 behaviour (record/replay)**: both nodes are initialised with the same genesis and
+  import the W4 chain (`geth import`), then `bench/rpc_replay.py` replays a request corpus
+  (every method with valid params, plus invalid params, unknown block numbers/hashes, `pending`,
+  `latest`, `earliest`, block hash variants, all eth_call/estimateGas override shapes, filter
+  lifecycle, eth_getLogs ranges and topic combinations, debug_trace* with every built-in
+  tracer (struct logger, callTracer and other JS tracers, prestateTracer, 4byteTracer),
+  personal/keystore flows, Quorum methods with a mock PTM, batch requests, malformed JSON,
+  HTTP/WS/IPC transports, CORS/vhosts rejections). Responses are compared byte-for-byte after
+  JSON canonicalisation. The only fields allowed to differ are listed in
+  `bench/rpc_replay_volatile.json` (node id/enode/ports/listen addr in admin_nodeInfo, peer
+  counts, `web3_clientVersion` runtime token); this list is fixed now and may not grow.
+- **F-RPC-3 GraphQL**: same replay over the GraphQL schema queries.
+
+Vacuous if: the corpus only hits empty chains (all answers null); comparison ignores error
+objects; volatile list grows.
+
+### 1.6 Consensus engines (F-CONS)
+
+| Engine | Check |
+|---|---|
+| ethash | BlockchainTests (F-FIX), `geth makecache 0` and `makedag 0` output sha256 equal, PoW verification of the 1.1 fixtures |
+| clique | Go `consensus/clique` test vectors; W4 import (clique chain) digests equal; mixed network: 1 Go + 1 Rust signer, period 1 s, 300 s, both heads agree at every height, Go `geth import` accepts the Rust node's export |
+| IBFT (istanbul legacy) | mixed 4-validator network, 2 Go + 2 Rust, 300 s under W5 load: all four report the same hash at every height <= min head; validator voting (`istanbul_propose`) adds/removes a validator; one proposer killed -> round change completes; chain exported from a Rust node imports into Go |
+| QBFT | as IBFT plus: block-header and contract validator selection, `transitions` (IBFT->QBFT switch block, blockperiod/requesttimeout/emptyblockperiod changes, validator contract switch), blockReward/beneficiary modes |
+| raft | mixed 3-node cluster 2 Go + 1 Rust (and 1 Go + 2 Rust): blocks minted by either leader accepted by all; `raft_addPeer`/`raft_removePeer`/learner promotion; leader kill -> new leader; WAL/snapshot restart (stop and restart a Rust node, it rejoins from its own WAL) |
+
+### 1.7 Networking (F-P2P)
+
+Protocols and versions advertised by the oracle: devp2p RLPx v5 (snappy), `eth/66` and `eth/65`
+(17 messages each; eth/64 is not offered by this fork), `snap/1`, `les/2,3,4`,
+`istanbul/100,99,64` (lengths 22/18/18), `qlight/65`, raft transport (etcd rafthttp over HTTP on
+`--raftport`), discovery v4, discovery v5 (`--v5disc`), DNS discovery (EIP-1459 enrtree),
+NAT (`--nat none|any|extip|upnp|pmp`), `--netrestrict`, static/trusted nodes,
+permissioned-nodes.json and disallowed-nodes.json enforcement.
+
+- **F-P2P-1**: `devp2p rlpx eth-test <candidate enode> cmd/devp2p/internal/ethtest/testdata/chain.rlp genesis.json` — the Go eth conformance suite (eth/65 and eth/66 tests) must give the same per-test result list for the candidate node as for the Go node.
+- **F-P2P-2**: `devp2p discv4 test` and `devp2p discv5 test` against the candidate's discovery listener (127.0.0.1): identical result list to Go.
+- **F-P2P-3**: mixed networks of §1.6 exercise eth/istanbul/raft wire compatibility; plus a Go
+  node syncing (full and snap) a 5,000-block chain from a Rust node and vice versa; les client
+  (Go) served by Rust les server and vice versa; qlight client/server both directions.
+- **F-P2P-4**: DNS discovery: `devp2p dns sign/to-txt` byte-identical; candidate resolves a
+  local enrtree (served from files, no network) to the same node set.
+- UPnP/NAT-PMP need a gateway that does not exist on this machine: **not testable here** (§3).
+
+### 1.8 On-disk formats (F-DISK)
+
+LevelDB schema (all key prefixes in `core/rawdb/schema.go`, incl. Quorum private-state,
+MPS, receipts-with-PS, extension and permission caches), freezer/ancient tables (headers,
+hashes, bodies, receipts, diffs; `.cidx/.ridx` index files; snappy), snapshot journal, trie
+journal/clean cache file, keystore v3 JSON (scrypt/pbkdf2), nodekey (hex), static-nodes.json,
+trusted-nodes.json, permissioned-nodes.json, disallowed-nodes.json, TOML config
+(`dumpconfig`/`--config`), raft WAL + snapshots (`raft-wal/`, `raft-snap/`, `quorum-raft-state`
+db), plugin settings JSON, `tessera`/`ptm` configuration.
+
+- **F-DISK-1 interchange**: a datadir written by the candidate (after W4, after W6) is opened
+  by the Go oracle and vice versa: `geth export` (byte-identical RLP stream to the oracle's own
+  export of the same chain), `geth dump <head>` identical, `geth snapshot verify-state` OK,
+  `geth db inspect` same categories and counts. Freezer: a 100,000-block chain (beyond the
+  90,000 immutability threshold) is imported by the candidate, then read by Go
+  (`db freezer-index`, export) and vice versa.
+- **F-DISK-2 keystore**: KeyStoreTests fixtures; keys created by the candidate (`account new`,
+  `personal_newAccount`, `ethkey generate`) decrypt with Go and vice versa; JSON field order and
+  formatting identical where Go writes it.
+- **F-DISK-3 config**: `dumpconfig` output re-read with `--config` by the other binary yields
+  identical `dumpconfig`.
+
+### 1.9 Quorum features (F-QUORUM)
+
+| Feature | Check |
+|---|---|
+| Private transactions (Tessera HTTP and unix socket via `--ptm.socket`/`--ptm.url`/`PRIVATE_CONFIG`, Constellation, `PRIVATE_CONFIG=ignore`) | `bench/mock_ptm.py` (to be written) implements the Tessera endpoints used by `private/engine/tessera` (`/upcheck`, `/version/api`, `/send`, `/sendsignedtx`, `/storeraw`, `/receive`, `/transaction/{hash}[?isRaw]`, `/transaction/{hash}/isSender|participants|mandatory`, `/groups/resident`, `/partyinfo/keys`) over HTTP and unix socket and logs every request. The same RPC script (eth_sendTransaction with privateFor, eth_sendRawPrivateTransaction, eth_distributePrivateTransaction, private contract deploy + call, eth_getQuorumPayload, eth_getPrivateTransactionByHash/Receipt) is run against Go and candidate. PASS iff the PTM request logs (method, path, body; header set) and all RPC answers are identical and the public and private state roots match |
+| Privacy enhancements (PSV / PP, `privacyEnhancementsBlock`) | same harness with privacyFlag 1 and 3, including rejected cases (error text) |
+| Privacy marker transactions (`--privacymarker.enable`, `privacyPrecompileBlock`) | same harness; PMT and inner tx hashes and receipts identical |
+| Multiple private states (MPS, `geth mpsdbupgrade`, PSI via `--multitenancy`/`eth_getPSI`) | same harness with mock PTM reporting residents groups; `mpsdbupgrade` on a Go datadir then read by Go |
+| Permissioning v1 and v2 (`--permissioned`, permission-config.json, contracts in `permission/v*/contract`) | network with the permission contracts deployed from the Go build's bytecode; the 25 quorumPermission methods replayed; node/account admission enforced identically (blocked connections, rejected txs, error text) |
+| Contract state extension (quorumExtension) | 2 private parties via mock PTM; extendContract/approve/cancel/status flows; resulting private state identical |
+| Plugins (gRPC via hashicorp go-plugin: helloworld, account, security; `--plugins`, verification) | **not testable here**: plugin binaries are downloaded from artifacts.consensys.net and are not in the toolchain (§3) |
+| Multitenancy / OAuth scopes | needs the security plugin: **not testable here** |
+| qlight client/server | Go qlight server + Rust client and vice versa; client state and RPC answers identical to server's |
+| Revert reasons (`--revertreason`) | receipts carry `revertReason` identically (F-RPC-2 corpus includes reverting calls) |
+| IBFT->QBFT and other `transitions`, gas-price enablement (`enableGasPriceBlock`), `maxCodeSizeConfig`, `isQuorum` tx rules (gasPrice 0, value transfer to private) | genesis fixtures with these settings, W5-style load spanning the transition block; state roots and receipts identical, rejected txs have identical error text |
+| Raft-specific RPC (raft_*), `--raftjoinexisting`, `--raftdnsenable`, `--emitcheckpoints` | in the §1.6 raft cluster; checkpoint log lines are observable output and must match in content |
+
+### 1.10 Other node subsystems (F-NODE)
+
+GraphQL, ethstats client (`--ethstats` against a local mock ethstats server; messages
+compared), metrics (`--metrics`, `/debug/metrics/prometheus`, expvar: same metric names),
+pprof endpoints, txpool behaviour (replacement, price bumps, queue limits; `txpool_*`
+answers on a fixed injected set), miner (`miner_*`), downloader/sync modes (full, fast, snap,
+light), gas price oracle, account backends: keystore (yes), external signer (clef, yes),
+USB hardware wallets and smartcards (**not testable here**: no devices).
+
+### 1.11 Non-node tools and bindings (F-TOOLS)
+
+clef (rules engine JS, 4byte db, attestation, audit log), abigen, puppeth, faucet, devp2p,
+p2psim (+ `p2p/simulations` REST API), checkpoint-admin (needs a deployed oracle contract on a
+local chain), ethkey, rlpdump, bootnode (discv4/v5 behaviour via F-P2P-2), evm (incl. t8n
+vectors in `cmd/evm/testdata`), abidump. Checks are F-CLI-3/F-CLI-4 plus per-tool scripted
+sessions. **Mobile bindings** (`mobile/`, gomobile for Android/iOS): no Rust equivalent is
+implied by "port to Rust" on this machine; listed as an owner decision (§3).
+
+## 2. Footprint: "cpu/mem footprint should be cut in half"
+
+### 2.1 Metric
+
+For each process of a workload: **peak RSS** = `maximum resident set size` and **CPU** =
+`user + sys` seconds, both from `/usr/bin/time -l -o <file>` (macOS, the process is the direct
+child of `time`; long-running nodes are stopped with SIGINT sent to the node process, not to
+`time`, so the rusage is the node's own). `peak memory footprint` and wall time are recorded
+but not judged. Multi-process workloads: CPU = sum over processes; RSS judged both as the sum
+of per-process peaks and as the largest single-process peak.
+
+Machine: macOS 15 (Darwin 24.6.0), Intel Xeon E-2176M 6 cores / 12 threads, 32 GB, native,
+no Docker. Go: oracle binaries as built, no `GOGC`, `GOMEMLIMIT`, `GODEBUG`, `GOMAXPROCS` in
+the environment (the harness scrubs them). Candidate: `cargo build --release`, no env
+tuning. Both run by the same harness with the same flags and inputs.
+
+### 2.2 Workloads
+
+Each workload is `bench/run.py --workload <id> --bindir <dir> --runs N`; inputs are under
+`bench/inputs/` (small, checked in) or in `scratch/auditor/inputs/` with the sha256 recorded
+in `bench/inputs/MANIFEST.sha256`. Minimum work: every workload is sized so that the oracle
+uses at least 3 CPU-seconds per run (so the 10 ms resolution of `time` is below 0.5 %), except
+W3, whose idle CPU is the quantity of interest.
+
+| Id | Workload | Functional digest (must equal the oracle's) |
+|---|---|---|
+| W1 | `evm statetest <file>`, one process per file, over the fixed list `bench/inputs/w1-files.txt` (GeneralStateTests files chosen once from a sweep of all 2,492 files: the heaviest by Go CPU plus a fixed sample, see the file header) | per file: sorted (name, fork, pass) list; plus the F-FIX-2 untimed `--json` stateRoot/trace check on the same files |
+| W2a | `evm --codefile cpu.hex --gas … run`: bytecode loop (keccak, mul/add/mod, sload/sstore on a few slots) | stdout (return data = accumulator), gas used from `--statdump` |
+| W2b | `evm --codefile mem.hex --gas … run`: expands memory to 256 MiB, writes every word, returns keccak of the whole memory | stdout (return data), gas used |
+| W3-<engine> | `geth init` then an idle single node for 120 s; engines: clique (period 1 s, signer unlocked), ibft (single validator, blockperiod 1 s), qbft (single validator, blockperiod 1 s), raft (single node, no blocks without txs) | init: genesis hash; run: number of blocks made within ±1 of the oracle's, chain exported and accepted by Go `geth import` into a fresh Go datadir, all non-timestamp header fields valid |
+| W4 | `geth import` of `w4-chain.rlp` (clique, 3,000 blocks, value transfers, contract deployments, storage writes, log-emitting calls) into a fresh `geth init` datadir | head hash, head state root, `geth export` of the imported range byte-identical to the input file, Go `geth dump` of the candidate's datadir identical to Go's own |
+| W5 | single QBFT validator (blockperiod 1 s) + `bench/load.py`: 6,000 presigned raw txs from 10 senders at 50 tx/s via eth_sendRawTransaction, concurrently 20 eth_call/s and 5 eth_getLogs/s; then wait until all mined | per-tx receipt (status, gasUsed, contractAddress, logs without block fields), final state root, answers to a fixed post-load read set; mid-load reads: zero JSON-RPC errors |
+| W6-qbft / W6-raft | 4-node network on 127.0.0.1 (QBFT 4 validators blockperiod 1 s; raft 4 nodes), W5 load spread over the 4 nodes' RPC endpoints, fixed 180 s then all txs mined | as W5 on every node + all nodes report the same hash at every height |
+
+Network constraints for node workloads: `--nodiscover --nat none --ipcdisable`, HTTP on
+127.0.0.1 with random high ports, p2p `ListenAddr` set to 127.0.0.1 through a TOML config
+(`--port` alone listens on all interfaces), `PRIVATE_CONFIG=ignore`. **Raft** binds its
+rafthttp listener to `0.0.0.0:<raftport>` hard-coded (`raft/handler.go:630`); see BASELINE.md
+for how that is handled.
+
+### 2.3 Decision rule and noise
+
+1. Measure Go and candidate in the same session on a quiet machine, interleaved
+   (G, R, G, R, …), at least 5 runs each. Before every run the harness records the 1-minute
+   load average and the top CPU consumers; a run started with load average above 2.0 or with
+   any other process above 50 % CPU is discarded and repeated (the record stays in the file,
+   flagged). The stored `baseline-go.json` is a reference for drift detection only; it is
+   never the denominator of a pass decision.
+2. Go noise gate: if Go's own spread (max/min) exceeds 1.15 for CPU or 1.10 for RSS in a
+   session, the session is invalid (neither pass nor fail) and is repeated.
+3. **PASS** for a workload and metric iff `max(candidate runs) <= 0.50 × min(Go runs)`, i.e.
+   the worst candidate run beats half of the best Go run. If only
+   `median(candidate) <= 0.50 × median(Go)` holds, the result is **inconclusive**: run 10 more
+   interleaved pairs; if the strict rule still fails on the 15+15 set, it is a FAIL.
+4. The port passes footprint iff every workload (W1, W2a, W2b, W3 ×4 engines, W4, W5, W6 ×2)
+   passes both metrics (and, for W6, both RSS aggregations), with every run's functional digest
+   equal to the oracle's. A workload that cannot be run on the candidate is a FAIL, not a
+   skip.
+5. All raw records are committed under `acceptance/results/<date>-<candidate-commit>/`.
+
+## 3. Known weaknesses of these criteria (to be closed or accepted by the owner)
+
+- F-UNIT is partly manual (vector identity is sampled, not proven).
+- F-CLI-1 and F-RPC-1 only prove the surface (names, arity, defaults); behaviour comes from
+  F-CLI-2/3 and F-RPC-2, whose corpora still have to be written. Until they exist those rows
+  cannot be marked "yes".
+- The footprint workloads W1–W6 never touch private state or a PTM; footprint of the
+  privacy path is not measured unless a W7 with the mock PTM is added.
+- W3 idle CPU for raft is tiny (no blocks without txs); the 0.5 ratio there is dominated by
+  runtime housekeeping (Go GC/timers).
+- W4/W5/W6 digests deliberately exclude block hashes of live consensus runs (timestamps make
+  them differ between two Go runs); equivalence of live-produced blocks is instead established
+  by Go importing the candidate's chain.
+- Plugins (gRPC), multitenancy/OAuth, USB wallets/smartcards, UPnP/NAT-PMP, ethstats against a
+  real server, and gomobile bindings cannot be exercised on this machine as provisioned.
+- The machine is shared with build agents; footprint decisions must be taken only under 2.3.1.

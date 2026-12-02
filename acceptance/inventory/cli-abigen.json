@@ -1,0 +1,96 @@
+{
+ "binary": "abigen",
+ "commands": {
+  "<root>": {
+   "commands": [
+    [
+     "help"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "abi": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "alias": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "bin": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "combined-json": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "exc": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    },
+    "lang": {
+     "aliases": [],
+     "default": "\"go\"",
+     "takes_value": true
+    },
+    "out": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "pkg": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "sol": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "solc": {
+     "aliases": [],
+     "default": "\"solc\"",
+     "takes_value": true
+    },
+    "type": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "version": {
+     "aliases": [
+      "v"
+     ],
+     "default": null,
+     "takes_value": true
+    },
+    "vy": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "vyper": {
+     "aliases": [],
+     "default": "\"vyper\"",
+     "takes_value": true
+    }
+   },
+   "help_lines": 25,
+   "help_sha256": "84b74886eb5b8b3e4252c9016865b71b79ceb2cf98d02da4568bbc5f0299c997"
+  }
+ }
+}

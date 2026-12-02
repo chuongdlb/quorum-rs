@@ -1,0 +1,28 @@
+{
+ "binary": "rlpdump",
+ "commands": {
+  "<root>": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "hex": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "noascii": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "single": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "25d078fa46ca31ba9e4e5b276c9cc83d7a993b242fe18339a75ea7bd5ee07584"
+  }
+ }
+}
