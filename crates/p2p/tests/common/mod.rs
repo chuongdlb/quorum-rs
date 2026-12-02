@@ -58,6 +58,14 @@ impl Geth {
     }
 
     pub fn start_with(extra: &[&str], nodiscover: bool, bootnodes: Option<&str>) -> Geth {
+        Self::start_ex(extra, nodiscover, bootnodes, &[])
+    }
+
+    /// Like `start_with`, additionally writing `files` (name, content) into the instance
+    /// directory `<datadir>/geth` before the node starts. `static-nodes.json` and
+    /// `trusted-nodes.json` are only read by Go when the TOML config does not set the lists, so
+    /// the corresponding config lines are dropped.
+    pub fn start_ex(extra: &[&str], nodiscover: bool, bootnodes: Option<&str>, files: &[(&str, String)]) -> Geth {
         let dir = short_dir("geth");
         let port = free_tcp_port();
         let ipc = dir.join("g.ipc");
@@ -77,6 +85,10 @@ impl Geth {
                 text.push_str(&format!("BootstrapNodes = [{}]\n", bootnodes.map(|b| format!("\"{b}\"")).unwrap_or_default()));
             } else if line.starts_with("BootstrapNodesV5 = ") {
                 text.push_str("BootstrapNodesV5 = []\n");
+            } else if (line.starts_with("StaticNodes = ") && files.iter().any(|f| f.0 == "static-nodes.json"))
+                || (line.starts_with("TrustedNodes = ") && files.iter().any(|f| f.0 == "trusted-nodes.json"))
+            {
+                // let Go read the file
             } else if line.starts_with("NoDiscovery = ") {
                 text.push_str(&format!("NoDiscovery = {}\n", nodiscover));
             } else {
@@ -98,6 +110,11 @@ impl Geth {
             .output()
             .expect("geth init");
         assert!(init.status.success(), "geth init failed: {}", String::from_utf8_lossy(&init.stderr));
+        for (name, content) in files {
+            let inst = dir.join("d").join("geth");
+            std::fs::create_dir_all(&inst).unwrap();
+            std::fs::write(inst.join(name), content).unwrap();
+        }
         let mut cmd = Command::new(geth_path());
         cmd.env("PRIVATE_CONFIG", "ignore")
             .args(["--config", cfg.to_str().unwrap(), "--datadir", dir.join("d").to_str().unwrap()])
