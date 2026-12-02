@@ -1,0 +1,21 @@
+[package]
+name = "audit-replay"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Audit 2 probe, built inside a scratch copy of the audited workspace (see acceptance/AUDIT-2.md).
+[dependencies]
+quorum-common = { path = "../../crates/common" }
+quorum-rlp = { path = "../../crates/rlp" }
+quorum-types = { path = "../../crates/types" }
+quorum-ethdb = { path = "../../crates/ethdb" }
+quorum-params = { path = "../../crates/params" }
+quorum-core = { path = "../../crates/core" }
+quorum-consensus = { path = "../../crates/consensus" }
+quorum-clique = { path = "../../crates/clique" }
+quorum-istanbul = { path = "../../crates/istanbul" }
+quorum-private = { path = "../../crates/private" }
+quorum-crypto = { path = "../../crates/crypto" }
+quorum-vm = { path = "../../crates/vm" }
+hex = "0.4"
