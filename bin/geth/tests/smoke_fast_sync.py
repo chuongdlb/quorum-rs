@@ -17,12 +17,14 @@ src = open(os.path.join(INTEROP, "run.py")).read()
 # imported its chain serves only recent states, and the pivot of a fast sync is head-64)
 for old, new in (('sync_row(row, "snap")', 'sync_row(row, "fast")'), ('validator=(mode == "snap")', 'validator=(mode in ("snap", "fast"))'),
                  ('if mode == "snap":\n        head_now', 'if mode in ("snap", "fast"):\n        head_now'), ('hex(head_now) if mode == "snap"', 'hex(head_now) if mode in ("snap", "fast")')):
-    assert old in src, old
+    # the auditor's row may already carry the change (the harness is theirs): then there is nothing to replace
+    assert old in src or new in src, old
     src = src.replace(old, new)
 # eth_syncing of the syncer must report false once its head is the source's (polled for 60 s)
 ev = 'row.event("synced", seconds=round(time.time() - t, 1))'
 assert ev in src
-src = src.replace(ev, ev + """
+if "syncer-eth_syncing-false-at-head" not in src:
+  src = src.replace(ev, ev + """
     _t = time.time(); _s = syncer.rpc().call("eth_syncing")
     while _s is not False and time.time() - _t < 60:
         time.sleep(1); _s = syncer.rpc().call("eth_syncing")
