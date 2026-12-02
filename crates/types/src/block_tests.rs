@@ -85,7 +85,7 @@ fn build(items: &[(Vec<u8>, Vec<u8>)], depth: usize) -> Vec<u8> {
 }
 
 #[derive(Default)]
-struct RefTrie {
+pub(crate) struct RefTrie {
     items: Vec<(Vec<u8>, Vec<u8>)>,
 }
 

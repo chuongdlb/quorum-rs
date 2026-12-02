@@ -36,3 +36,5 @@ mod transaction_tests;
 mod receipt_tests;
 #[cfg(test)]
 mod block_tests;
+#[cfg(test)]
+mod oracle_tests;
