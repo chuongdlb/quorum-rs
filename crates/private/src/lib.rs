@@ -188,14 +188,8 @@ struct VmFetcher;
 
 impl quorum_vm::contracts_quorum::PrivateTransactionFetcher for VmFetcher {
     fn fetch_private_transaction(&self, data: &[u8]) -> Result<Option<Transaction>, String> {
-        match fetch_private_transaction(data) {
-            Ok(r) => Ok(r.map(|(tx, _, _)| tx)),
-            Err(e) => {
-                // the precompile (`core/vm/contracts_quorum.go`) logs this at error level
-                log::error!("Failed to retrieve inner transaction from private transaction manager err={}", e);
-                Err(e)
-            }
-        }
+        // the precompile (`core/vm/contracts_quorum.go`) logs a failure at error level, once
+        fetch_private_transaction(data).map(|r| r.map(|(tx, _, _)| tx))
     }
 }
 
