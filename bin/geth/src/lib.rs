@@ -4,7 +4,9 @@
 pub mod cmds;
 pub mod config;
 pub mod ethereum;
+pub mod extension_service;
 pub mod flags;
 pub mod gauges;
 pub mod monitoring;
+pub mod node_backend;
 pub mod run;

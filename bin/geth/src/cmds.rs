@@ -363,6 +363,10 @@ pub fn geth(f: &Flags) -> i32 {
     if f.raft.unwrap_or(false) {
         register_raft_service(&node, f, &cfg, &eth);
     }
+    // Quorum: `if private.IsQuorumPrivacyEnabled() { utils.RegisterExtensionService(stack, eth) }`
+    if quorum_private::is_quorum_privacy_enabled() {
+        crate::extension_service::register_extension_service(&node, &eth, None).unwrap_or_else(|e| fatal(format!("Failed to register the Extension service: {e}")));
+    }
     if let Err(e) = node.start() {
         fatal(format!("Error starting protocol stack: {e}"));
     }

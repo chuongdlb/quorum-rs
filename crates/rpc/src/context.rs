@@ -160,6 +160,13 @@ impl CallContext {
         CallContext { ctx, id: None, psi: None, token: None, notifier: None, client: None, http: None }
     }
 
+    /// A call context for invoking an API callback in process on behalf of one private state
+    /// (Go: a client attached with `node.AttachWithPSI(psi)` puts the PSI in the context of the
+    /// call; here the callback is invoked directly). `psi` of `None` is a call without one.
+    pub fn in_process(ctx: Context, psi: Option<PrivateStateIdentifier>) -> CallContext {
+        CallContext { psi, ..CallContext::new(ctx) }
+    }
+
     /// A call context that is never canceled and carries no values (for direct invocation of
     /// callbacks in tests).
     pub fn background() -> CallContext {

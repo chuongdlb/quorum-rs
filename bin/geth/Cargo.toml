@@ -28,11 +28,13 @@ quorum-crypto = { path = "../../crates/crypto" }
 quorum-eth = { path = "../../crates/eth" }
 quorum-ethapi = { path = "../../crates/ethapi" }
 quorum-ethdb = { path = "../../crates/ethdb" }
+quorum-extension = { path = "../../crates/extension" }
 quorum-istanbul = { path = "../../crates/istanbul" }
 quorum-metrics = { path = "../../crates/metrics" }
 quorum-miner = { path = "../../crates/miner" }
 quorum-node = { path = "../../crates/node" }
 quorum-p2p = { path = "../../crates/p2p" }
+quorum-permission = { path = "../../crates/permission" }
 quorum-params = { path = "../../crates/params" }
 quorum-private = { path = "../../crates/private" }
 quorum-raft = { path = "../../crates/raft" }
