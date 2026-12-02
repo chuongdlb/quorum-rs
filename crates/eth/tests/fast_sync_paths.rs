@@ -36,6 +36,8 @@ const MODE_PASS: usize = 3;
 struct Relay {
     gate: Arc<AtomicBool>,
     node_data_seen: Arc<AtomicUsize>,
+    /// every message that went from the source to the sink (a settled connection sees none)
+    from_source: Arc<AtomicUsize>,
     /// one of the `MODE_` values, switchable while the sync runs
     mode: Arc<AtomicUsize>,
 }
@@ -53,7 +55,7 @@ fn connect(sink: &TestHandler, source: &TestHandler, version: u32, mode: Mode) -
         Mode::Corrupt => MODE_CORRUPT,
         Mode::Pass => MODE_PASS,
     };
-    let relay = Relay { gate: Arc::new(AtomicBool::new(mode != Mode::Gate)), node_data_seen: Arc::new(AtomicUsize::new(0)), mode: Arc::new(AtomicUsize::new(m0)) };
+    let relay = Relay { gate: Arc::new(AtomicBool::new(mode != Mode::Gate)), node_data_seen: Arc::new(AtomicUsize::new(0)), from_source: Arc::new(AtomicUsize::new(0)), mode: Arc::new(AtomicUsize::new(m0)) };
     // sink -> source
     let (r1, w2) = (p1.b_rw.clone(), p2.a_rw.clone());
     tokio::spawn(async move {
@@ -65,9 +67,10 @@ fn connect(sink: &TestHandler, source: &TestHandler, version: u32, mode: Mode) -
     });
     // source -> sink
     let (r2, w1) = (p2.a_rw.clone(), p1.b_rw.clone());
-    let (gate, seen, mode_now) = (relay.gate.clone(), relay.node_data_seen.clone(), relay.mode.clone());
+    let (gate, seen, mode_now, all) = (relay.gate.clone(), relay.node_data_seen.clone(), relay.mode.clone(), relay.from_source.clone());
     tokio::spawn(async move {
         while let Ok(mut m) = r2.read_msg().await {
+            all.fetch_add(1, Ordering::SeqCst);
             if m.code == NODE_DATA_MSG {
                 seen.fetch_add(1, Ordering::SeqCst);
                 match mode_now.load(Ordering::SeqCst) {
@@ -118,7 +121,39 @@ fn extend(h: &TestHandler, n: usize) {
     r.expect("extend the source chain");
 }
 
+/// Waits until nothing came from the source for 300 ms: answers to the requests of a finished
+/// sync cycle are still on their way right after it, and a new cycle would take them for its own
+/// (Go's downloader has the same window; the cycles are normally seconds apart).
+async fn settled(relay: &Relay) {
+    let mut last = relay.from_source.load(Ordering::SeqCst);
+    let mut quiet = 0;
+    for _ in 0..200 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let now = relay.from_source.load(Ordering::SeqCst);
+        quiet = if now == last { quiet + 1 } else { 0 };
+        last = now;
+        if quiet >= 6 {
+            return;
+        }
+    }
+    panic!("the connection did not settle");
+}
+
 fn init_log() {
+    // A panicking test does not end: the runtime waits for the blocking broadcast loops of the
+    // handlers, which only stop when the handler is closed. End the process instead of hanging.
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            prev(info);
+            std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_secs(3));
+                eprintln!("the test panicked and the runtime does not shut down, exiting");
+                std::process::exit(101);
+            });
+        }));
+    });
     if std::env::var("FSP_LOG").is_ok() {
         quorum_log::root().set_handler(quorum_log::stream_handler(std::io::stderr(), quorum_log::terminal_format(false)));
     }
@@ -148,6 +183,7 @@ async fn pivot_moves_while_state_is_pending() {
     // the source grows by 200 blocks, the sink sees them through the header fetcher; wait for the
     // pivot to move (the state answers are still held back)
     extend(&source, 200);
+    let started = sink.handler.downloader.state_syncs_started();
     assert!(
         wait_until(Duration::from_secs(60), || rawdb::read_last_pivot_number(&*sink.backend.db).map_or(false, |p| p > 236)).await,
         "the pivot did not move; recorded {:?}",
@@ -155,6 +191,13 @@ async fn pivot_moves_while_state_is_pending() {
     );
     let moved = rawdb::read_last_pivot_number(&*sink.backend.db).unwrap();
     assert!(!sync.is_finished(), "the sync finished while its state was held back");
+    // the old state sync is cancelled when the content loop reaches the new pivot (a state sync
+    // for the new root is requested then): only then release the answers, or the old sync may
+    // still finish with them (the state of these chains is a handful of nodes)
+    assert!(
+        wait_until(Duration::from_secs(60), || sink.handler.downloader.state_syncs_started() > started).await,
+        "the state sync was not restarted for the new pivot"
+    );
     relay.gate.store(true, Ordering::SeqCst);
 
     let r = tokio::time::timeout(Duration::from_secs(90), sync).await.expect("sync timed out").expect("sync task");
@@ -203,6 +246,7 @@ async fn bad_state_answers_are_never_accepted() {
     assert!(sink.handler.peers.len() == 1, "the peer is still connected (the error is no reason to drop it)");
 
     // the peer starts to answer properly: the next cycle completes
+    settled(&relay).await;
     relay.mode.store(MODE_PASS, Ordering::SeqCst);
     tokio::time::timeout(Duration::from_secs(90), sink.handler.sync_with_best_peer(SyncMode::FAST_SYNC)).await.expect("sync timed out").unwrap_or_else(|e| panic!("sync failed: {e}"));
     let (a, b) = (sink.chain().current_block(), source.chain().current_block());
@@ -219,6 +263,7 @@ async fn bad_state_answers_are_never_accepted() {
 /// `height <= fsMinFullBlocks` → origin 0, pivot = current block): no state download.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn short_chain_fast_sync_downloads_no_state() {
+    init_log();
     let sink = TestHandler::new();
     let source = TestHandler::with_blocks(40);
     let (pair1, pair2, relay) = connect(&sink, &source, 66, Mode::Pass);
