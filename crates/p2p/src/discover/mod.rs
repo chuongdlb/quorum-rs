@@ -5,6 +5,7 @@ pub mod ntp;
 pub mod table;
 pub mod v4_udp;
 pub mod v4wire;
+pub mod v5wire;
 
 mod node;
 
