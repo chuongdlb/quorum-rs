@@ -67,6 +67,19 @@ async fn d2_sync_and_serve() {
         // the txs of the synced chain are accepted for the network now that a sync cycle is done
         assert!(rs.handler.accept_txs(), "acceptTxs after a finished sync cycle");
         println!("Rust full-synced {n} blocks of D2 from Go");
+        // admin_nodeInfo's `eth` entry (the protocol's NodeInfo): the same JSON as Go's, difficulty
+        // being a JSON number; the handler's own NodeInfo adds the consensus name
+        let go_info = go1.rpc("admin_nodeInfo", json!([]))["protocols"]["eth"].clone();
+        let proto_info = quorum_eth::protocols::eth::node_info(&rs.chain, NETWORK);
+        assert_eq!(proto_info, go_info, "protocol NodeInfo differs from Go's");
+        let mut handler_info = rs.handler.node_info();
+        assert_eq!(handler_info["consensus"], json!("istanbul"));
+        handler_info.as_object_mut().unwrap().remove("consensus");
+        // Go's handler.NodeInfo sets Config.MaxCodeSize to the current limit in KiB (24); the
+        // protocol-level NodeInfo behind admin_nodeInfo reports the configured value (0)
+        assert_eq!(handler_info["config"]["maxCodeSize"], json!(24));
+        handler_info["config"]["maxCodeSize"] = json!(0);
+        assert_eq!(handler_info, go_info, "handler NodeInfo (without consensus, maxCodeSize) differs from Go's");
 
         // Go #1 leaves; a fresh Go node syncs the same chain from the Rust node.
         drop(go1);

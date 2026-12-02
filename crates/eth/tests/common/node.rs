@@ -143,8 +143,10 @@ impl RustNode {
 
     /// Stops the handler and the server (bounded).
     pub async fn stop(&self) {
-        let _ = tokio::time::timeout(Duration::from_secs(10), self.handler.stop()).await;
-        self.server.stop().await;
+        // a hang in the handler's shutdown (a peer task that never ends, a broadcast loop that
+        // is not woken) is a failure, not something to ignore
+        tokio::time::timeout(Duration::from_secs(15), self.handler.stop()).await.expect("Handler::stop did not finish within 15 s");
+        tokio::time::timeout(Duration::from_secs(15), self.server.stop()).await.expect("Server::stop did not finish within 15 s");
     }
 }
 

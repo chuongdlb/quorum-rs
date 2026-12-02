@@ -337,3 +337,46 @@ async fn failed_handshake_signals_the_consensus_protocol() {
     assert!(h.peers.is_empty());
     let _ = (DiscReason::DiscQuitting, ID::default());
 }
+
+/// Go's `ethHandler.Handle`: `Transactions` and `PooledTransactions` both go to the tx fetcher
+/// (the latter as the direct reply to a request) and end up in the pool; anything else is an
+/// error; `Stop` finishes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tx_packets_reach_the_pool_and_stop_finishes() {
+    use quorum_types::{sign_tx, HomesteadSigner, Transaction};
+    let backend = TestBackend::new(2);
+    let h = manager(&backend, None, None);
+    h.start(10);
+    let key = quorum_crypto::hex_to_ecdsa(TEST_KEY).unwrap();
+    let to = addr_of(ACC1_KEY);
+    let mk = |nonce: u64| {
+        let t = Transaction::new_transaction(nonce, to, quorum_common::U256::from(100u64), quorum_params::TX_GAS, quorum_common::U256::from(1u64), vec![]);
+        Arc::new(sign_tx(&t, &HomesteadSigner, &key).unwrap())
+    };
+    let (direct, pooled) = (mk(0), mk(1));
+    let (p2p, _) = keyed_peer("tx");
+    let (_app, net) = quorum_p2p::message::msg_pipe();
+    let peer = ethp::Peer::new(66, p2p, Arc::new(net), backend.txpool.clone());
+    h.peers.register_peer(peer.clone(), None).unwrap();
+    let b = EthBackend(h.clone());
+    let wait_for = |hash: Hash| {
+        let pool = backend.txpool.clone();
+        async move {
+            for _ in 0..200 {
+                if pool.get(&hash).is_some() {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            false
+        }
+    };
+    use quorum_eth::protocols::eth::Backend as _;
+    b.handle(peer.clone(), Packet::Transactions(TransactionsPacket(vec![direct.clone()]))).await.expect("Transactions");
+    assert!(wait_for(direct.hash()).await, "a broadcast transaction reaches the pool");
+    b.handle(peer.clone(), Packet::PooledTransactions(TransactionsPacket(vec![pooled.clone()]))).await.expect("PooledTransactions must not drop the peer");
+    assert!(wait_for(pooled.hash()).await, "a pooled-transactions reply reaches the pool");
+    let err = b.handle(peer.clone(), Packet::GetBlockHeaders(GetBlockHeadersPacket { origin: HashOrNumber::default(), amount: 1, skip: 0, reverse: false })).await.unwrap_err();
+    assert!(err.to_string().starts_with("unexpected eth packet type"), "{err}");
+    tokio::time::timeout(Duration::from_secs(15), h.stop()).await.expect("Handler::stop finishes");
+}

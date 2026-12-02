@@ -122,7 +122,7 @@ pub fn node_info(chain: &BlockChain, network: u64) -> serde_json::Value {
     let td: U256 = chain.get_td(&head.hash(), head.number_u64()).unwrap_or_default();
     json!({
         "network": network,
-        "difficulty": td.to_string(),
+        "difficulty": crate::peerset::big_json(&td),
         "genesis": format!("{:#x}", chain.genesis().hash()),
         "config": serde_json::to_value(&**chain.config()).unwrap_or(serde_json::Value::Null),
         "head": format!("{:#x}", head.hash()),

@@ -47,6 +47,8 @@ impl Handler {
 
             Packet::Transactions(p) => self.tx_fetcher.enqueue(peer.id(), p.0, false).map_err(|_| Error::msg("terminated")),
 
+            Packet::PooledTransactions(p) => self.tx_fetcher.enqueue(peer.id(), p.0, true).map_err(|_| Error::msg("terminated")),
+
             other => Err(Error::msg(format!("unexpected eth packet type: {}", other.name()))),
         }
     }
