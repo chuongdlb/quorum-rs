@@ -31,3 +31,7 @@ path = "src/bin/fixtures.rs"
 [[bin]]
 name = "datadir_check"
 path = "src/bin/datadir_check.rs"
+
+[[bin]]
+name = "import_bench"
+path = "src/bin/import_bench.rs"

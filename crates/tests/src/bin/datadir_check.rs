@@ -190,7 +190,7 @@ fn main() {
     }
 
     // ---- Phase C: SetHead and re-import (on the datadir copy) ----
-    if phases.contains('C') && n >= 4 {
+    if phases.contains('C') && n >= 2 {
         let target = n / 2;
         let r = chain.set_head(target);
         rep.check(r.is_ok(), format!("C: set_head({target}): {r:?}"));
@@ -211,6 +211,10 @@ fn main() {
     // ---- Phase D: extend the chain with the Rust code, so that the Go node can reopen it ----
     if phases.contains('D') {
         phase_d(&chain, &db, &config, engine_kind, &dir, &mut rep);
+    }
+    // ---- Phase E: the transaction pool reloads the Go journal (transactions.rlp) ----
+    if phases.contains('E') {
+        phase_e(&chain, &config, &spec, &datadir, &mut rep);
     }
     chain.stop();
     drop(db);
@@ -430,4 +434,29 @@ fn phase_d(chain: &Arc<BlockChain>, db: &Arc<dyn Database>, config: &ChainConfig
     });
     std::fs::write(dir.join("rust_ext.json"), serde_json::to_vec_pretty(&ext).unwrap()).unwrap();
     println!("D: extended {} -> {} (rust_ext.json written)", head.number_u64(), chain.current_block().number_u64());
+}
+
+/// The tx pool of the Rust node loads `geth/transactions.rlp` written by Go: the local transactions
+/// must come back pending/queued exactly as Go reported (`txpool_status` of the spec facts), and the
+/// rewritten journal must contain them again.
+fn phase_e(chain: &Arc<BlockChain>, config: &ChainConfig, spec: &Value, datadir: &Path, rep: &mut Report) {
+    use quorum_core::tx_pool::{TxPool, TxPoolConfig};
+    let journal = datadir.join("geth/transactions.rlp");
+    let before = std::fs::read(&journal).map(|b| b.len()).unwrap_or(0);
+    rep.check(before > 0, "E: Go journal present");
+    let mut cfg = TxPoolConfig::default();
+    cfg.journal = journal.to_string_lossy().to_string();
+    let pool = TxPool::new(cfg, Arc::new(config.clone()), chain.clone());
+    let (pending, queued) = pool.stats();
+    let want_p = u64::from_str_radix(spec["facts"]["txpool_status"]["pending"].as_str().unwrap_or("0x0").trim_start_matches("0x"), 16).unwrap();
+    let want_q = u64::from_str_radix(spec["facts"]["txpool_status"]["queued"].as_str().unwrap_or("0x0").trim_start_matches("0x"), 16).unwrap();
+    rep.check(pending as u64 == want_p && queued as u64 == want_q, format!("E: pool stats ({pending},{queued}) != Go ({want_p},{want_q})"));
+    for h in spec["facts"]["local_txs"].as_array().unwrap() {
+        let hash = Hash::from_slice(&hex::decode(h.as_str().unwrap().trim_start_matches("0x")).unwrap());
+        rep.check(pool.get(&hash).is_some(), format!("E: journal tx {h} in the pool"));
+    }
+    pool.stop();
+    let after = std::fs::read(&journal).map(|b| b.len()).unwrap_or(0);
+    rep.check(after > 0, "E: journal rewritten");
+    println!("E: journal {before} bytes -> {after} bytes, pool ({pending} pending, {queued} queued)");
 }
