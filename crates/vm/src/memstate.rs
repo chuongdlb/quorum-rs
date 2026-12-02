@@ -10,6 +10,7 @@ use crate::privacy::PrivacyMetadata;
 use quorum_common::{keccak256, Address, Hash, U256, EMPTY_CODE_HASH};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -66,17 +67,43 @@ enum Journal {
     ManagedParties(Address, Vec<String>),
 }
 
+/// A small multiplicative hasher (FxHash) for the journal's slot index: the keys are addresses and
+/// keccak hashes, so DoS-resistant SipHash would only cost time.
+#[derive(Default)]
+struct FxHasher(u64);
+
+impl Hasher for FxHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        const K: u64 = 0x517c_c1b7_2722_0a95;
+        for c in bytes.chunks(8) {
+            let mut b = [0u8; 8];
+            b[..c.len()].copy_from_slice(c);
+            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(b)).wrapping_mul(K);
+        }
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type FxBuild = BuildHasherDefault<FxHasher>;
+
 #[derive(Default)]
 struct Inner {
-    accounts: HashMap<Address, Account>,
+    /// Index in `journal` of the most recent `Journal::Storage` entry of each slot. May be stale
+    /// (entry reverted or journal cleared): it is only trusted after re-checking the entry.
+    slot_idx: HashMap<(Address, Hash), usize, FxBuild>,
+    accounts: HashMap<Address, Account, FxBuild>,
     journal: Vec<Journal>,
     revisions: Vec<(i32, usize)>,
     next_revision: i32,
     refund: u64,
     logs: Vec<Log>,
     preimages: HashMap<Hash, Vec<u8>>,
-    access_addresses: HashSet<Address>,
-    access_slots: HashMap<Address, HashSet<Hash>>,
+    access_addresses: HashSet<Address, FxBuild>,
+    access_slots: HashMap<Address, HashSet<Hash, FxBuild>, FxBuild>,
 }
 
 /// A recorded `GetNonce`/`SetNonce` call (test instrumentation, see
@@ -115,6 +142,7 @@ impl MemoryStateDB {
     pub fn commit(&self) {
         let mut s = self.inner.borrow_mut();
         s.journal.clear();
+        s.slot_idx.clear();
         s.revisions.clear();
         s.refund = 0;
         s.access_addresses.clear();
@@ -139,6 +167,7 @@ impl MemoryStateDB {
             s.accounts.remove(&k);
         }
         s.journal.clear();
+        s.slot_idx.clear();
         s.revisions.clear();
         s.refund = 0;
         s.access_addresses.clear();
@@ -312,7 +341,20 @@ impl MinimalApiState for MemoryStateDB {
         } else {
             a.storage.insert(*key, *value);
         }
-        s.journal.push(Journal::Storage(*addr, *key, prev));
+        // Only the first change of a slot since the latest snapshot needs a journal entry: every
+        // revert pops the whole window since some snapshot (never part of it), and restoring the
+        // earliest `prev` is all that matters.
+        let window_start = s.revisions.last().map_or(0, |r| r.1);
+        let k = (*addr, *key);
+        let covered = match s.slot_idx.get(&k) {
+            Some(&i) => i >= window_start && matches!(s.journal.get(i), Some(Journal::Storage(a, kk, _)) if a == addr && kk == key),
+            None => false,
+        };
+        if !covered {
+            let i = s.journal.len();
+            s.journal.push(Journal::Storage(*addr, *key, prev));
+            s.slot_idx.insert(k, i);
+        }
     }
 
     fn set_storage(&self, addr: &Address, storage: HashMap<Hash, Hash>) {
@@ -605,5 +647,69 @@ impl StateDB for MemoryStateDB {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Randomized check of the journal's per-snapshot de-duplication of storage entries against a
+    /// naive model that clones the whole storage at every snapshot.
+    #[test]
+    fn storage_journal_dedupe_matches_naive_model() {
+        let mut rng: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = move || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            rng
+        };
+        let addrs: Vec<Address> = (1u8..=3).map(|i| Address::from([i; 20])).collect();
+        let slot = |i: u64| Hash::from([i as u8 + 1; 32]);
+        for _round in 0..300 {
+            let db = MemoryStateDB::new();
+            let mut model: HashMap<(Address, Hash), Hash> = HashMap::new();
+            let mut snaps: Vec<(i32, HashMap<(Address, Hash), Hash>)> = Vec::new();
+            for _step in 0..200 {
+                match next() % 10 {
+                    0..=5 => {
+                        let a = addrs[(next() % 3) as usize];
+                        let k = slot(next() % 4);
+                        let v = if next() % 4 == 0 { Hash::ZERO } else { Hash::from([(next() % 3) as u8 + 1; 32]) };
+                        db.set_state(&a, &k, &v);
+                        if v.is_zero() {
+                            model.remove(&(a, k));
+                        } else {
+                            model.insert((a, k), v);
+                        }
+                    }
+                    6 | 7 => {
+                        let id = db.snapshot();
+                        snaps.push((id, model.clone()));
+                    }
+                    8 => {
+                        if !snaps.is_empty() {
+                            let i = (next() % snaps.len() as u64) as usize;
+                            let (id, m) = snaps[i].clone();
+                            snaps.truncate(i);
+                            db.revert_to_snapshot(id);
+                            model = m;
+                        }
+                    }
+                    _ => {
+                        // balance changes interleave other journal entries
+                        let a = addrs[(next() % 3) as usize];
+                        db.add_balance(&a, &U256::from(1u8));
+                    }
+                }
+                for a in &addrs {
+                    for i in 0..4 {
+                        let k = slot(i);
+                        assert_eq!(db.get_state(a, &k), model.get(&(*a, k)).copied().unwrap_or(Hash::ZERO));
+                    }
+                }
+            }
+        }
     }
 }
