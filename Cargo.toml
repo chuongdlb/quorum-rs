@@ -24,6 +24,7 @@ members = [
     "crates/params",
     "crates/permission",
     "crates/private",
+    "crates/qlight",
     "crates/raft",
     "crates/rlp",
     "crates/rlp-derive",

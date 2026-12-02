@@ -2050,6 +2050,8 @@ dependencies = [
  "quorum-miner",
  "quorum-p2p",
  "quorum-params",
+ "quorum-private",
+ "quorum-qlight",
  "quorum-rlp",
  "quorum-snapshot",
  "quorum-state",
@@ -2379,6 +2381,29 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "quorum-qlight"
+version = "24.4.1"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "hex",
+ "quorum-common",
+ "quorum-core",
+ "quorum-ethdb",
+ "quorum-log",
+ "quorum-multitenancy",
+ "quorum-p2p",
+ "quorum-private",
+ "quorum-rlp",
+ "quorum-rpc",
+ "quorum-types",
+ "rustls",
+ "rustls-pemfile",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -1,0 +1,28 @@
+[package]
+name = "quorum-qlight"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Port of GoQuorum qlight/: the Quorum light client support (private block data, client cache, token holder, auth provider)"
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-core = { path = "../core" }
+quorum-ethdb = { path = "../ethdb" }
+quorum-multitenancy = { path = "../multitenancy" }
+quorum-p2p = { path = "../p2p" }
+quorum-private = { path = "../private" }
+quorum-rpc = { path = "../rpc" }
+quorum-types = { path = "../types" }
+quorum-log = { path = "../log" }
+base64 = "0.22"
+hex.workspace = true
+serde_json.workspace = true
+async-trait = "0.1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2"
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "macros", "test-util"] }
