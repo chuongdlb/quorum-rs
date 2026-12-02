@@ -51,8 +51,13 @@ const TX_SLOT_SIZE: u64 = 32 * 1024;
 // txMaxSize = 4 * txSlotSize // 128KB
 // Quorum - value above is not used. instead, ChainConfig.TransactionSizeLimit is used
 
-/// Time interval to check for evictable transactions
-const EVICTION_INTERVAL: Duration = Duration::from_secs(60);
+/// Time interval to check for evictable transactions (Go `evictionInterval`, a `var` there so
+/// that the tests can shorten it).
+static EVICTION_INTERVAL_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(60_000);
+
+fn eviction_interval() -> Duration {
+    Duration::from_millis(EVICTION_INTERVAL_MS.load(std::sync::atomic::Ordering::Relaxed))
+}
 /// Time interval to report transaction pool stats
 const STATS_REPORT_INTERVAL: Duration = Duration::from_secs(8);
 
@@ -344,7 +349,7 @@ impl TxPool {
         let (mut prev_pending, mut prev_queued, mut prev_stales) = (0usize, 0usize, 0isize);
         // Start the stats reporting and transaction eviction tickers
         let now = Instant::now();
-        let (mut next_report, mut next_evict, mut next_journal) = (now + STATS_REPORT_INTERVAL, now + EVICTION_INTERVAL, now + self.config.rejournal);
+        let (mut next_report, mut next_evict, mut next_journal) = (now + STATS_REPORT_INTERVAL, now + eviction_interval(), now + self.config.rejournal);
         // Track the previous head headers for transaction reorgs
         let mut head = self.chain.current_block();
 
@@ -385,7 +390,7 @@ impl TxPool {
             }
             // Handle inactive account transaction eviction
             if now >= next_evict {
-                next_evict = now + EVICTION_INTERVAL;
+                next_evict = now + eviction_interval();
                 let mut g = self.mu.lock().unwrap();
                 let addrs: Vec<Address> = g.queue.keys().copied().collect();
                 for addr in addrs {

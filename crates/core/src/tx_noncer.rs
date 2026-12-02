@@ -50,6 +50,13 @@ impl TxNoncer {
         TxNoncer { inner: Mutex::new(Inner { fallback: StateCell::new(statedb), nonces: HashMap::new() }) }
     }
 
+    /// Tests: runs `f` on the fallback state (Go's tests share one `*state.StateDB` between the
+    /// chain, the pool and the noncer).
+    #[cfg(test)]
+    pub(crate) fn with_fallback<R>(&self, f: impl FnOnce(&StateDb) -> R) -> R {
+        f(self.inner.lock().unwrap().fallback.get())
+    }
+
     /// get returns the current nonce of an account, falling back to a real state database if the
     /// account is unknown.
     pub(crate) fn get(&self, addr: &Address) -> u64 {

@@ -544,6 +544,12 @@ impl TxPricedList {
         (drop, true)
     }
 
+    /// Tests: the number of remote transactions in the heap (`pool.priced.remotes.Len()`).
+    #[cfg(test)]
+    pub(crate) fn remotes_len(&self) -> usize {
+        self.remotes.0.len()
+    }
+
     /// Reheap forcibly rebuilds the heap based on the current remote transaction set.
     pub(crate) fn reheap(&mut self) {
         let mut reheap = PriceHeap(Vec::with_capacity(self.all.remote_count()));
