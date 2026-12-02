@@ -419,3 +419,88 @@ fn go_interop_legacy_unprefixed_code() {
     assert_eq!(run_oracle(&["dump", go_db.to_str().unwrap(), &head, f1.to_str().unwrap()]), want);
     let _ = std::fs::remove_dir_all(&work);
 }
+
+// ----------------------------------------------------------------------------- real geth datadir
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        if e.file_name() == "LOCK" {
+            continue;
+        }
+        if e.file_type().unwrap().is_dir() {
+            copy_tree(&e.path(), &to.join(e.file_name()));
+        } else {
+            std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+/// Rule 10 on a datadir written by the real Go `geth` (not by the oracle): set
+/// `QUORUM_GO_DATADIR` to the `--datadir` (the directory that holds `geth/chaindata`), e.g. the
+/// `data/` folder of an archive built by `acceptance/compat/make_datadirs.py`. The test is a
+/// no-op when the variable is unset.
+///
+/// 1. Rust reads the head block header of the chaindata and dumps the head state; the dump must
+///    equal the one Go's `core/state` prints for the same database.
+/// 2. Rust and Go each apply the same random script on top of the head state of their own copy;
+///    the roots and the whole key/value sets must be equal, and Go must read Rust's result.
+#[test]
+fn go_geth_datadir_head_state() {
+    let Ok(datadir) = std::env::var("QUORUM_GO_DATADIR") else {
+        eprintln!("QUORUM_GO_DATADIR not set: skipping");
+        return;
+    };
+    let chaindata = Path::new(&datadir).join("geth").join("chaindata");
+    let work = tempdir("geth-datadir");
+    let go_db = work.join("go");
+    copy_tree(&chaindata, &go_db);
+
+    // the head block's state root, read with the Rust rawdb accessors
+    let kv = Arc::new(LevelDb::new(&go_db, 16, 16, "", true).unwrap());
+    let db = rawdb::new_database(kv.clone());
+    let head_hash = rawdb::read_head_block_hash(&*kv);
+    assert_ne!(head_hash, Hash::ZERO, "no head block in the Go chaindata");
+    let number = rawdb::read_header_number(&*kv, &head_hash).expect("head header number");
+    let header = rawdb::read_header(&*db, &head_hash, number).expect("head header");
+    let root = hex::encode(header.root.as_bytes());
+    eprintln!("Go datadir head: block {number} hash {} state root {root}", hex::encode(head_hash.as_bytes()));
+    drop(db);
+    kv.close().unwrap();
+
+    // 1. dumps
+    let script = work.join("s0.txt");
+    std::fs::write(&script, "").unwrap();
+    let go_dump = run_oracle(&["dump", go_db.to_str().unwrap(), &root, script.to_str().unwrap()]);
+    let rs_view = work.join("rust-view");
+    copy_tree(&chaindata, &rs_view);
+    let rs_dump = rust_dump(&rs_view, &root, "");
+    assert_eq!(rs_dump, go_dump, "dump of the Go datadir head state differs");
+    assert!(go_dump.contains("\"accounts\""), "the head state is empty: nothing proven");
+
+    // 2. continue from Go's head, both sides
+    let s2 = gen_script(0x5eed, 20, 4);
+    let f2 = work.join("s2.txt");
+    std::fs::write(&f2, &s2).unwrap();
+    let rust_db = work.join("rust");
+    copy_tree(&chaindata, &rust_db);
+    let go2 = work.join("go2");
+    copy_tree(&chaindata, &go2);
+    let out2_go = run_oracle(&["apply", go2.to_str().unwrap(), &format!("0x{root}"), f2.to_str().unwrap()]);
+    let out2_rs = rust_apply(&rust_db, hash_of(&root), &s2);
+    assert_eq!(out2_rs, out2_go, "roots of the script on top of the Go datadir differ");
+    let (a, b) = (kv_set(&rust_db), kv_set(&go2));
+    assert_eq!(a.len(), b.len(), "key counts differ after applying the script to the Go datadir");
+    for (x, y) in a.iter().zip(b.iter()) {
+        assert_eq!(x, y, "key/value mismatch at key {}", hex::encode(&x.0));
+    }
+    let head2 = roots(&out2_go).last().unwrap().clone();
+    let go_reads_rust = run_oracle(&["dump", rust_db.to_str().unwrap(), &head2, f2.to_str().unwrap()]);
+    let go_reads_go = run_oracle(&["dump", go2.to_str().unwrap(), &head2, f2.to_str().unwrap()]);
+    assert_eq!(go_reads_rust, go_reads_go, "Go cannot read Rust's database identically");
+    // the original head state is still intact and readable by Go in the Rust-written copy
+    let orig = run_oracle(&["dump", rust_db.to_str().unwrap(), &root, script.to_str().unwrap()]);
+    assert_eq!(orig, go_dump);
+    let _ = std::fs::remove_dir_all(&work);
+}
