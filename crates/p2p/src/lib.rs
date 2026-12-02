@@ -1,10 +1,12 @@
 //! Port of GoQuorum `p2p/` and its sub-packages.
 
 pub mod conn;
+pub mod dial;
 pub mod discover;
 pub mod enode;
 pub mod enr;
 pub mod event;
+pub mod gorand;
 pub mod log;
 pub mod message;
 pub mod metrics;
@@ -18,6 +20,8 @@ pub mod transport;
 pub mod url;
 pub mod util;
 
+#[cfg(test)]
+mod dial_tests;
 #[cfg(test)]
 mod message_tests;
 #[cfg(test)]

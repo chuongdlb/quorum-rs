@@ -33,6 +33,17 @@ impl ExpHeap {
         self.h.iter().any(|Reverse((_, v))| v == item)
     }
 
+    /// `add` for binary keys (Go strings may hold arbitrary bytes).
+    pub fn add_bytes(&mut self, item: &[u8], exp: AbsTime) {
+        self.h.push(Reverse((exp, byte_key(item))));
+    }
+
+    /// `contains` for binary keys.
+    pub fn contains_bytes(&self, item: &[u8]) -> bool {
+        let k = byte_key(item);
+        self.h.iter().any(|Reverse((_, v))| *v == k)
+    }
+
     /// Go `expire`: removes items with expiry time before `now`.
     pub fn expire(&mut self, now: AbsTime, mut on_exp: Option<&mut dyn FnMut(&str)>) {
         while let Some(Reverse((exp, _))) = self.h.peek() {
@@ -53,6 +64,12 @@ impl ExpHeap {
     pub fn is_empty(&self) -> bool {
         self.h.is_empty()
     }
+}
+
+/// Maps raw bytes to a `String` key one-to-one (each byte becomes the char of the same
+/// value), so that Go's byte-string heap keys can be stored in a `String`.
+fn byte_key(b: &[u8]) -> String {
+    b.iter().map(|&c| c as char).collect()
 }
 
 /// A one-shot, multi-waiter close signal (Go `chan struct{}` that is closed once).

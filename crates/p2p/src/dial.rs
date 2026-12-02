@@ -1,0 +1,655 @@
+//! Port of `p2p/dial.go`: the dial scheduler.
+//!
+//! The scheduler runs as a single tokio task (Go `dialScheduler.loop`). Each dial runs in its own
+//! short-lived task; the iterator feeding discovered nodes is drained on one blocking thread
+//! (Go `readNodes`). Commands from other tasks (`addStatic`, `peerAdded`, ...) travel through
+//! one ordered channel and are acknowledged once processed, which gives the same ordering as
+//! Go's unbuffered channels.
+
+use crate::conn::{flags_string, Conn, ConnFlag, DYN_DIALED_CONN, STATIC_DIALED_CONN};
+use crate::enode::{Node, NodeIterator, ID};
+use crate::gorand::GoRand;
+use crate::netutil::Netlist;
+use crate::peer_error::Error;
+use crate::transport::BoxStream;
+use crate::util::{BoxFuture, ExpHeap, Signal};
+use quorum_common::duration::Duration;
+use quorum_common::mclock::{self, AbsTime, Clock, Timer};
+use std::collections::HashMap;
+use std::fmt;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::sync::{mpsc, oneshot};
+
+/// Go `defaultMaxPendingPeers`.
+pub const DEFAULT_MAX_PENDING_PEERS: usize = 50;
+/// Go `inboundThrottleTime`: how long an IP is throttled after an inbound connection.
+pub const INBOUND_THROTTLE_TIME: Duration = Duration(30 * 1_000_000_000);
+
+/// Go `dialHistoryExpiration`.
+pub const DIAL_HISTORY_EXPIRATION: Duration = Duration(INBOUND_THROTTLE_TIME.0 + 5 * 1_000_000_000);
+
+/// Go `dialStatsLogInterval`: printed at most this often.
+const DIAL_STATS_LOG_INTERVAL: Duration = Duration(10 * 1_000_000_000);
+/// Go `dialStatsPeerLimit`: but not if more than this many dialed peers.
+const DIAL_STATS_PEER_LIMIT: i64 = 3;
+
+/// Go `initialResolveDelay`: time to wait before the first resolve of a static node.
+const INITIAL_RESOLVE_DELAY: Duration = Duration(60 * 1_000_000_000);
+/// Go `maxResolveDelay`.
+const MAX_RESOLVE_DELAY: Duration = Duration(3600 * 1_000_000_000);
+
+/// Go `NodeDialer`: creates outbound connections to a given node.
+pub trait NodeDialer: Send + Sync {
+    fn dial<'a>(&'a self, ctx: Signal, dest: &'a Node) -> BoxFuture<'a, std::io::Result<BoxStream>>;
+}
+
+/// Go `nodeResolver`: finds the current record of a node.
+pub trait NodeResolver: Send + Sync {
+    fn resolve<'a>(&'a self, n: &'a Node) -> BoxFuture<'a, Option<Node>>;
+}
+
+/// Go `tcpDialer`.
+pub struct TcpDialer;
+
+impl NodeDialer for TcpDialer {
+    fn dial<'a>(&'a self, ctx: Signal, dest: &'a Node) -> BoxFuture<'a, std::io::Result<BoxStream>> {
+        Box::pin(async move {
+            let ip = dest.ip().ok_or_else(|| std::io::Error::other("missing IP"))?;
+            let addr = SocketAddr::new(ip, dest.tcp());
+            tokio::select! {
+                r = tokio::net::TcpStream::connect(addr) => {
+                    let s = r?;
+                    let _ = s.set_nodelay(true);
+                    Ok(Box::new(s) as BoxStream)
+                }
+                _ = ctx.wait() => Err(std::io::Error::other("context canceled")),
+            }
+        })
+    }
+}
+
+/// Go `nodeAddr`.
+pub fn node_addr(n: &Node) -> String {
+    match n.ip() {
+        Some(ip) => SocketAddr::new(ip, n.tcp()).to_string(),
+        None => format!(":{}", n.tcp()),
+    }
+}
+
+/// Dial scheduling errors (Go `errSelf` ...).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialCheckError {
+    SelfNode,
+    AlreadyDialing,
+    AlreadyConnected,
+    RecentlyDialed,
+    NotWhitelisted,
+    NoPort,
+}
+
+impl fmt::Display for DialCheckError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            DialCheckError::SelfNode => "is self",
+            DialCheckError::AlreadyDialing => "already dialing",
+            DialCheckError::AlreadyConnected => "already connected",
+            DialCheckError::RecentlyDialed => "recently dialed",
+            DialCheckError::NotWhitelisted => "not contained in netrestrict whitelist",
+            DialCheckError::NoPort => "node does not provide TCP port",
+        })
+    }
+}
+
+impl std::error::Error for DialCheckError {}
+
+/// Go `dialSetupFunc`.
+pub type DialSetupFunc = Arc<dyn Fn(BoxStream, ConnFlag, Node) -> BoxFuture<'static, Result<(), Error>> + Send + Sync>;
+
+/// Go `dialConfig`.
+pub struct DialConfig {
+    /// our own ID
+    pub self_id: ID,
+    /// maximum number of dialed peers
+    pub max_dial_peers: i64,
+    /// maximum number of active dials (0: `DEFAULT_MAX_PENDING_PEERS`)
+    pub max_active_dials: i64,
+    /// IP whitelist, disabled if None
+    pub net_restrict: Option<Arc<Netlist>>,
+    pub resolver: Option<Arc<dyn NodeResolver>>,
+    pub dialer: Arc<dyn NodeDialer>,
+    pub clock: Option<Arc<dyn Clock>>,
+    pub rand: Option<GoRand>,
+}
+
+/// Go `dialTask`: the persistent state of a node to be dialed.
+struct DialTask {
+    /// index in the static pool; touched by the scheduler loop only
+    static_pool_index: AtomicIsize,
+    flags: ConnFlag,
+    st: Mutex<TaskState>,
+}
+
+struct TaskState {
+    dest: Node,
+    last_resolved: AbsTime,
+    resolve_delay: Duration,
+}
+
+/// Go `dialError`: wraps an error that happened while dialing (not in the handshake).
+enum DialErr {
+    Dial,
+    Setup,
+}
+
+struct Shared {
+    self_id: ID,
+    net_restrict: Option<Arc<Netlist>>,
+    resolver: Option<Arc<dyn NodeResolver>>,
+    dialer: Arc<dyn NodeDialer>,
+    clock: Arc<dyn Clock>,
+    setup: DialSetupFunc,
+    cancel: Signal,
+    done_tx: mpsc::UnboundedSender<Arc<DialTask>>,
+}
+
+type Ack = oneshot::Sender<()>;
+
+enum Cmd {
+    AddStatic(Node, Ack),
+    RemoveStatic(Node, Ack),
+    PeerAdded(ID, ConnFlag, Ack),
+    PeerRemoved(ID, ConnFlag, Ack),
+}
+
+/// Go `dialScheduler`: plans node dials and dials nodes.
+pub struct DialScheduler {
+    cmd_tx: mpsc::UnboundedSender<Cmd>,
+    cancel: Signal,
+    handles: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    blocking: Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+struct LoopState {
+    sh: Arc<Shared>,
+    max_dial_peers: i64,
+    max_active_dials: i64,
+    rand: GoRand,
+
+    dialing: HashMap<ID, Arc<DialTask>>,
+    peers: HashMap<ID, ConnFlag>,
+    dial_peers: i64,
+
+    static_: HashMap<ID, Arc<DialTask>>,
+    static_pool: Vec<Arc<DialTask>>,
+
+    history: ExpHeap,
+    history_timer: Option<Box<dyn Timer>>,
+    history_timer_time: AbsTime,
+
+    last_stats_log: AbsTime,
+    done_since_last_log: usize,
+}
+
+impl DialScheduler {
+    /// Go `newDialScheduler`. Must be called inside a tokio runtime.
+    pub fn new(config: DialConfig, it: Arc<dyn NodeIterator>, setup: DialSetupFunc) -> DialScheduler {
+        let clock: Arc<dyn Clock> = config.clock.unwrap_or_else(|| Arc::new(mclock::System));
+        let rand = config.rand.unwrap_or_else(|| {
+            let mut b = [0u8; 8];
+            getrandom::fill(&mut b).expect("system randomness unavailable");
+            GoRand::new(i64::from_be_bytes(b))
+        });
+        let max_active_dials = if config.max_active_dials == 0 { DEFAULT_MAX_PENDING_PEERS as i64 } else { config.max_active_dials };
+        let cancel = Signal::new();
+        let (done_tx, done_rx) = mpsc::unbounded_channel();
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (nodes_tx, nodes_rx) = mpsc::channel::<Node>(1);
+        let sh = Arc::new(Shared {
+            self_id: config.self_id,
+            net_restrict: config.net_restrict,
+            resolver: config.resolver,
+            dialer: config.dialer,
+            clock: clock.clone(),
+            setup,
+            cancel: cancel.clone(),
+            done_tx,
+        });
+        let st = LoopState {
+            sh,
+            max_dial_peers: config.max_dial_peers,
+            max_active_dials,
+            rand,
+            dialing: HashMap::new(),
+            peers: HashMap::new(),
+            dial_peers: 0,
+            static_: HashMap::new(),
+            static_pool: vec![],
+            history: ExpHeap::default(),
+            history_timer: None,
+            history_timer_time: AbsTime(0),
+            last_stats_log: clock.now(),
+            done_since_last_log: 0,
+        };
+        // Go `readNodes`.
+        let handle = tokio::runtime::Handle::current();
+        let (it2, cancel2) = (it.clone(), cancel.clone());
+        let blocking = tokio::task::spawn_blocking(move || {
+            while it2.next() {
+                let Some(n) = it2.node() else { continue };
+                handle.block_on(async {
+                    tokio::select! {
+                        _ = nodes_tx.send(n) => {}
+                        _ = cancel2.wait() => {}
+                    }
+                });
+            }
+        });
+        let loop_handle = tokio::spawn(st.run(it, nodes_rx, done_rx, cmd_rx));
+        DialScheduler { cmd_tx, cancel, handles: Mutex::new(vec![loop_handle]), blocking: Mutex::new(Some(blocking)) }
+    }
+
+    /// Go `stop`.
+    pub async fn stop(&self) {
+        self.cancel.fire();
+        let hs: Vec<_> = std::mem::take(&mut *self.handles.lock().unwrap());
+        for h in hs {
+            let _ = h.await;
+        }
+        let b = self.blocking.lock().unwrap().take();
+        if let Some(b) = b {
+            let _ = b.await;
+        }
+    }
+
+    async fn send_cmd(&self, mk: impl FnOnce(Ack) -> Cmd) {
+        let (tx, rx) = oneshot::channel();
+        if self.cmd_tx.send(mk(tx)).is_err() {
+            return;
+        }
+        tokio::select! {
+            _ = rx => {}
+            _ = self.cancel.wait() => {}
+        }
+    }
+
+    /// Go `addStatic`: starts dialing the given node.
+    pub async fn add_static(&self, n: Node) {
+        self.send_cmd(|a| Cmd::AddStatic(n, a)).await
+    }
+
+    /// Go `removeStatic`: stops dialing the given node.
+    pub async fn remove_static(&self, n: Node) {
+        self.send_cmd(|a| Cmd::RemoveStatic(n, a)).await
+    }
+
+    /// Go `peerAdded`: updates the peer set.
+    pub async fn peer_added(&self, c: &Conn) {
+        let (id, flags) = (c.node().id(), c.flags());
+        self.send_cmd(|a| Cmd::PeerAdded(id, flags, a)).await
+    }
+
+    /// Go `peerRemoved`.
+    pub async fn peer_removed(&self, c: &Conn) {
+        let (id, flags) = (c.node().id(), c.flags());
+        self.send_cmd(|a| Cmd::PeerRemoved(id, flags, a)).await
+    }
+}
+
+impl LoopState {
+    /// Go `loop`.
+    async fn run(
+        mut self,
+        it: Arc<dyn NodeIterator>,
+        mut nodes_rx: mpsc::Receiver<Node>,
+        mut done_rx: mpsc::UnboundedReceiver<Arc<DialTask>>,
+        mut cmd_rx: mpsc::UnboundedReceiver<Cmd>,
+    ) {
+        // history_exp: the channel is drained when a timer is stopped after it has fired, like
+        // Go's chan of capacity 1.
+        let (hist_tx, mut hist_rx) = mpsc::unbounded_channel::<()>();
+        let cancel = self.sh.cancel.clone();
+        loop {
+            let mut slots = self.free_dial_slots();
+            slots -= self.start_static_dials(slots) as i64;
+            let accept_nodes = slots > 0;
+            self.rearm_history_timer(&hist_tx, &mut hist_rx).await;
+            self.log_stats();
+
+            tokio::select! {
+                Some(node) = nodes_rx.recv(), if accept_nodes => {
+                    match self.check_dial(&node) {
+                        Err(e) => crate::log::trace("Discarding dial candidate", &[
+                            ("id", node.id().to_string()), ("ip", fmt_ip(&node)), ("reason", e.to_string())]),
+                        Ok(()) => self.start_dial(Arc::new(DialTask::new(node, DYN_DIALED_CONN))),
+                    }
+                }
+                Some(task) = done_rx.recv() => {
+                    let id = task.dest().id();
+                    self.dialing.remove(&id);
+                    self.update_static_pool(&id);
+                    self.done_since_last_log += 1;
+                }
+                Some(cmd) = cmd_rx.recv() => self.handle_cmd(cmd),
+                Some(()) = hist_rx.recv() => self.expire_history(),
+                _ = cancel.wait() => {
+                    it.close();
+                    break;
+                }
+            }
+        }
+
+        // stop_history_timer
+        self.stop_history_timer(&mut hist_rx).await;
+        for _ in 0..self.dialing.len() {
+            let _ = done_rx.recv().await;
+        }
+    }
+
+    fn handle_cmd(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::PeerAdded(id, flags, ack) => {
+                if flags & (DYN_DIALED_CONN | STATIC_DIALED_CONN) != 0 {
+                    self.dial_peers += 1;
+                }
+                self.peers.insert(id, flags);
+                if let Some(task) = self.static_.get(&id).cloned() {
+                    let idx = task.static_pool_index.load(Ordering::SeqCst);
+                    if idx >= 0 {
+                        self.remove_from_static_pool(idx as usize);
+                    }
+                }
+                let _ = ack.send(());
+            }
+            Cmd::PeerRemoved(id, flags, ack) => {
+                if flags & (DYN_DIALED_CONN | STATIC_DIALED_CONN) != 0 {
+                    self.dial_peers -= 1;
+                }
+                self.peers.remove(&id);
+                self.update_static_pool(&id);
+                let _ = ack.send(());
+            }
+            Cmd::AddStatic(node, ack) => {
+                let id = node.id();
+                let exists = self.static_.contains_key(&id);
+                crate::log::trace("Adding static node", &[("id", id.to_string()), ("ip", fmt_ip(&node)), ("added", (!exists).to_string())]);
+                if !exists {
+                    let task = Arc::new(DialTask::new(node.clone(), STATIC_DIALED_CONN));
+                    self.static_.insert(id, task.clone());
+                    if self.check_dial(&node).is_ok() {
+                        self.add_to_static_pool(task);
+                    }
+                }
+                let _ = ack.send(());
+            }
+            Cmd::RemoveStatic(node, ack) => {
+                let id = node.id();
+                let task = self.static_.get(&id).cloned();
+                crate::log::trace("Removing static node", &[("id", id.to_string()), ("ok", task.is_some().to_string())]);
+                if let Some(task) = task {
+                    self.static_.remove(&id);
+                    let idx = task.static_pool_index.load(Ordering::SeqCst);
+                    if idx >= 0 {
+                        self.remove_from_static_pool(idx as usize);
+                    }
+                }
+                let _ = ack.send(());
+            }
+        }
+    }
+
+    /// Go `logStats`: prints dial statistics to the log.
+    fn log_stats(&mut self) {
+        let now = self.sh.clock.now();
+        if self.last_stats_log.add(DIAL_STATS_LOG_INTERVAL) > now {
+            return;
+        }
+        if self.dial_peers < DIAL_STATS_PEER_LIMIT && self.dial_peers < self.max_dial_peers {
+            crate::log::info(
+                "Looking for peers",
+                &[
+                    ("peercount", self.peers.len().to_string()),
+                    ("tried", self.done_since_last_log.to_string()),
+                    ("static", self.static_.len().to_string()),
+                ],
+            );
+        }
+        self.done_since_last_log = 0;
+        self.last_stats_log = now;
+    }
+
+    /// Go `rearmHistoryTimer`: configures `history_timer` to fire when the next item in
+    /// history expires.
+    async fn rearm_history_timer(&mut self, tx: &mpsc::UnboundedSender<()>, rx: &mut mpsc::UnboundedReceiver<()>) {
+        if self.history.is_empty() || self.history_timer_time == self.history.next_expiry() {
+            return;
+        }
+        self.stop_history_timer(rx).await;
+        self.history_timer_time = self.history.next_expiry();
+        let timeout = self.history_timer_time.sub(self.sh.clock.now());
+        let tx = tx.clone();
+        self.history_timer = Some(self.sh.clock.after_func(
+            timeout,
+            Box::new(move || {
+                let _ = tx.send(());
+            }),
+        ));
+    }
+
+    /// Go `stopHistoryTimer`: stops the timer and drains the channel if the timer already fired.
+    async fn stop_history_timer(&mut self, rx: &mut mpsc::UnboundedReceiver<()>) {
+        if let Some(t) = &self.history_timer {
+            if !t.stop() {
+                let _ = rx.recv().await;
+            }
+        }
+    }
+
+    /// Go `expireHistory`: removes expired items from `history`.
+    fn expire_history(&mut self) {
+        if let Some(t) = self.history_timer.take() {
+            t.stop();
+        }
+        self.history_timer_time = AbsTime(0);
+        let mut expired: Vec<String> = Vec::new();
+        let now = self.sh.clock.now();
+        self.history.expire(now, Some(&mut |k: &str| expired.push(k.to_string())));
+        for hkey in expired {
+            let mut id = ID::default();
+            for (i, c) in hkey.chars().enumerate().take(32) {
+                id.0[i] = c as u8;
+            }
+            self.update_static_pool(&id);
+        }
+    }
+
+    /// Go `freeDialSlots`: returns the number of free dial slots. The result can be negative
+    /// if some dials are still running but configuration changed.
+    fn free_dial_slots(&self) -> i64 {
+        let mut slots = (self.max_dial_peers - self.dial_peers) * 2;
+        if slots > self.max_active_dials {
+            slots = self.max_active_dials;
+        }
+        slots - self.dialing.len() as i64
+    }
+
+    /// Go `checkDial`: returns an error if node n should not be dialed.
+    fn check_dial(&self, n: &Node) -> Result<(), DialCheckError> {
+        if n.id() == self.sh.self_id {
+            return Err(DialCheckError::SelfNode);
+        }
+        if n.ip().is_some() && n.tcp() == 0 {
+            // This check can trigger if a non-TCP node is found by discovery. If there is no
+            // IP, the node is a static node and the actual endpoint will be resolved later in
+            // dialTask.
+            return Err(DialCheckError::NoPort);
+        }
+        if self.dialing.contains_key(&n.id()) {
+            return Err(DialCheckError::AlreadyDialing);
+        }
+        if self.peers.contains_key(&n.id()) {
+            return Err(DialCheckError::AlreadyConnected);
+        }
+        if let Some(nr) = &self.sh.net_restrict {
+            if !n.ip().map(|ip| nr.contains(&ip)).unwrap_or(false) {
+                return Err(DialCheckError::NotWhitelisted);
+            }
+        }
+        if self.history_contains(&n.id()) {
+            return Err(DialCheckError::RecentlyDialed);
+        }
+        Ok(())
+    }
+
+    fn history_contains(&self, id: &ID) -> bool {
+        self.history.contains_bytes(&id.0)
+    }
+
+    /// Go `startStaticDials`: starts n static dial tasks.
+    fn start_static_dials(&mut self, n: i64) -> usize {
+        let mut started = 0;
+        while (started as i64) < n && !self.static_pool.is_empty() {
+            let idx = self.rand.intn(self.static_pool.len());
+            let task = self.static_pool[idx].clone();
+            self.start_dial(task);
+            self.remove_from_static_pool(idx);
+            started += 1;
+        }
+        started
+    }
+
+    /// Go `updateStaticPool`: attempts to move the given static dial back into `static_pool`.
+    fn update_static_pool(&mut self, id: &ID) {
+        if let Some(task) = self.static_.get(id).cloned() {
+            if task.static_pool_index.load(Ordering::SeqCst) < 0 && self.check_dial(&task.dest()).is_ok() {
+                self.add_to_static_pool(task);
+            }
+        }
+    }
+
+    /// Go `addToStaticPool`.
+    fn add_to_static_pool(&mut self, task: Arc<DialTask>) {
+        if task.static_pool_index.load(Ordering::SeqCst) >= 0 {
+            panic!("attempt to add task to staticPool twice");
+        }
+        self.static_pool.push(task.clone());
+        task.static_pool_index.store(self.static_pool.len() as isize - 1, Ordering::SeqCst);
+    }
+
+    /// Go `removeFromStaticPool`: swaps the task with the last one and shrinks the pool.
+    fn remove_from_static_pool(&mut self, idx: usize) {
+        let task = self.static_pool[idx].clone();
+        let end = self.static_pool.len() - 1;
+        self.static_pool.swap(idx, end);
+        self.static_pool[idx].static_pool_index.store(idx as isize, Ordering::SeqCst);
+        self.static_pool.pop();
+        task.static_pool_index.store(-1, Ordering::SeqCst);
+    }
+
+    /// Go `startDial`: runs the given dial task in a separate task.
+    fn start_dial(&mut self, task: Arc<DialTask>) {
+        let dest = task.dest();
+        crate::log::trace(
+            "Starting p2p dial",
+            &[("id", dest.id().to_string()), ("ip", fmt_ip(&dest)), ("flag", flags_string(task.flags))],
+        );
+        self.history.add_bytes(&dest.id().0, self.sh.clock.now().add(DIAL_HISTORY_EXPIRATION));
+        self.dialing.insert(dest.id(), task.clone());
+        let sh = self.sh.clone();
+        tokio::spawn(async move {
+            task.run(&sh).await;
+            let _ = sh.done_tx.send(task);
+        });
+    }
+}
+
+fn fmt_ip(n: &Node) -> String {
+    n.ip().map(|i| i.to_string()).unwrap_or_else(|| "<nil>".into())
+}
+
+impl DialTask {
+    /// Go `newDialTask`.
+    fn new(dest: Node, flags: ConnFlag) -> DialTask {
+        DialTask {
+            static_pool_index: AtomicIsize::new(-1),
+            flags,
+            st: Mutex::new(TaskState { dest, last_resolved: AbsTime(0), resolve_delay: Duration(0) }),
+        }
+    }
+
+    fn dest(&self) -> Node {
+        self.st.lock().unwrap().dest.clone()
+    }
+
+    /// Go `dialTask.run`.
+    async fn run(&self, d: &Shared) {
+        if self.need_resolve() && !self.resolve(d).await {
+            return;
+        }
+        let dest = self.dest();
+        if let Err(DialErr::Dial) = self.dial(d, &dest).await {
+            // For static nodes, resolve one more time if dialing fails.
+            if self.flags & STATIC_DIALED_CONN != 0 && self.resolve(d).await {
+                let dest = self.dest();
+                let _ = self.dial(d, &dest).await;
+            }
+        }
+    }
+
+    fn need_resolve(&self) -> bool {
+        self.flags & STATIC_DIALED_CONN != 0 && self.dest().ip().is_none()
+    }
+
+    /// Go `dialTask.resolve`: attempts to find the current endpoint for the destination using
+    /// discovery. Resolving is limited to once per `resolve_delay` seconds.
+    async fn resolve(&self, d: &Shared) -> bool {
+        let Some(resolver) = &d.resolver else { return false };
+        let (dest, mut delay, last) = {
+            let mut st = self.st.lock().unwrap();
+            if st.resolve_delay.0 == 0 {
+                st.resolve_delay = INITIAL_RESOLVE_DELAY;
+            }
+            (st.dest.clone(), st.resolve_delay, st.last_resolved)
+        };
+        if last.0 > 0 && d.clock.now().sub(last) < delay {
+            return false;
+        }
+        let resolved = resolver.resolve(&dest).await;
+        let mut st = self.st.lock().unwrap();
+        st.last_resolved = d.clock.now();
+        match resolved {
+            None => {
+                delay = Duration(delay.0 * 2);
+                if delay > MAX_RESOLVE_DELAY {
+                    delay = MAX_RESOLVE_DELAY;
+                }
+                st.resolve_delay = delay;
+                crate::log::debug("Resolving node failed", &[("id", dest.id().to_string()), ("newdelay", delay.go_string())]);
+                false
+            }
+            Some(n) => {
+                st.resolve_delay = INITIAL_RESOLVE_DELAY;
+                st.dest = n.clone();
+                crate::log::debug("Resolved node", &[("id", n.id().to_string()), ("addr", node_addr(&n))]);
+                true
+            }
+        }
+    }
+
+    /// Go `dialTask.dial`: performs the actual connection attempt.
+    async fn dial(&self, d: &Shared, dest: &Node) -> Result<(), DialErr> {
+        let fd = match d.dialer.dial(d.cancel.clone(), dest).await {
+            Ok(fd) => fd,
+            Err(e) => {
+                crate::log::trace(
+                    "Dial error",
+                    &[("id", dest.id().to_string()), ("addr", node_addr(dest)), ("conn", flags_string(self.flags)), ("err", e.to_string())],
+                );
+                return Err(DialErr::Dial);
+            }
+        };
+        // Go wraps the conn in newMeteredConn here; metering is a no-op in this port.
+        (d.setup)(fd, self.flags, dest.clone()).await.map_err(|_| DialErr::Setup)
+    }
+}
