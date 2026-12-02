@@ -1,0 +1,61 @@
+//! Support code for `quorum-rlp-derive` (not a public API).
+
+pub use std::borrow::Cow;
+
+use crate::{decode_elems, elem_error, raw, Decodable, Error, Kind, ListDecoder, Result};
+
+/// Decodes one struct field with `f` (Go `makeStructDecoder` loop body). `Ok(None)` is
+/// Go's `EOL` from the field decoder (the list ended before this field); other errors
+/// get ".name" context.
+#[inline]
+pub fn field<T>(
+    l: &mut ListDecoder<'_>,
+    name: &str,
+    f: impl FnOnce(&mut &[u8]) -> Result<T>,
+) -> Result<Option<T>> {
+    match f(&mut l.payload) {
+        Ok(v) => Ok(Some(v)),
+        Err(Error::TooFewElements) => Ok(None),
+        Err(e) => Err(elem_error(e).with_context(|| format!(".{name}"))),
+    }
+}
+
+/// "rlp: too few elements for S".
+#[cold]
+pub fn too_few(typ: Cow<'static, str>) -> Error {
+    Error::decode_error("too few elements", typ)
+}
+
+/// Go `decodeSliceElems` for a `rlp:"tail"` field: all remaining elements.
+pub fn tail<T: Decodable>(buf: &mut &[u8]) -> Result<Vec<T>> {
+    let mut out = Vec::new();
+    decode_elems(buf, &mut out)?;
+    Ok(out)
+}
+
+/// Go `makeNilPtrDecoder` with an explicit element decoder and Go element type name.
+pub fn decode_nil_with<T>(
+    buf: &mut &[u8],
+    nil_kind: Kind,
+    elem_name: impl Fn() -> Cow<'static, str>,
+    f: impl FnOnce(&mut &[u8]) -> Result<T>,
+) -> Result<Option<T>> {
+    let ptr_name = || format!("*{}", elem_name());
+    let (kind, tag, size) = raw::stream_kind(buf).map_err(|e| e.wrap_for(ptr_name))?;
+    if kind != Kind::Byte && size == 0 {
+        if kind != nil_kind {
+            return Err(Error::decode_error(
+                format!("wrong kind of empty value (got {kind}, want {nil_kind})"),
+                ptr_name(),
+            ));
+        }
+        *buf = &buf[tag..];
+        return Ok(None);
+    }
+    f(buf).map(Some)
+}
+
+/// `[]T` Go type name.
+pub fn slice_name<T: Decodable>() -> Cow<'static, str> {
+    Cow::Owned(format!("[]{}", T::rlp_type_name()))
+}
