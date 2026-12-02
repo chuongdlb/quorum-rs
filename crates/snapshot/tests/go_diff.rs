@@ -638,3 +638,355 @@ fn random_layer_stacks_match_go() {
     assert!(compared_layers > 500, "only {compared_layers} layer digests were compared");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Real Go data directories (acceptance archives, PORTING rules 10 and 11)
+
+const ARCHIVE_DIR: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs";
+
+fn compat_dir() -> PathBuf {
+    let rel = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../acceptance/compat");
+    if rel.exists() {
+        rel
+    } else {
+        PathBuf::from("/Users/henry/source/quorum-rs/acceptance/compat")
+    }
+}
+
+/// Rule 11: oracle and datadir tests run by default; only `QUORUM_NO_GO_ORACLE=1` skips them.
+fn oracle_disabled(test: &str) -> bool {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("SKIPPED {test}: QUORUM_NO_GO_ORACLE=1");
+        return true;
+    }
+    false
+}
+
+/// Unpacks an acceptance archive (sha256 checked against `ARCHIVES.sha256`) into a fresh
+/// directory and returns `<dir>/<id>/data/geth/chaindata`.
+fn unpack_chaindata(id: &str) -> (PathBuf, PathBuf) {
+    let tarball = Path::new(ARCHIVE_DIR).join(format!("{id}.tar.gz"));
+    assert!(tarball.exists(), "Go datadir archive {tarball:?} is missing");
+    let sums = std::fs::read_to_string(compat_dir().join("ARCHIVES.sha256")).unwrap();
+    let want = sums
+        .lines()
+        .find(|l| l.ends_with(&format!("{id}.tar.gz")))
+        .and_then(|l| l.split_whitespace().next())
+        .expect("archive listed in ARCHIVES.sha256");
+    let out = Command::new("shasum").args(["-a", "256"]).arg(&tarball).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with(want), "sha256 of {tarball:?} differs from ARCHIVES.sha256");
+    let work = tempdir(&format!("datadir-{id}"));
+    let st = Command::new("tar").arg("xzf").arg(&tarball).arg("-C").arg(&work).status().unwrap();
+    assert!(st.success(), "unpacking {tarball:?}");
+    let chaindata = work.join(id).join("data").join("geth").join("chaindata");
+    assert!(chaindata.exists(), "{chaindata:?}");
+    (work, chaindata)
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    let st = Command::new("cp").arg("-R").arg(from).arg(to).status().unwrap();
+    assert!(st.success());
+}
+
+/// Like `oracle` but returns the failure instead of asserting.
+fn try_oracle(args: &[&str]) -> Result<Vec<String>, String> {
+    let out = Command::new(oracle_bin()).args(args).stdin(Stdio::null()).output().expect("running the oracle");
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).to_string());
+    }
+    Ok(String::from_utf8(out.stdout).unwrap().lines().map(|l| l.to_string()).collect())
+}
+
+/// Every account of the state trie at `root` equals the snapshot's account (after slim->full
+/// conversion), and so does every storage trie, leaf for leaf. Returns (accounts, slots).
+fn compare_with_trie(tree: &Tree, triedb: &Arc<TrieDatabase>, root: &Hash) -> (usize, usize) {
+    let mut trie = SecureTrie::new(*root, triedb.clone()).expect("state trie root present");
+    let mut tit = quorum_trie::Iterator::new(trie.node_iterator(&[]));
+    let mut sit = tree.account_iterator(root, &Hash::ZERO).unwrap();
+    let (mut accounts, mut slots) = (0, 0);
+    loop {
+        let t = tit.next();
+        let s = sit.next();
+        assert_eq!(t, s, "account count differs between trie and snapshot at {accounts}");
+        if !t {
+            break;
+        }
+        assert_eq!(tit.key, sit.hash().0.to_vec(), "account hash {accounts}");
+        let full = quorum_snapshot::full_account_rlp(&sit.account().unwrap()).unwrap();
+        assert_eq!(tit.value, full, "account {} differs", hex::encode(&tit.key));
+        accounts += 1;
+        let acct: Account = quorum_rlp::decode(&full).unwrap();
+        let sroot = Hash::from_slice(&acct.root);
+        if sroot != EMPTY_ROOT_HASH {
+            let mut st = SecureTrie::new(sroot, triedb.clone()).expect("storage trie present");
+            let mut stit = quorum_trie::Iterator::new(st.node_iterator(&[]));
+            let mut ssit = tree.storage_iterator(root, &sit.hash(), &Hash::ZERO).unwrap();
+            loop {
+                let a = stit.next();
+                let b = ssit.next();
+                assert_eq!(a, b, "slot count differs for account {}", hex::encode(&tit.key));
+                if !a {
+                    break;
+                }
+                assert_eq!(stit.key, ssit.hash().0.to_vec());
+                assert_eq!(stit.value, ssit.slot().unwrap(), "slot differs");
+                slots += 1;
+            }
+            ssit.release();
+        } else {
+            let mut ssit = tree.storage_iterator(root, &sit.hash(), &Hash::ZERO).unwrap();
+            assert!(!ssit.next(), "snapshot has storage for an account with an empty root");
+            ssit.release();
+        }
+    }
+    sit.release();
+    (accounts, slots)
+}
+
+/// The elements of an RLP list value, as raw encodings.
+fn list_elems(list: &[u8]) -> Vec<Vec<u8>> {
+    let (mut content, rest) = quorum_rlp::split_list(list).expect("list");
+    assert!(rest.is_empty());
+    let mut out = Vec::new();
+    while !content.is_empty() {
+        let (_, _, r) = quorum_rlp::split(content).expect("element");
+        out.push(content[..content.len() - r.len()].to_vec());
+        content = r;
+    }
+    out
+}
+
+/// A snapshot journal with the order Go's map iteration gave the destructs, accounts and
+/// storage entries removed (Go encodes them in random order, so the bytes of two journals of the
+/// same layers legitimately differ): per layer, the three lists sorted, storage slots sorted by key.
+fn canonical_journal(j: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut rest = j;
+    let mut values = Vec::new();
+    while !rest.is_empty() {
+        let (_, _, r) = quorum_rlp::split(rest).expect("value");
+        values.push(rest[..rest.len() - r.len()].to_vec());
+        rest = r;
+    }
+    out.extend(values.iter().take(2).cloned()); // version, disk root
+    for layer in values[2..].chunks(4) {
+        assert_eq!(layer.len(), 4, "journal layer");
+        out.push(layer[0].clone()); // root
+        for (i, list) in layer[1..].iter().enumerate() {
+            let mut elems = list_elems(list);
+            if i == 2 {
+                // storage: [hash, [keys], [vals]] with the slots sorted by key
+                elems = elems
+                    .iter()
+                    .map(|e| {
+                        let parts = list_elems(e);
+                        let keys = list_elems(&parts[1]);
+                        let vals = list_elems(&parts[2]);
+                        let mut pairs: Vec<_> = keys.into_iter().zip(vals).collect();
+                        pairs.sort();
+                        let ks: Vec<u8> = pairs.iter().flat_map(|p| p.0.clone()).collect();
+                        let vs: Vec<u8> = pairs.iter().flat_map(|p| p.1.clone()).collect();
+                        let mut c = parts[0].clone();
+                        c.extend(ks);
+                        c.extend(vs);
+                        c
+                    })
+                    .collect();
+            }
+            elems.sort();
+            out.push(elems.concat());
+        }
+    }
+    out
+}
+
+/// One Go datadir: load Go's snapshot (disk layer + journal) in Rust, compare it with the state
+/// trie leaf for leaf and with Go's own reading of it, journal it again from Rust and let Go read
+/// that. Returns a one line summary.
+fn check_go_snapshot(id: &str) -> String {
+    let (work, chaindata) = unpack_chaindata(id);
+    let go_copy = work.join("go-copy");
+    copy_dir(&chaindata, &go_copy);
+    let rs_copy = work.join("rust-copy");
+    copy_dir(&chaindata, &rs_copy);
+
+    let (db, kv) = open_ldb(&rs_copy);
+    let head_hash = rawdb::read_head_block_hash(&*kv);
+    let head_num = rawdb::read_header_number(&*kv, &head_hash).expect("head header number");
+    let head = rawdb::read_header(&*db, &head_hash, head_num).expect("head header");
+    let head_root = head.root;
+    let disk_root = rawdb::read_snapshot_root(&*kv);
+    let go_journal = rawdb::read_snapshot_journal(&*kv);
+    let mut summary = format!(
+        "{id}: head #{head_num} root {} snapshot-root {} journal {} bytes",
+        &hex::encode(head_root.0)[..8],
+        &hex::encode(disk_root.0)[..8],
+        go_journal.len()
+    );
+    assert!(disk_root != Hash::ZERO, "{id}: no snapshot root in the Go database");
+
+    // The root Go itself would load with: the head block's state root when its journal reached
+    // it, the disk layer root when the journal is gone (kill -9: Go rewinds to the disk layer).
+    let mut loaded_any = false;
+    for (label, root) in [("head", head_root), ("disk", disk_root)] {
+        let go_roots = hex::encode(root.0);
+        let go = try_oracle(&["verify", go_copy.to_str().unwrap(), &go_roots, &go_roots]);
+        let triedb = TrieDatabase::new(kv.clone());
+        let rs = Tree::new(kv.clone(), triedb.clone(), 16, root, false, false, false);
+        match (&go, &rs) {
+            (Ok(_), Ok(_)) | (Err(_), Err(_)) => {}
+            _ => panic!("{id}: loading at the {label} root: Go {:?} vs Rust {:?}", go.as_ref().map(|_| "ok"), rs.as_ref().map(|_| "ok").map_err(|e| e.to_string())),
+        }
+        let Ok(tree) = rs else {
+            summary += &format!(
+                "; {label} root: both refuse to load (Go: {})",
+                go.as_ref().err().map(|e| e.lines().last().unwrap_or("").to_string()).unwrap_or_default()
+            );
+            eprintln!("{summary}");
+            continue;
+        };
+        loaded_any = true;
+        let go = go.unwrap();
+        let rs_manifest = manifest(&tree, &[root]);
+        assert_eq!(rs_manifest, go, "{id}: Rust layer manifest differs from Go's at the {label} root");
+        // Leaf for leaf against the trie at the layer root
+        let (accounts, slots) = compare_with_trie(&tree, &triedb, &root);
+        tree.verify(&root).unwrap_or_else(|e| panic!("{id}: snapshot verify at {label} root: {e}"));
+        summary += &format!("; {label} root: {accounts} accounts/{slots} slots equal the trie and Go's manifest");
+
+        // Rust journals what it loaded; the bytes must equal what Go wrote when the root is the
+        // journalled head, and Go must read Rust's database back to the same manifest.
+        let before = rawdb::read_snapshot_journal(&*kv);
+        tree.journal(&root).unwrap();
+        let after = rawdb::read_snapshot_journal(&*kv);
+        if label == "head" && !before.is_empty() {
+            let first_diff = before.iter().zip(after.iter()).position(|(a, b)| a != b);
+            eprintln!("{id}: journal lengths go={} rust={} first differing byte {:?}", before.len(), after.len(), first_diff);
+            assert_eq!(before.len(), after.len(), "{id}: journal length");
+            assert_eq!(
+                canonical_journal(&after),
+                canonical_journal(&before),
+                "{id}: journal re-written by Rust differs from Go's journal"
+            );
+            let layers = (canonical_journal(&before).len() - 2) / 4;
+            summary += &format!(
+                "; Rust journal ({layers} diff layers) equals Go's (byte-identical: {})",
+                if after == before { "yes" } else { "only after ordering Go's map iteration" }
+            );
+        }
+        drop(tree);
+        db.close().unwrap();
+        let rs_read_by_go = work.join(format!("rust-journal-{label}"));
+        copy_dir(&rs_copy, &rs_read_by_go);
+        let again = oracle(&["verify", rs_read_by_go.to_str().unwrap(), &go_roots, &go_roots]);
+        assert_eq!(again, go, "{id}: Go's read of the Rust-written journal differs");
+        summary += "; Go reads Rust's journal";
+        // the database was closed: reopen for the next candidate root
+        let (db2, kv2) = open_ldb(&rs_copy);
+        let _ = (db2, kv2);
+        break;
+    }
+    assert!(loaded_any, "{id}: neither root loads");
+    let _ = std::fs::remove_dir_all(&work);
+    summary
+}
+
+#[test]
+fn go_datadir_snapshots() {
+    if oracle_disabled("go_datadir_snapshots") {
+        return;
+    }
+    for id in ["D2-qbft-full-snap", "D7-qbft-archive", "D3-ibft"] {
+        eprintln!("{}", check_go_snapshot(id));
+    }
+}
+
+/// D9b: the Go node was killed (kill -9) with the snapshot on, so no journal for the head was
+/// written: the journal in the database is the stale one of the previous clean shutdown. On
+/// restart Go finds the head state missing, rewinds below the snapshot disk layer (to block 2,
+/// the disk layer root belongs to block 3), persists the recovery number (3 > 2) and calls
+/// `snapshot.New(root of block 2, rebuild = true, recovery = true)`, which keeps the journal and
+/// the disk layer although the snapshot is ahead of the chain. Rust does the same on a copy; both
+/// layer stacks must agree, and Go reads what Rust journals.
+fn check_go_rewind(id: &str, want_head: u64, want_disk_block: u64) -> String {
+    let (work, chaindata) = unpack_chaindata(id);
+    let go_copy = work.join("go-copy");
+    copy_dir(&chaindata, &go_copy);
+    let rs_copy = work.join("rust-copy");
+    copy_dir(&chaindata, &rs_copy);
+    let (db, kv) = open_ldb(&rs_copy);
+
+    let disk_root = rawdb::read_snapshot_root(&*kv);
+    let head_hash = rawdb::read_head_block_hash(&*kv);
+    let head_num = rawdb::read_header_number(&*kv, &head_hash).unwrap();
+    let header_at = |n: u64| {
+        let h = rawdb::read_canonical_hash(&*db, n);
+        rawdb::read_header(&*db, &h, n).unwrap_or_else(|| panic!("{id}: header {n}"))
+    };
+    let disk_block = (0..=head_num).find(|n| header_at(*n).root == disk_root).expect("block of the disk layer root");
+    assert_eq!(disk_block, want_disk_block, "{id}: block of the snapshot disk layer");
+    let journal_head = {
+        // the head of the stale journal (the last layer's root) is what a clean shutdown left
+        let j = rawdb::read_snapshot_journal(&*kv);
+        let (_, _, r) = quorum_rlp::split(&j).unwrap();
+        let (_, _, r) = quorum_rlp::split(r).unwrap();
+        let mut rest = r;
+        let mut last_root = None;
+        while !rest.is_empty() {
+            let (_, content, r2) = quorum_rlp::split(rest).unwrap();
+            last_root = Some(Hash::from_slice(content));
+            let mut r3 = r2;
+            for _ in 0..3 {
+                r3 = quorum_rlp::split(r3).unwrap().2;
+            }
+            rest = r3;
+        }
+        last_root.expect("journal has diff layers")
+    };
+    // the chain head Go rewinds to: the state of block `want_head` is in the trie database
+    let root = header_at(want_head).root;
+    assert!(want_head < disk_block);
+    let triedb = TrieDatabase::new(kv.clone());
+    assert!(SecureTrie::new(root, triedb.clone()).is_ok(), "{id}: state of the rewound head is on disk");
+    let go_roots = hex::encode(root.0);
+    let roots_csv = format!("{},{},{}", hex::encode(disk_root.0), hex::encode(journal_head.0), go_roots);
+
+    // Without the recovery flag both refuse the stale journal (head doesn't match snapshot)
+    let go_plain = try_oracle(&["verify", go_copy.to_str().unwrap(), &go_roots, &roots_csv]);
+    let plain = Tree::new(kv.clone(), triedb.clone(), 16, root, false, false, false);
+    assert!(go_plain.is_err() && plain.is_err(), "{id}: both refuse a stale journal without recovery");
+    drop(plain);
+    // In recovery mode both keep the disk layer and every journalled diff layer
+    let go = oracle(&["verify", go_copy.to_str().unwrap(), &go_roots, &roots_csv, "recover"]);
+    let tree = Tree::new(kv.clone(), triedb.clone(), 16, root, false, true, true).expect("recovery load");
+    let rs = manifest(&tree, &[disk_root, journal_head, root]);
+    assert_eq!(rs, go, "{id}: layers in recovery mode differ from Go's");
+    assert!(rs[0].contains("accounts=") && rs[1].contains("accounts="), "{id}: disk layer and journal head are live");
+    assert!(rs[2].contains(" none"), "the rewound head has no snapshot layer");
+    // the disk layer (block 3's state) against the trie, when the trie still has that state
+    let mut compared = String::from("disk layer trie state absent: only compared with Go");
+    if SecureTrie::new(disk_root, triedb.clone()).is_ok() {
+        let (a, s) = compare_with_trie(&tree, &triedb, &disk_root);
+        tree.verify(&disk_root).unwrap();
+        compared = format!("disk layer {a} accounts/{s} slots equal the trie");
+    }
+    tree.journal(&journal_head).unwrap();
+    drop(tree);
+    db.close().unwrap();
+    let rs_read_by_go = work.join("rust-journal");
+    copy_dir(&rs_copy, &rs_read_by_go);
+    let again = oracle(&["verify", rs_read_by_go.to_str().unwrap(), &go_roots, &roots_csv, "recover"]);
+    assert_eq!(again, go, "{id}: Go's read of the Rust journal differs");
+    let _ = std::fs::remove_dir_all(&work);
+    format!(
+        "{id}: head #{head_num} state missing, rewound to #{want_head} (disk layer = block {disk_block}); both refuse the stale journal without recovery, both load the same layers with it; {compared}; Go reads Rust's journal"
+    )
+}
+
+#[test]
+fn go_datadir_kill9_rewind() {
+    if oracle_disabled("go_datadir_kill9_rewind") {
+        return;
+    }
+    eprintln!("{}", check_go_rewind("D9b-qbft-unclean-snap", 2, 3));
+}

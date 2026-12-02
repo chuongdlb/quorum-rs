@@ -390,7 +390,12 @@ func verify(a []string) {
 	db := openLdb(a[0])
 	triedb := trie.NewDatabase(db)
 	head := common.BytesToHash(hexs(a[1]))
-	snaps, err := snapshot.New(db, triedb, 16, head, false, false, false)
+	// Optional fourth argument "rebuild": regenerate the snapshot when it cannot be loaded, as
+	// core.NewBlockChain does.
+	// "recover" additionally sets the recovery flag (the chain was rewound below the snapshot).
+	rebuild := len(a) > 3 && (a[3] == "rebuild" || a[3] == "recover")
+	recover := len(a) > 3 && a[3] == "recover"
+	snaps, err := snapshot.New(db, triedb, 16, head, false, rebuild, recover)
 	must(err)
 	manifest(snaps, parseRoots(a[2]))
 	must(db.Close())
