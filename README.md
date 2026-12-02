@@ -54,7 +54,7 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 - Fixed after the first independent audit (`acceptance/AUDIT-1.md`): a list whose last element lacked fields was decoded as a shorter list where Go rejects it; 295,299 inputs now give the same accept/reject decision as Go except 25 declared cases with integers above 256 bits.
 - Go `*big.Int` fields (header, transaction, receipt, chain config) are 256-bit here; larger values fail at decode instead of later. A nil big integer is zero.
 - Go's nil-versus-empty slice distinction is lost (a nil log list serialises as `[]`, Go prints `null`).
-- Private-state receipts are iterated in sorted order; Go's map order is random.
+- Receipts of multiple private states and the snapshot journal are written in sorted order; Go writes them in its random map order (two Go imports of the same chain already differ from each other). Go decodes and loads the Rust-written values.
 - Some decode error texts differ where Go prints reflection type names (`ExtractIstanbulExtra`, `ExtractQBFTExtra`, TOML/JSON syntax errors).
 - RLP decoding into `String` is lossy for non-UTF-8 bytes (use byte types where it matters).
 - Not ported: `Block.String()`, `Bloom.Big`, `common/compiler` (solc wrapper), blake2b hash constructors, `signature_nocgo.go`, ECIES on P-256/384/521, the HTTP/TLS client helpers of `common/http`, `fdlimit` on Windows.
@@ -65,12 +65,12 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 - Private transaction client: one HTTP connection per request; the end-to-end path through the EVM is not tested yet; checked against a mock transaction manager, not real Tessera.
 - Trie: metrics and parallel hashing omitted; the sync bloom filter uses a different (in-memory only) hash scheme.
 - LevelDB: the store is vendored C++ LevelDB 1.22 patched to stay goleveldb-compatible; `Stat` supports a subset of properties. The Go/Rust lock exclusion is proven on macOS only; the Linux path is written but has never been compiled or run.
-- Go data compatibility: `acceptance/compat` holds 11 data directories built with the Go binary (clique with 10,122 frozen blocks, QBFT, IBFT, raft, private transactions, multiple private states, archive, kill -9 cases, keystore + transaction journal) and a check that a candidate node must pass on each. No Rust node exists yet to run it; so far only crate-level tests read these directories (state, genesis, keystore).
+- Go data compatibility: `acceptance/compat` holds 11 data directories built with the Go binary (clique with 10,122 frozen blocks, QBFT, IBFT, raft, private transactions, multiple private states, archive, kill -9 cases, keystore + transaction journal). Second independent audit (`acceptance/AUDIT-2.md`, at commit c7f2fd7): every chain of the 11 directories was re-executed block by block through the Rust blockchain code with the real consensus engine into a fresh database; for the 10 smaller ones the result equals the database Go builds from the same blocks key by key (public and private state, receipts, lookups), Go reads it back identically and re-exports the same bytes; the 100,150-block clique chain imported fully, its comparison is reported separately in the audit. A chain with privacy marker transactions, a 4-validator QBFT chain with a validator contract, a reorg, a side chain and two rewinds gave the same result. The read-only Rust node passes the read phases of the check on 10 directories (raft not yet). The phases in which the Rust node extends the chain have not been run: block production is in progress.
 
-Footprint criterion: **not met yet.** There is no runnable node. Measurements so far were taken
-by the porting agents on a heavily loaded machine (load average 25 to 90), so they are raw
-medians of 5 runs, not verdicts; they must be redone on a quiet machine with the acceptance
-harness.
+Footprint criterion: **not met yet, and not measured on a node.** The node cannot yet produce
+blocks or sync, so the node workloads have no Rust numbers. Measurements so far were taken by
+the porting agents on a heavily loaded machine (load average 25 to 90), so they are raw medians
+of 5 runs, not verdicts; they must be redone on a quiet machine with the acceptance harness.
 
 | Workload | CPU vs Go | Peak memory vs Go | Target 0.50 |
 |---|---|---|---|
