@@ -243,6 +243,18 @@ pub fn geth(f: &Flags) -> i32 {
     if let Some(list) = &f.unlock {
         unlock_accounts(&node, f, list);
     }
+    // Start auxiliary services if enabled
+    if cfg.eth.mine {
+        // Mining only makes sense if a full Ethereum node is running
+        if cfg.eth.sync_mode == "light" {
+            fatal("Light clients do not support mining");
+        }
+        // Set the gas price to the limits from the CLI and start mining
+        eth.tx_pool.set_gas_price(cfg.eth.miner_gas_price);
+        if let Err(e) = eth.start_mining(cfg.eth.miner_threads) {
+            fatal(format!("Failed to start mining: {e}"));
+        }
+    }
     // wait for SIGINT / SIGTERM
     wait_for_signal(sigfd);
     log::info!("Got interrupt, shutting down...");
@@ -257,7 +269,7 @@ pub fn geth(f: &Flags) -> i32 {
 }
 
 /// The flags that are parsed (so that command lines and configs of the Go node are accepted)
-/// but have no effect in this port: there is no miner, raft, permissioning or chain sync yet.
+/// but have no effect in this port: there is no raft, permissioning or chain sync yet.
 fn warn_unported_flags(f: &Flags, cfg: &crate::config::GethConfig) {
     let mut names: Vec<&str> = Vec::new();
     let mut add = |on: bool, n: &'static str| {
@@ -265,14 +277,12 @@ fn warn_unported_flags(f: &Flags, cfg: &crate::config::GethConfig) {
             names.push(n)
         }
     };
-    add(f.mine.unwrap_or(false) || cfg.eth.mine, "--mine");
-    add(f.miner_threads.is_some() || f.miner_etherbase.is_some() || f.miner_gasprice.is_some() || f.miner_gastarget.is_some() || f.miner_gaslimit.is_some() || f.miner_recommit.is_some() || f.miner_extradata.is_some() || f.miner_noverify.is_some(), "--miner.*");
     add(f.raft.unwrap_or(false) || cfg.eth.raft_mode, "--raft*");
     add(f.permissioned.unwrap_or(false), "--permissioned");
     add(f.emitcheckpoints.unwrap_or(false), "--emitcheckpoints");
     add(f.exitwhensynced.unwrap_or(false), "--exitwhensynced");
     if !names.is_empty() {
-        log::warn!("Ignoring flags that are not supported by this node (no miner, raft, permissioning or chain sync): {}", names.join(" "));
+        log::warn!("Ignoring flags that are not supported by this node (no raft, permissioning or chain sync): {}", names.join(" "));
     }
 }
 

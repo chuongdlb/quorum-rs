@@ -10,6 +10,7 @@ pub mod gasprice;
 pub mod eth_api;
 pub mod filters;
 pub mod marshal;
+pub mod miner_api;
 pub mod pool_api;
 pub mod tracers;
 pub mod tx_api;

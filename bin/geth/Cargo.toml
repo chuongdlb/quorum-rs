@@ -23,6 +23,7 @@ quorum-crypto = { path = "../../crates/crypto" }
 quorum-ethapi = { path = "../../crates/ethapi" }
 quorum-ethdb = { path = "../../crates/ethdb" }
 quorum-istanbul = { path = "../../crates/istanbul" }
+quorum-miner = { path = "../../crates/miner" }
 quorum-node = { path = "../../crates/node" }
 quorum-p2p = { path = "../../crates/p2p" }
 quorum-params = { path = "../../crates/params" }

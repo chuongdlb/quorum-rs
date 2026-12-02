@@ -8,11 +8,14 @@ use quorum_core::blockchain::{BlockChain, CacheConfig};
 use quorum_core::config::QuorumChainConfig;
 use quorum_core::genesis::{setup_genesis_block_with_override, Genesis, SetupError};
 use quorum_core::tx_pool::TxPool;
-use quorum_ethapi::chain_backend::{ChainBackend, ChainBackendConfig, CoreTxPool};
+use quorum_ethapi::chain_backend::{ChainBackend, ChainBackendConfig, CoreTxPool, PendingProvider};
 use quorum_ethdb::{rawdb, Database};
 use quorum_node::{Error as NodeError, Lifecycle, Node};
+use quorum_miner::{EngineSet, IsLocalBlock, Miner};
 use quorum_params::ChainConfig;
+use quorum_common::{Address, U256};
 use std::any::Any;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 /// The consensus engine of the chain with the handles the node needs later.
@@ -20,6 +23,8 @@ pub struct Consensus {
     pub engine: Arc<dyn Engine>,
     pub istanbul: Option<Arc<quorum_istanbul::istanbul_backend::IstanbulBackend>>,
     pub clique: Option<quorum_clique::Clique>,
+    /// the ethash engine (a faker for Quorum chains), the only engine with mining threads
+    pub ethash: Option<Arc<Ethash>>,
 }
 
 /// Go `ethconfig.CreateConsensusEngine`.
@@ -29,7 +34,7 @@ pub fn create_consensus_engine(node: &Node, chain_config: &mut ChainConfig, cfg:
     if let Some(c) = &mut chain_config.clique {
         c.allowed_future_block_time = cfg.allowed_future_block_time;
         let clique = quorum_clique::Clique::new(c, db);
-        return Consensus { engine: Arc::new(clique.clone()), istanbul: None, clique: Some(clique) };
+        return Consensus { engine: Arc::new(clique.clone()), istanbul: None, clique: Some(clique), ethash: None };
     }
     let mut icfg = IstanbulConfig::default();
     if let Some(v) = cfg.istanbul_request_timeout {
@@ -48,7 +53,7 @@ pub fn create_consensus_engine(node: &Node, chain_config: &mut ChainConfig, cfg:
             Arc::new(|backend, config| quorum_istanbul::ibft_core::new(backend, config) as Arc<dyn quorum_istanbul::Core>),
             Arc::new(|backend, config| quorum_istanbul::qbft_core::new(backend, config) as Arc<dyn quorum_istanbul::Core>),
         );
-        Consensus { engine: b.clone(), istanbul: Some(b), clique: None }
+        Consensus { engine: b.clone(), istanbul: Some(b), clique: None, ethash: None }
     };
     let set_bft = |icfg: &mut IstanbulConfig, b: &quorum_params::BFTConfig| {
         if b.block_period_seconds != 0 {
@@ -150,7 +155,7 @@ pub fn create_consensus_engine(node: &Node, chain_config: &mut ChainConfig, cfg:
     // consensus engine, use the consensus with the lightest overhead
     let engine: Arc<Ethash> = Ethash::new_full_faker();
     engine.set_threads(-1); // Disable CPU Mining
-    Consensus { engine, istanbul: None, clique: None }
+    Consensus { engine: engine.clone(), istanbul: None, clique: None, ethash: Some(engine) }
 }
 
 /// Go `Ethereum`.
@@ -163,7 +168,70 @@ pub struct Ethereum {
     pub tx_pool: Arc<TxPool>,
     pub backend: Arc<ChainBackend>,
     pub node: Arc<Node>,
+    pub miner: Arc<Miner>,
+    /// `s.etherbase`
+    etherbase: Arc<Mutex<Address>>,
+    /// `s.gasPrice`
+    gas_price: Mutex<U256>,
     closed: Mutex<bool>,
+}
+
+/// The `miner.Backend` of the Ethereum service.
+struct MinerBackend {
+    chain: Arc<BlockChain>,
+    pool: Arc<TxPool>,
+    db: Arc<dyn Database>,
+}
+
+impl quorum_miner::Backend for MinerBackend {
+    fn blockchain(&self) -> Arc<BlockChain> {
+        self.chain.clone()
+    }
+    fn tx_pool(&self) -> Arc<TxPool> {
+        self.pool.clone()
+    }
+    fn chain_db(&self) -> Arc<dyn Database> {
+        self.db.clone()
+    }
+}
+
+/// The miner's pending block as the API backend's `PendingProvider`.
+struct MinerPending(Arc<Miner>);
+
+impl PendingProvider for MinerPending {
+    fn pending_block(&self) -> Option<Arc<quorum_types::Block>> {
+        self.0.pending_block()
+    }
+    fn pending(&self, psi: &quorum_types::PrivateStateIdentifier) -> Option<(Arc<quorum_types::Block>, Rc<quorum_state::StateDb>, Rc<quorum_state::StateDb>)> {
+        self.0.pending(psi)
+    }
+    fn subscribe_pending_logs_event(&self) -> Option<quorum_ethapi::backend::Sub<Vec<quorum_types::Log>>> {
+        Some(self.0.subscribe_pending_logs())
+    }
+}
+
+/// Go `makeExtraData`.
+fn make_extra_data(extra: &[u8], is_quorum: bool) -> Vec<u8> {
+    let mut extra = extra.to_vec();
+    if extra.is_empty() {
+        // create default extradata
+        let version = quorum_params::VERSION_MAJOR << 16 | quorum_params::VERSION_MINOR << 8 | quorum_params::VERSION_PATCH;
+        let mut out = Vec::new();
+        quorum_rlp::encode_list(&mut out, |o| {
+            use quorum_rlp::Encodable;
+            (version as u64).rlp_append(o);
+            "geth".rlp_append(o);
+            format!("rustc{}", env!("CARGO_PKG_VERSION")).rlp_append(o);
+            std::env::consts::OS.rlp_append(o);
+        });
+        extra = out;
+    }
+    let limit = quorum_params::get_maximum_extra_data_size(is_quorum);
+    if extra.len() as u64 > limit {
+        log::warn!("Miner extra data exceed limit extra={} limit={}", quorum_common::hexutil::encode(&extra), limit);
+        extra = Vec::new();
+    }
+    extra
 }
 
 fn err<E: std::fmt::Display>(e: E) -> NodeError {
@@ -289,16 +357,63 @@ impl Ethereum {
             gpo: config.gpo.clone(),
             miner_gas_price: config.miner_gas_price,
         };
-        let backend = ChainBackend::new(blockchain.clone(), chain_db.clone(), node.account_manager_arc(), backend_cfg).with_tx_pool(Arc::new(CoreTxPool(tx_pool.clone())));
-        Ok(Arc::new(Ethereum { config, chain_db, chain_config, consensus, blockchain, tx_pool, backend: Arc::new(backend), node: node.clone(), closed: Mutex::new(false) }))
+        // the miner
+        let etherbase = Arc::new(Mutex::new(config.etherbase.unwrap_or_default()));
+        let is_local_block: IsLocalBlock = {
+            let engine = consensus.engine.clone();
+            let etherbase = etherbase.clone();
+            let locals = config.tx_pool.locals.clone();
+            Arc::new(move |block: &quorum_types::Block| {
+                let author = match engine.author(&block.header()) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        log::warn!("Failed to retrieve block author number={} hash={} err={}", block.number(), block.hash().hex(), e);
+                        return false;
+                    }
+                };
+                // Check whether the given address is etherbase.
+                if author == *etherbase.lock().unwrap() {
+                    return true;
+                }
+                // Check whether the given address is specified by `txpool.local` CLI flag.
+                locals.contains(&author)
+            })
+        };
+        let engines = EngineSet {
+            engine: consensus.engine.clone(),
+            istanbul: consensus.istanbul.clone().map(|b| b as Arc<dyn quorum_consensus::Istanbul>),
+            handler: consensus.istanbul.clone().map(|b| b as Arc<dyn quorum_consensus::Handler>),
+        };
+        let miner_cfg = quorum_miner::Config {
+            etherbase: config.etherbase.unwrap_or_default(),
+            notify: Vec::new(),
+            notify_full: false,
+            extra_data: config.miner_extra_data.clone(),
+            gas_floor: config.miner_gas_floor,
+            gas_ceil: config.miner_gas_ceil,
+            gas_price: config.miner_gas_price,
+            recommit: config.miner_recommit,
+            noverify: config.miner_noverify,
+            allowed_future_block_time: config.allowed_future_block_time,
+        };
+        let miner = Arc::new(Miner::new(&MinerBackend { chain: blockchain.clone(), pool: tx_pool.clone(), db: chain_db.clone() }, miner_cfg, chain_config.clone(), engines, Some(is_local_block)));
+        if let Err(e) = miner.set_extra(&make_extra_data(&config.miner_extra_data, blockchain.config().is_quorum)) {
+            log::error!("Failed to set the miner extra data err={}", e);
+        }
+        let backend = ChainBackend::new(blockchain.clone(), chain_db.clone(), node.account_manager_arc(), backend_cfg)
+            .with_tx_pool(Arc::new(CoreTxPool(tx_pool.clone())))
+            .with_pending(Arc::new(MinerPending(miner.clone())));
+        let gas_price = Mutex::new(config.miner_gas_price);
+        Ok(Arc::new(Ethereum { config, chain_db, chain_config, consensus, blockchain, tx_pool, backend: Arc::new(backend), node: node.clone(), miner, etherbase, gas_price, closed: Mutex::new(false) }))
     }
 
     /// Go `Ethereum.APIs`: the RPC APIs of the service.
-    pub fn apis(&self) -> Vec<quorum_rpc::Api> {
+    pub fn apis(self: &Arc<Self>) -> Vec<quorum_rpc::Api> {
         let backend: Arc<dyn quorum_ethapi::backend::Backend> = self.backend.clone();
         let mut apis = quorum_ethapi::get_apis(backend, std::time::Duration::from_secs(5 * 60));
         // Append any APIs exposed explicitly by the consensus engine
         apis.extend(self.consensus.engine.apis(self.blockchain.clone()));
+        apis.extend(quorum_ethapi::miner_api::miner_apis(self.clone()));
         let server = self.node.server();
         let handle = self.node.runtime_handle();
         apis.push(quorum_ethapi::net_api(
@@ -316,6 +431,109 @@ impl Ethereum {
     }
 }
 
+impl Ethereum {
+    /// Go `Ethereum.Etherbase`.
+    pub fn etherbase(&self) -> Result<Address, String> {
+        let eb = *self.etherbase.lock().unwrap();
+        if eb != Address::default() {
+            return Ok(eb);
+        }
+        if let Some(w) = self.node.account_manager().wallets().first() {
+            if let Some(a) = w.accounts().first() {
+                *self.etherbase.lock().unwrap() = a.address;
+                log::info!("Etherbase automatically configured address={:x}", a.address);
+                return Ok(a.address);
+            }
+        }
+        Err("etherbase must be explicitly specified".into())
+    }
+
+    /// Go `Ethereum.StartMining`.
+    pub fn start_mining(&self, threads: i64) -> Result<(), String> {
+        // Update the thread count within the consensus engine
+        if let Some(e) = &self.consensus.ethash {
+            log::info!("Updated mining threads threads={}", threads);
+            e.set_threads(if threads == 0 { -1 } else { threads }); // Disable the miner from within
+        }
+        // If the miner was not running, initialize it
+        if !self.miner.mining() {
+            // Propagate the initial price point to the transaction pool
+            let price = *self.gas_price.lock().unwrap();
+            self.tx_pool.set_gas_price(price);
+
+            // Configure the local mining address
+            let eb = self.etherbase().map_err(|e| {
+                log::error!("Cannot start mining without etherbase err={}", e);
+                format!("etherbase missing: {e}")
+            })?;
+            if let Some(clique) = &self.consensus.clique {
+                let account = quorum_accounts::Account { address: eb, url: Default::default() };
+                let wallet = self.node.account_manager().find(&account).map_err(|e| {
+                    log::error!("Etherbase account unavailable locally err={}", e);
+                    format!("signer missing: {e}")
+                })?;
+                let sign: quorum_clique::SignerFn = Arc::new(move |addr, mime, data| {
+                    let account = quorum_accounts::Account { address: *addr, url: Default::default() };
+                    wallet.sign_data(&account, mime, data).map_err(|e| quorum_consensus::Error::msg(e.to_string()))
+                });
+                clique.authorize(eb, sign);
+            }
+            // If mining is started, we can disable the transaction rejection mechanism
+            // introduced to speed sync times (there is no handler yet that rejects them).
+            self.miner.start(eb);
+        }
+        Ok(())
+    }
+
+    /// Go `Ethereum.StopMining`.
+    pub fn stop_mining(&self) {
+        // Update the thread count within the consensus engine
+        if let Some(e) = &self.consensus.ethash {
+            e.set_threads(-1);
+        }
+        // Stop the block creating itself
+        self.miner.stop();
+    }
+}
+
+impl quorum_ethapi::miner_api::MinerControl for Ethereum {
+    fn etherbase(&self) -> Result<Address, String> {
+        Ethereum::etherbase(self)
+    }
+    fn hashrate(&self) -> u64 {
+        self.consensus.ethash.as_ref().map_or(0, |e| e.hashrate() as u64)
+    }
+    fn is_mining(&self) -> bool {
+        self.miner.mining()
+    }
+    fn start_mining(&self, threads: i64) -> Result<(), String> {
+        Ethereum::start_mining(self, threads)
+    }
+    fn stop_mining(&self) {
+        Ethereum::stop_mining(self)
+    }
+    fn set_extra(&self, extra: &[u8]) -> Result<(), String> {
+        self.miner.set_extra(extra)
+    }
+    fn set_gas_price(&self, price: U256) {
+        *self.gas_price.lock().unwrap() = price;
+        self.tx_pool.set_gas_price(price);
+    }
+    fn set_etherbase(&self, addr: Address) -> bool {
+        // Quorum: istanbul, clique and raft do not allow it
+        if self.consensus.istanbul.is_some() || self.consensus.clique.is_some() || self.config.raft_mode {
+            log::error!("Cannot set etherbase with selected consensus mechanism");
+            return false;
+        }
+        *self.etherbase.lock().unwrap() = addr;
+        self.miner.set_etherbase(addr);
+        true
+    }
+    fn set_recommit_interval_ms(&self, ms: i64) {
+        self.miner.set_recommit_interval(std::time::Duration::from_millis(ms.max(0) as u64));
+    }
+}
+
 impl Lifecycle for Ethereum {
     fn start(&self) -> Result<(), NodeError> {
         Ok(())
@@ -328,6 +546,7 @@ impl Lifecycle for Ethereum {
             return Ok(());
         }
         *closed = true;
+        self.miner.close();
         self.tx_pool.stop();
         self.blockchain.stop();
         let _ = self.consensus.engine.close();

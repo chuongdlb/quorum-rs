@@ -1,0 +1,22 @@
+[package]
+name = "quorum-miner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Port of GoQuorum miner: block creation (worker), pending state and the unconfirmed block set"
+
+[dependencies]
+quorum-common.workspace = true
+quorum-ethdb = { path = "../ethdb" }
+quorum-types = { path = "../types" }
+quorum-params = { path = "../params" }
+quorum-state = { path = "../state" }
+quorum-vm = { path = "../vm" }
+quorum-core = { path = "../core" }
+quorum-consensus = { path = "../consensus" }
+quorum-trie = { path = "../trie" }
+log = "0.4"
+
+[dev-dependencies]
+quorum-clique = { path = "../clique" }
+quorum-crypto = { path = "../crypto" }
