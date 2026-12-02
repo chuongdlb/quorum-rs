@@ -51,7 +51,7 @@ pub(crate) struct DgramPipe {
 }
 
 impl DgramPipe {
-    fn new() -> Arc<DgramPipe> {
+    pub(crate) fn new() -> Arc<DgramPipe> {
         Arc::new(DgramPipe { st: Mutex::new((VecDeque::new(), false)), notify: Notify::new(), closing: Signal::new() })
     }
 
@@ -77,14 +77,18 @@ impl DgramPipe {
 }
 
 impl DgramPipe {
+    pub(crate) fn queue_len(&self) -> usize {
+        self.st.lock().unwrap().0.len()
+    }
+
     /// Like `UdpTest::wait_packet_out`, for use without a `UdpTest`: `None` once closed.
-    pub(crate) async fn receive_packet(&self) -> Option<(Packet, SocketAddr, Vec<u8>)> {
+    pub(crate) async fn receive_packet(&self) -> Result<Option<(Packet, SocketAddr, Vec<u8>)>, DiscError> {
         match self.receive().await {
-            Err(DiscError::Closed) => None,
-            Err(e) => panic!("packet receive error: {e}"),
+            Err(DiscError::Closed) => Ok(None),
+            Err(e) => Err(e),
             Ok((to, data)) => {
                 let (p, _, hash) = v4wire::decode(&data).unwrap_or_else(|e| panic!("sent packet decode error: {}", e.err));
-                Some((p, to, hash))
+                Ok(Some((p, to, hash)))
             }
         }
     }

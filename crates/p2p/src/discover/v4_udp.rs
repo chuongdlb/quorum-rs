@@ -369,7 +369,12 @@ impl UdpV4 {
         let t = self.clone();
         let q: QueryFunc = Arc::new(move |n: DNode| {
             let t = t.clone();
-            Box::pin(async move { t.findnode(n.id(), n.addr(), target_key).await })
+            Box::pin(async move {
+                match t.findnode(n.id(), n.addr(), target_key).await {
+                    Ok(r) => (r, None),
+                    Err(e) => (vec![], Some(e)),
+                }
+            })
         });
         Lookup::new(ctx, self.tab().clone(), target, q)
     }

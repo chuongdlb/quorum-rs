@@ -12,7 +12,9 @@ use tokio::sync::mpsc;
 pub(crate) const MAX_FINDNODE_FAILURES: i32 = 5; // nodes exceeding this limit are dropped
 
 /// Go `queryFunc`.
-pub(crate) type QueryFunc = Arc<dyn Fn(DNode) -> BoxFuture<'static, Result<Vec<DNode>, DiscError>> + Send + Sync>;
+/// Go `queryfunc`: returns the nodes found and the error (Go returns both; the nodes may be a
+/// partial result when the error is set).
+pub(crate) type QueryFunc = Arc<dyn Fn(DNode) -> BoxFuture<'static, (Vec<DNode>, Option<DiscError>)> + Send + Sync>;
 
 /// Go `lookup`: performs a network search for nodes close to the given target. It approaches
 /// the target by querying nodes that are closer to it on each iteration. The given target does
@@ -141,30 +143,18 @@ impl Lookup {
 /// Go `lookup.query`.
 async fn query(tab: Table, q: QueryFunc, n: DNode, reply: mpsc::UnboundedSender<Vec<DNode>>) {
     let mut fails = tab.db().find_fails(&n.id(), n.ip());
-    let r = q(n.clone()).await;
-    let nodes: Vec<DNode>;
-    match r {
-        Err(DiscError::Closed) => {
-            // Avoid recording failures on shutdown.
-            let _ = reply.send(vec![]);
-            return;
-        }
-        Err(e) => {
-            nodes = vec![];
-            handle_failure(&tab, &n, &mut fails, &e.to_string());
-        }
-        Ok(r) if r.is_empty() => {
-            nodes = r;
-            handle_failure(&tab, &n, &mut fails, "");
-        }
-        Ok(r) => {
-            nodes = r;
-            if fails > 0 {
-                // Reset failure counter because it counts _consecutive_ failures.
-                let _ = tab.db().update_find_fails(&n.id(), n.ip(), 0);
-            }
-        }
+    let (r, err) = q(n.clone()).await;
+    if err == Some(DiscError::Closed) {
+        // Avoid recording failures on shutdown.
+        let _ = reply.send(vec![]);
+        return;
+    } else if r.is_empty() {
+        handle_failure(&tab, &n, &mut fails, &err.map(|e| e.to_string()).unwrap_or_default());
+    } else if fails > 0 {
+        // Reset failure counter because it counts _consecutive_ failures.
+        let _ = tab.db().update_find_fails(&n.id(), n.ip(), 0);
     }
+    let nodes = r;
 
     // Grab as many nodes as possible. Some of them might not be alive anymore, but we'll add
     // them to the replacements table to also give them a chance to become live.

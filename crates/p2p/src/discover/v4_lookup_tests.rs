@@ -130,6 +130,24 @@ impl PreminedTestnet {
         (0..self.dists[d].len()).map(|i| node_to_rpc(&DNode::wrap(&self.node(d, i)))).collect()
     }
 
+    /// Go `neighborsAtDistances`.
+    pub fn neighbors_at_distances(&self, base: &Node, distances: &[usize], elems: usize) -> Vec<Node> {
+        let mut result = vec![];
+        for d in 0..self.dists.len() {
+            for i in 0..self.dists[d].len() {
+                let n = self.node(d, i);
+                let dd = log_dist(&base.id(), &n.id());
+                if distances.contains(&(dd as usize)) {
+                    result.push(n);
+                    if result.len() >= elems {
+                        return result;
+                    }
+                }
+            }
+        }
+        result
+    }
+
     pub fn closest(&self, n: usize) -> Vec<Node> {
         let mut nodes = vec![];
         for d in 0..self.dists.len() {
@@ -167,7 +185,12 @@ pub(crate) fn check_nodes_equal(got: &[Node], want: &[Node]) -> Result<(), Strin
 /// Go `serveTestnet`. Returns when the pipe is closed.
 pub(crate) async fn serve_testnet(pipe: Arc<DgramPipe>, udp: UdpV4, testnet: Arc<PreminedTestnet>) {
     loop {
-        let Some((p, to, hash)) = pipe.receive_packet().await else { return };
+        // Like Go's waitPacketOut, a receive timeout is an error but the loop carries on.
+        let (p, to, hash) = match pipe.receive_packet().await {
+            Ok(Some(r)) => r,
+            Ok(None) => return,
+            Err(_) => continue,
+        };
         let (n, key) = testnet.node_by_addr(&to);
         match p {
             Packet::Ping(_) => {
@@ -185,7 +208,7 @@ pub(crate) async fn serve_testnet(pipe: Arc<DgramPipe>, udp: UdpV4, testnet: Arc
 
 /// Go `checkLookupResults`: verifies that the results of a lookup are the closest nodes to the
 /// testnet's target.
-fn check_lookup_results(tn: &PreminedTestnet, results: &[Node]) {
+pub(crate) fn check_lookup_results(tn: &PreminedTestnet, results: &[Node]) {
     let wrapped: Vec<DNode> = results.iter().map(DNode::wrap).collect();
     assert!(!has_duplicates(&wrapped), "result set contains duplicate entries");
     assert!(sorted_by_distance_to(&tn.target.id(), &wrapped), "result set not sorted by distance to target");

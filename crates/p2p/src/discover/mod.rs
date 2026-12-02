@@ -5,6 +5,7 @@ pub mod ntp;
 pub mod table;
 pub mod v4_udp;
 pub mod v4wire;
+pub mod v5_udp;
 pub mod v5wire;
 
 mod node;
@@ -15,10 +16,13 @@ mod table_tests;
 mod v4_udp_tests;
 #[cfg(test)]
 mod v4_lookup_tests;
+#[cfg(test)]
+mod v5_udp_tests;
 
 pub use node::DNode;
 pub use table::Table;
 pub use v4_udp::{listen_v4, UdpV4};
+pub use v5_udp::{listen_v5, TalkRequestHandler, UdpV5};
 
 use crate::enode::Node;
 use crate::enr::IdentityScheme;
@@ -231,5 +235,20 @@ impl IdentityScheme for ValidSchemes {
 
     fn node_addr(&self, r: &crate::enr::Record) -> Option<Vec<u8>> {
         crate::enode::valid_schemes().node_addr(r)
+    }
+}
+
+/// `enode.ValidSchemesForTesting` (also accepts the "null" scheme) as an owned value.
+#[cfg(test)]
+pub struct ValidSchemesForTesting;
+
+#[cfg(test)]
+impl IdentityScheme for ValidSchemesForTesting {
+    fn verify(&self, r: &crate::enr::Record, sig: &[u8]) -> Result<(), crate::enr::Error> {
+        crate::enode::valid_schemes_for_testing().verify(r, sig)
+    }
+
+    fn node_addr(&self, r: &crate::enr::Record) -> Option<Vec<u8>> {
+        crate::enode::valid_schemes_for_testing().node_addr(r)
     }
 }

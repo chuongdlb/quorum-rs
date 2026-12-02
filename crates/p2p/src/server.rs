@@ -7,7 +7,7 @@
 
 use crate::conn::{Addr, Conn, ConnFlag, NetConn, INBOUND_CONN, TRUSTED_CONN};
 use crate::dial::{self, DialConfig, DialScheduler, DialSetupFunc, NodeDialer, NodeResolver, TcpDialer, DEFAULT_MAX_PENDING_PEERS, INBOUND_THROTTLE_TIME};
-use crate::discover::{self, listen_v4, TokioUdp, UdpConn, UdpV4};
+use crate::discover::{self, listen_v4, ReadPacket, TokioUdp, UdpConn, UdpV4, UdpV5};
 use crate::enode::{new_v4, FairMix, LocalNode, Node, NodeIterator, DB, ID};
 use crate::enr;
 use crate::event::{Feed, Subscription};
@@ -167,6 +167,7 @@ pub(crate) struct Started {
     local_node: Arc<LocalNode>,
     nodedb: Arc<DB>,
     ntab: Option<UdpV4>,
+    disc_v5: Option<UdpV5>,
     discmix: Arc<FairMix>,
     dialsched: DialScheduler,
     our_handshake: ProtoHandshake,
@@ -259,6 +260,41 @@ pub async fn listen_tcp(addr: &str) -> std::io::Result<Arc<dyn Listener>> {
     Ok(Arc::new(TcpListener { l, closed: Signal::new() }))
 }
 
+/// Go `sharedUDPConn`: implements a shared connection. Write sends messages to the underlying
+/// connection while read returns messages that were found unprocessable and sent to the
+/// unhandled channel by the primary listener.
+struct SharedUdpConn {
+    conn: Arc<dyn UdpConn>,
+    unhandled: tokio::sync::Mutex<mpsc::Receiver<ReadPacket>>,
+}
+
+impl UdpConn for SharedUdpConn {
+    fn read_from_udp<'a>(&'a self, buf: &'a mut [u8]) -> BoxFuture<'a, std::io::Result<(usize, SocketAddr)>> {
+        Box::pin(async move {
+            match self.unhandled.lock().await.recv().await {
+                Some(packet) => {
+                    let l = packet.data.len().min(buf.len());
+                    buf[..l].copy_from_slice(&packet.data[..l]);
+                    Ok((l, packet.addr))
+                }
+                None => Err(std::io::Error::other("connection was closed")),
+            }
+        })
+    }
+
+    fn write_to_udp<'a>(&'a self, b: &'a [u8], addr: SocketAddr) -> BoxFuture<'a, std::io::Result<usize>> {
+        self.conn.write_to_udp(b, addr)
+    }
+
+    fn close(&self) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn local_addr(&self) -> SocketAddr {
+        self.conn.local_addr()
+    }
+}
+
 async fn bind_udp(addr: &str) -> std::io::Result<TokioUdp> {
     let mut last = None;
     for sa in resolve_listen_addr(addr).await? {
@@ -331,6 +367,11 @@ impl Server {
     /// Go `DiscV5`-less accessor for the discovery v4 table.
     pub fn discovery_v4(&self) -> Option<UdpV4> {
         self.started().and_then(|s| s.ntab.clone())
+    }
+
+    /// Go `Server.DiscV5`: the discovery v5 transport, if enabled.
+    pub fn disc_v5(&self) -> Option<UdpV5> {
+        self.started().and_then(|s| s.disc_v5.clone())
     }
 
     async fn do_peer_op<R: Send + 'static>(&self, f: impl FnOnce(&mut PeerMap) -> R + Send + 'static) -> Option<R> {
@@ -592,15 +633,13 @@ impl Server {
             }
         }
         let mut ntab: Option<UdpV4> = None;
+        let mut disc_v5: Option<UdpV5> = None;
         // Don't listen on UDP endpoint if DHT is disabled.
         if !cfg.no_discovery || cfg.discovery_v5 {
-            if cfg.discovery_v5 {
-                return Err(Error::msg("discovery v5 is not supported by this build"));
-            }
             // Go updates ListenAddr with the bound TCP address before this point, so UDP uses
             // the same port.
-            let conn = capture_err(bind_udp(&listen_addr).await)?;
-            let realaddr = UdpConn::local_addr(&conn);
+            let conn: Arc<dyn UdpConn> = Arc::new(capture_err(bind_udp(&listen_addr).await)?);
+            let realaddr = UdpConn::local_addr(&*conn);
             crate::log::debug("UDP listener up", &[("addr", realaddr.to_string())]);
             if let Some(n) = &cfg.nat {
                 if !realaddr.ip().is_loopback() {
@@ -614,15 +653,37 @@ impl Server {
             ln.set_fallback_udp(realaddr.port());
 
             // Discovery V4
-            let dcfg = discover::Config {
-                private_key: Some(key.clone()),
-                net_restrict: cfg.net_restrict.clone(),
-                bootnodes: cfg.bootstrap_nodes.clone(),
-                ..Default::default()
-            };
-            let t = listen_v4(Arc::new(conn), ln.clone(), dcfg).map_err(Error::msg)?;
-            discmix.add_source(t.random_nodes());
-            ntab = Some(t);
+            let mut sconn: Option<Arc<dyn UdpConn>> = None;
+            if !cfg.no_discovery {
+                let mut unhandled = None;
+                if cfg.discovery_v5 {
+                    let (tx, rx) = tokio::sync::mpsc::channel(100);
+                    unhandled = Some(tx);
+                    sconn = Some(Arc::new(SharedUdpConn { conn: conn.clone(), unhandled: tokio::sync::Mutex::new(rx) }));
+                }
+                let dcfg = discover::Config {
+                    private_key: Some(key.clone()),
+                    net_restrict: cfg.net_restrict.clone(),
+                    bootnodes: cfg.bootstrap_nodes.clone(),
+                    unhandled,
+                    ..Default::default()
+                };
+                let t = listen_v4(conn.clone(), ln.clone(), dcfg).map_err(Error::msg)?;
+                discmix.add_source(t.random_nodes());
+                ntab = Some(t);
+            }
+
+            // Discovery V5
+            if cfg.discovery_v5 {
+                let dcfg = discover::Config {
+                    private_key: Some(key.clone()),
+                    net_restrict: cfg.net_restrict.clone(),
+                    bootnodes: cfg.bootstrap_nodes_v5.clone(),
+                    ..Default::default()
+                };
+                let c5 = sconn.unwrap_or(conn.clone());
+                disc_v5 = Some(discover::listen_v5(c5, ln.clone(), dcfg).map_err(Error::msg)?);
+            }
         }
 
         // setupDialScheduler
@@ -660,6 +721,7 @@ impl Server {
             local_node: ln,
             nodedb: db,
             ntab,
+            disc_v5,
             discmix,
             dialsched,
             our_handshake,
@@ -783,6 +845,9 @@ impl Server {
 
         // Terminate discovery. If there is a running lookup it will terminate soon.
         if let Some(t) = &st.ntab {
+            t.close().await;
+        }
+        if let Some(t) = &st.disc_v5 {
             t.close().await;
         }
         // Disconnect all peers.
