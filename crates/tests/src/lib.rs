@@ -2,9 +2,12 @@
 //! (state tests, VM tests, ...), the `testMatcher` that walks and names them, and the fork
 //! table.
 
+pub mod difficulty_test_util;
 pub mod init;
 pub mod matcher;
+pub mod rlp_test_util;
 pub mod runner;
+pub mod transaction_test_util;
 pub mod state_test_util;
 pub mod vm_test_util;
 

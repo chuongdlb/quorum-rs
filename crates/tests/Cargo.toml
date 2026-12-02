@@ -17,6 +17,7 @@ quorum-core = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
+num-integer = "0.1.46"
 regex = "1"
 
 [[bin]]

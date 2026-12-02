@@ -2,9 +2,9 @@
 //! line per leaf test (`<go test id>\t<pass|skip|fail>\t<reason>`) for
 //! `acceptance/tools/compare_fixture_outcomes.py`.
 //!
-//! Usage: fixtures [--tests DIR] [--suite state|vm|all] [--threads N] [--out FILE] [--filter REGEX]
+//! Usage: fixtures [--tests DIR] [--suite state|vm|rlp|transaction|difficulty|all] [--threads N] [--out FILE] [--filter REGEX]
 
-use quorum_tests::runner::{run_state_tests, run_vm_tests, LeafResult, Outcome};
+use quorum_tests::runner::{run_difficulty_tests, run_matcher_whitelist_tests, run_rlp_tests, run_state_tests, run_transaction_tests, run_vm_tests, LeafResult, Outcome};
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -35,6 +35,18 @@ fn main() {
     }
     if suite == "vm" || suite == "all" {
         results.extend(run_vm_tests(&tests.join("VMTests"), threads, filter.as_ref()));
+    }
+    if suite == "rlp" || suite == "all" {
+        results.extend(run_rlp_tests(&tests.join("RLPTests"), threads, filter.as_ref()));
+    }
+    if suite == "rlp" || suite == "all" {
+        results.extend(run_matcher_whitelist_tests(&tests.join("RLPTests"), threads, filter.as_ref()));
+    }
+    if suite == "difficulty" || suite == "all" {
+        results.extend(run_difficulty_tests(&tests.join("BasicTests"), threads, filter.as_ref()));
+    }
+    if suite == "transaction" || suite == "all" {
+        results.extend(run_transaction_tests(&tests.join("TransactionTests"), threads, filter.as_ref()));
     }
     let (mut pass, mut skip, mut fail) = (0, 0, 0);
     let mut w: Box<dyn Write> = match &out {

@@ -281,3 +281,143 @@ fn run_vm_file(tm: &TestMatcher, job: &Job) -> Vec<LeafResult> {
     }
     out
 }
+
+/// A suite of single-function tests over json files: `TestRLP` and `TestTransaction`.
+fn run_simple_suite(
+    prefix: &'static str,
+    dir: &Path,
+    tm: TestMatcher,
+    threads: usize,
+    filter: Option<&regex::Regex>,
+    test: fn(&str, &Value) -> Result<(), String>,
+) -> Vec<LeafResult> {
+    let tm = Arc::new(tm);
+    let mut names = UniqueNames::new();
+    let mut jobs = Vec::new();
+    let files = match tm.walk(dir) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("can't find test files in {}: {e}", dir.display());
+            return Vec::new();
+        }
+    };
+    for (name, path) in files {
+        let uname = names.unique(&name);
+        if let Some(f) = filter {
+            if !f.is_match(&format!("{prefix}/{uname}")) {
+                continue;
+            }
+        }
+        jobs.push(Job { name: uname, pattern_name: name, path });
+    }
+    let tm2 = tm.clone();
+    run_parallel(jobs, threads, move |job| {
+        let file_id = format!("{prefix}/{}", job.name);
+        let (reason, _) = tm2.find_skip(&job.pattern_name);
+        if !reason.is_empty() {
+            return vec![leaf(file_id, Outcome::Skip, reason)];
+        }
+        if !tm2.whitelisted(&job.pattern_name) {
+            return vec![leaf(file_id, Outcome::Skip, "Skipped by whitelist")];
+        }
+        let m = match read_json(&job.path) {
+            Ok(m) => m,
+            Err(e) => return vec![leaf(file_id, Outcome::Fail, e)],
+        };
+        let mut keys: Vec<&String> = m.keys().collect();
+        keys.sort();
+        let single = keys.len() == 1;
+        let mut out = Vec::new();
+        for key in keys {
+            let (id, pattern_name) = if single {
+                (file_id.clone(), job.pattern_name.clone())
+            } else {
+                (format!("{file_id}/{}", crate::matcher::rewrite(key)), format!("{}/{}", job.pattern_name, key))
+            };
+            let res = catch_unwind(AssertUnwindSafe(|| test(&pattern_name, &m[key])));
+            let err = match res {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => {
+                    if let Some(reason) = e.strip_prefix("SKIP:") {
+                        out.push(leaf(id, Outcome::Skip, reason));
+                        continue;
+                    }
+                    Some(e)
+                }
+                Err(p) => Some(panic_text(p)),
+            };
+            match tm2.check_failure(&pattern_name, err) {
+                Ok(()) => out.push(leaf(id, Outcome::Pass, "")),
+                Err(e) => out.push(leaf(id, Outcome::Fail, e)),
+            }
+        }
+        out
+    })
+}
+
+/// `TestRLP`
+pub fn run_rlp_tests(dir: &Path, threads: usize, filter: Option<&regex::Regex>) -> Vec<LeafResult> {
+    run_simple_suite("TestRLP", dir, TestMatcher::new(), threads, filter, |_, v| crate::rlp_test_util::run(v))
+}
+
+/// `TestTransaction`
+pub fn run_transaction_tests(dir: &Path, threads: usize, filter: Option<&regex::Regex>) -> Vec<LeafResult> {
+    let mut txt = TestMatcher::new();
+    // These can't be parsed, invalid hex in RLP
+    txt.skip_load("^ttWrongRLP/.*");
+    // We don't allow more than uint64 in gas amount
+    txt.skip_load("^ttGasLimit/TransactionWithGasLimitxPriceOverflow.json");
+    // Quorum - skip the tests below as they have V=37/38 for transactions being tested and it
+    // is causing quorum to use quorum private signer for public transactions
+    txt.skip_load("^ttGasLimit/TransactionWithHihghGasLimit63m1.json");
+    txt.skip_load("^ttVValue/V_equals38.json");
+    txt.skip_load("^ttVValue/V_equals37.json");
+    for n in ["9", "8", "7", "6", "5", "4", "3", "2", "11", "10", "1"] {
+        txt.skip_load(&format!("^ttSignature/Vitalik_{n}.json"));
+    }
+    // We _do_ allow more than uint64 in gas price, as opposed to the tests
+    txt.skip_load(".*TransactionWithGasPriceOverflow.*");
+    // The nonce is too large for uint64.
+    txt.skip_load("^ttNonce/TransactionWithHighNonce256.json");
+    // The value is larger than uint64, which according to the test is invalid.
+    txt.skip_load("^ttValue/TransactionWithHighValueOverflow.json");
+    run_simple_suite("TestTransaction", dir, txt, threads, filter, |_, v| {
+        crate::transaction_test_util::run(v, quorum_params::MAINNET_CHAIN_CONFIG.chain_id)
+    })
+}
+
+/// `TestMatcherWhitelist`: walks the RLP tests with the whitelist `invalid*`; the test body
+/// only checks that no file outside `invalidRLPTest.json` is run.
+pub fn run_matcher_whitelist_tests(dir: &Path, threads: usize, filter: Option<&regex::Regex>) -> Vec<LeafResult> {
+    let mut tm = TestMatcher::new();
+    tm.whitelist("invalid*");
+    run_simple_suite("TestMatcherWhitelist", dir, tm, threads, filter, |_, _| Ok(()))
+}
+
+/// `TestDifficulty`
+pub fn run_difficulty_tests(dir: &Path, threads: usize, filter: Option<&regex::Regex>) -> Vec<LeafResult> {
+    let mut dt = TestMatcher::new();
+    // Not difficulty-tests
+    dt.skip_load("hexencodetest.*");
+    dt.skip_load("crypto.*");
+    dt.skip_load("blockgenesistest\\.json");
+    dt.skip_load("genesishashestest\\.json");
+    dt.skip_load("keyaddrtest\\.json");
+    dt.skip_load("txtest\\.json");
+    // files are 2 years old, contains strange values
+    dt.skip_load("difficultyCustomHomestead\\.json");
+    dt.skip_load("difficultyMorden\\.json");
+    dt.skip_load("difficultyOlimpic\\.json");
+    run_simple_suite("TestDifficulty", dir, dt, threads, filter, |name, v| {
+        use crate::difficulty_test_util::{config_table, DifficultyTest};
+        use std::sync::OnceLock;
+        static TABLE: OnceLock<Vec<(regex::Regex, quorum_params::ChainConfig)>> = OnceLock::new();
+        let table = TABLE.get_or_init(config_table);
+        let cfg = table.iter().find(|(p, _)| p.is_match(name)).map(|(_, c)| c.clone()).unwrap_or_default();
+        let test = DifficultyTest::from_value(v)?;
+        if test.parent_difficulty < quorum_common::math::num_bigint::BigInt::from(131072) {
+            return Err("SKIP:difficulty below minimum".to_string());
+        }
+        test.run(&cfg)
+    })
+}

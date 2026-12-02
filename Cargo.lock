@@ -1758,6 +1758,7 @@ name = "quorum-tests"
 version = "24.4.1"
 dependencies = [
  "hex",
+ "num-integer",
  "quorum-common",
  "quorum-core",
  "quorum-crypto",
