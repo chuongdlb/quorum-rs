@@ -855,24 +855,29 @@ fn net_validator_vote_out_mixed() {
 }
 
 /// `ceil2Nby3Block`: with five validators the number of confirmations changes from 2F+1 (3) to
-/// ceil(2N/3) (4) at the fork block. After the fork two crashed validators stop the chain (three
-/// are left); before it (control run: fork block far away) the same crash does not.
+/// ceil(2N/3) (4) at the fork block. The two Go validators crash, so the three survivors are all
+/// Rust: whether the chain moves is decided by the Rust validators' own quorum calculation, and
+/// every block produced afterwards is Rust-authored (the expectation, stall after the fork and
+/// progress before it, is Go's rule). A Rust node that keeps 2F+1 after the fork moves the chain
+/// (mutant: always 2F+1); one that always uses ceil(2N/3) stalls it before the fork.
 fn run_ceil2nby3(name: &'static str, fork_block: u64, expect_stall: bool, seed: u64) {
     run_scenario(name, || {
         let cc = format!(r#""ibft":{{{BFT},"ceil2Nby3Block":{fork_block}}}"#);
-        let mut net = start_net(&[Kind::Go, Kind::Rust, Kind::Go, Kind::Rust, Kind::Rust], 5, false, &cc, seed);
+        let kinds = [Kind::Go, Kind::Rust, Kind::Go, Kind::Rust, Kind::Rust];
+        let mut net = start_net(&kinds, 5, false, &cc, seed);
         net.start_sync(&[]);
         net.wait_height(8, Duration::from_secs(120));
         net.check_agreement(8, true);
-        net.crash(3);
-        net.crash(4);
-        let at = (0..3).map(|i| node_height(&net.hub, i)).max().unwrap();
+        net.crash(0);
+        net.crash(2);
+        let survivors = [1usize, 3, 4];
+        let at = survivors.iter().map(|i| node_height(&net.hub, *i)).max().unwrap();
         std::thread::sleep(Duration::from_secs(30));
-        let now: Vec<u64> = (0..3).map(|i| node_height(&net.hub, i)).collect();
+        let now: Vec<u64> = survivors.iter().map(|i| node_height(&net.hub, *i)).collect();
         if expect_stall {
-            assert!(now.iter().all(|h| *h <= at + 1), "the chain moved with 3 of 5 validators after the fork block: {at} -> {now:?}");
+            assert!(now.iter().all(|h| *h <= at + 1), "the chain moved with 3 Rust validators of 5 after the fork block: {at} -> {now:?}");
         } else {
-            assert!(now.iter().all(|h| *h >= at + 3), "the chain stalled with 3 of 5 validators before the fork block: {at} -> {now:?}");
+            assert!(now.iter().all(|h| *h >= at + 3), "the chain stalled with 3 Rust validators of 5 before the fork block: {at} -> {now:?}");
             net.check_agreement(at + 3, false);
         }
         net.shutdown();
