@@ -451,6 +451,37 @@ struct Active {
     timer: AbortHandle,
 }
 
+/// The body of Go's `case req := <-d.trackStateReq` of `runStateSync`: registers the request as
+/// active and starts its timeout.
+fn track_request(active: &mut HashMap<String, Active>, finished: &mut VecDeque<StateReq>, next_id: &mut u64, timeout_tx: &mpsc::UnboundedSender<(String, u64)>, req: StateReq) {
+    // If an active request already exists for this peer, we have a problem.
+    // In theory the trie node schedule must never assign two requests to the
+    // same peer. In practice however, a peer might receive a request,
+    // disconnect and immediately reconnect before the previous times out. In
+    // this case the first request is never honored, alas we must not
+    // silently overwrite it, as that causes valid requests to go missing and
+    // sync to get stuck.
+    if let Some(old) = active.remove(&req.peer.id) {
+        quorum_log::warn!("Busy peer assigned new state fetch", "peer" => old.req.peer.id.as_str());
+        // Move the previous request to the finished set
+        old.timer.abort();
+        let mut o = old.req;
+        o.dropped = true;
+        o.delivered = Instant::now();
+        finished.push_back(o);
+    }
+    // Start a timer to notify the sync loop if the peer stalled.
+    let id = *next_id;
+    *next_id += 1;
+    let (tx, peer_id, d) = (timeout_tx.clone(), req.peer.id.clone(), req.timeout);
+    let timer = tokio::spawn(async move {
+        tokio::time::sleep(d).await;
+        let _ = tx.send((peer_id, id));
+    })
+    .abort_handle();
+    active.insert(req.peer.id.clone(), Active { id, req, timer });
+}
+
 impl Downloader {
     /// Go `syncState`: starts downloading state with the given root hash.
     pub(super) async fn sync_state(self: &Arc<Self>, root: Hash) -> Arc<StateSync> {
@@ -561,7 +592,19 @@ impl Downloader {
                 pack = state_rx.recv() => {
                     let Some(pack) = pack else { break None };
                     // Discard any data not requested (or previously timed out)
-                    let Some(a) = active.remove(pack.peer_id()) else {
+                    let found = match active.remove(pack.peer_id()) {
+                        Some(a) => Some(a),
+                        None => {
+                            // Go's `trackStateReq` is unbuffered: the request is tracked before
+                            // it is sent. Here the channel buffers a request, so an answer can
+                            // be picked up first: track what is waiting, then look again.
+                            while let Ok(req) = track_rx.try_recv() {
+                                track_request(&mut active, &mut finished, &mut next_id, &timeout_tx, req);
+                            }
+                            active.remove(pack.peer_id())
+                        }
+                    };
+                    let Some(a) = found else {
                         quorum_log::debug!("Unrequested node data", "peer" => pack.peer_id(), "len" => pack.items());
                         continue;
                     };
@@ -606,32 +649,7 @@ impl Downloader {
                 // Track outgoing state requests:
                 req = track_rx.recv() => {
                     let Some(req) = req else { break None };
-                    // If an active request already exists for this peer, we have a problem.
-                    // In theory the trie node schedule must never assign two requests to the
-                    // same peer. In practice however, a peer might receive a request,
-                    // disconnect and immediately reconnect before the previous times out. In
-                    // this case the first request is never honored, alas we must not
-                    // silently overwrite it, as that causes valid requests to go missing and
-                    // sync to get stuck.
-                    if let Some(old) = active.remove(&req.peer.id) {
-                        quorum_log::warn!("Busy peer assigned new state fetch", "peer" => old.req.peer.id.as_str());
-                        // Move the previous request to the finished set
-                        old.timer.abort();
-                        let mut o = old.req;
-                        o.dropped = true;
-                        o.delivered = Instant::now();
-                        finished.push_back(o);
-                    }
-                    // Start a timer to notify the sync loop if the peer stalled.
-                    let id = next_id;
-                    next_id += 1;
-                    let (tx, peer_id, d) = (timeout_tx.clone(), req.peer.id.clone(), req.timeout);
-                    let timer = tokio::spawn(async move {
-                        tokio::time::sleep(d).await;
-                        let _ = tx.send((peer_id, id));
-                    })
-                    .abort_handle();
-                    active.insert(req.peer.id.clone(), Active { id, req, timer });
+                    track_request(&mut active, &mut finished, &mut next_id, &timeout_tx, req);
                 }
             }
         };

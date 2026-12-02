@@ -539,6 +539,13 @@ impl Syncer {
         &self.db
     }
 
+    /// What the last (or running) sync has downloaded: accounts, bytecodes, storage slots and
+    /// the healed trie nodes (the counters Go logs and persists).
+    pub fn totals(&self) -> (u64, u64, u64, u64) {
+        let run = self.run.lock().unwrap();
+        (run.counters.account_synced, run.counters.bytecode_synced, run.counters.storage_synced, run.counters.trienode_heal_synced)
+    }
+
     /// Changes `requestTimeout` (the Go tests set the variable).
     pub fn set_request_timeout(&self, d: Duration) {
         self.request_timeout_ms.store(d.as_millis() as u64, Ordering::SeqCst);

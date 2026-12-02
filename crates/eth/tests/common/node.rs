@@ -87,9 +87,23 @@ pub async fn start_rust_clique_miner(genesis_file: &str, network: u64, name: &st
     start_node(genesis_file, network, name, Some(key), false, true, SyncMode::FULL_SYNC).await
 }
 
+/// Like [`start_rust_clique_miner`], also serving `snap/1`.
+pub async fn start_rust_clique_miner_snap(genesis_file: &str, network: u64, name: &str, key: PrivateKey) -> RustNode {
+    start_node(genesis_file, network, name, Some(key), true, true, SyncMode::FULL_SYNC).await
+}
+
+/// Like [`start_rust_node_with_mode`] on an existing database (a persistent one, possibly
+/// written by Go, or the datadir of an interrupted sync); the genesis is checked against it.
+pub async fn start_rust_node_on(genesis_file: &str, network: u64, name: &str, snap: bool, sync: SyncMode, db: Arc<dyn Database>) -> RustNode {
+    start_node_with_db(genesis_file, network, name, None, snap, false, sync, db).await
+}
+
 async fn start_node(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool, mine: bool, sync: SyncMode) -> RustNode {
+    start_node_with_db(genesis_file, network, name, key, snap, mine, sync, rawdb::new_memory_database()).await
+}
+
+async fn start_node_with_db(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool, mine: bool, sync: SyncMode, db: Arc<dyn Database>) -> RustNode {
     let key = key.unwrap_or_else(quorum_crypto::generate_key);
-    let db: Arc<dyn Database> = rawdb::new_memory_database();
     let raw = std::fs::read(genesis_file).unwrap();
     let mut genesis = Genesis::from_json(&raw).expect("genesis");
     let is_quorum = serde_json::from_slice::<serde_json::Value>(&raw).unwrap()["config"].get("isQuorum").and_then(|b| b.as_bool()).unwrap_or(true);
@@ -208,6 +222,14 @@ impl RustNode {
 
     pub fn hash_at(&self, n: u64) -> Hash {
         self.chain.get_block_by_number(n).map(|b| b.hash()).unwrap_or_default()
+    }
+
+    /// Stops the node the way `Ethereum.Stop` does (handler and server, then the chain, which
+    /// journals the snapshot and commits the recent states) and closes the database.
+    pub async fn stop_and_close(&self) {
+        self.stop().await;
+        self.chain.stop();
+        self.db.close().expect("close the database");
     }
 
     /// Stops the handler and the server (bounded).
