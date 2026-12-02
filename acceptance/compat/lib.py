@@ -57,8 +57,10 @@ class PTM:
         self.port = free_port()
         args = [sys.executable, os.path.join(HERE, "mock_ptm.py"), "--port", str(self.port), "--store", store, "--log", log]
         if mps:
-            groups = [{"type": "RESIDENT", "name": "PS1", "privacyGroupId": "PS1", "description": "", "from": "", "members": [PTM_KEYS[0]]},
-                      {"type": "RESIDENT", "name": "PS2", "privacyGroupId": "PS2", "description": "", "from": "", "members": [PTM_KEYS[1]]}]
+            # Tessera sends resident group ids base64-encoded; geth decodes them into the PSI
+            # (core/private_state_manager.go), so PSI "PS1" travels as "UFMx"
+            groups = [{"type": "RESIDENT", "name": "PS1", "privacyGroupId": "UFMx", "description": "", "from": "", "members": [PTM_KEYS[0]]},
+                      {"type": "RESIDENT", "name": "PS2", "privacyGroupId": "UFMy", "description": "", "from": "", "members": [PTM_KEYS[1]]}]
             args += ["--keys", ",".join(PTM_KEYS[:2]), "--groups", json.dumps(groups)]
         else:
             args += ["--keys", PTM_KEYS[0]]

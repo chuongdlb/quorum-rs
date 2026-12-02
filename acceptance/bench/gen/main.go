@@ -371,7 +371,13 @@ chain:
 			})
 			blk := blocks[0]
 			header := blk.Header()
-			header.Extra = make([]byte, extraVanity+extraSeal)
+			if g.Config.Clique.Epoch > 0 && uint64(i)%g.Config.Clique.Epoch == 0 {
+				// checkpoint block: the signer list goes between vanity and seal
+				header.Extra = make([]byte, extraVanity+common.AddressLength+extraSeal)
+				copy(header.Extra[extraVanity:], crypto.PubkeyToAddress(nodes[0].PublicKey).Bytes())
+			} else {
+				header.Extra = make([]byte, extraVanity+extraSeal)
+			}
 			header.Difficulty = big.NewInt(2)
 			sig, err := crypto.Sign(clique.SealHash(header).Bytes(), nodes[0])
 			must(err)

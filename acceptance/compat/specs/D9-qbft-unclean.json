@@ -1,0 +1,63 @@
+{
+ "api": "admin,eth,net,web3,txpool,debug,personal,istanbul",
+ "built_with": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+ "desc": "QBFT without snapshot, kill -9 under load: Go repairs to the last persisted trie",
+ "engine": "qbft",
+ "facts": {
+  "head_before_kill": 165,
+  "head_session1": 153,
+  "kill_exit": -9,
+  "stop_exit_session1": 0
+ },
+ "flags": [
+  "--snapshot=false"
+ ],
+ "genesis": "genesis-qbft1.json",
+ "id": "D9-qbft-unclean",
+ "invariants": {
+  "db_inspect": [
+   "|    DATABASE     |      CATEGORY      |    SIZE    | ITEMS |",
+   "| Key-Value store | Headers            | 109.71 KiB |   166 |",
+   "| Key-Value store | Bodies             | 128.16 KiB |   166 |",
+   "| Key-Value store | Receipt lists      | 47.80 KiB  |   166 |",
+   "| Key-Value store | Difficulties       | 7.01 KiB   |   166 |",
+   "| Key-Value store | Block number->hash | 6.81 KiB   |   166 |",
+   "| Key-Value store | Block hash->number | 6.65 KiB   |   166 |",
+   "| Key-Value store | Transaction index  | 37.25 KiB  |  1122 |",
+   "| Key-Value store | Bloombit index     | 0.00 B     |     0 |",
+   "| Key-Value store | Contract codes     | 129.00 B   |     2 |",
+   "| Key-Value store | Trie nodes         | 388.15 KiB |  3345 |",
+   "| Key-Value store | Trie preimages     | 160.51 KiB |  2226 |",
+   "| Key-Value store | Account snapshot   | 0.00 B     |     0 |",
+   "| Key-Value store | Storage snapshot   | 0.00 B     |     0 |",
+   "| Key-Value store | Clique snapshots   | 0.00 B     |     0 |",
+   "| Key-Value store | Singleton metadata | 167.00 B   |     5 |",
+   "| Key-Value store | Shutdown metadata  | 24.00 B    |     1 |",
+   "| Ancient store   | Headers            | 6.00 B     |     0 |",
+   "| Ancient store   | Bodies             | 6.00 B     |     0 |",
+   "| Ancient store   | Receipt lists      | 6.00 B     |     0 |",
+   "| Ancient store   | Difficulties       | 6.00 B     |     0 |",
+   "| Ancient store   | Block number->hash | 6.00 B     |     0 |",
+   "| Light client    | CHT trie nodes     | 0.00 B     |     0 |",
+   "| Light client    | Bloom trie nodes   | 0.00 B     |     0 |",
+   "|                         TOTAL        | 946.42 KIB |       |"
+  ],
+  "files": [
+   "LOCK",
+   "chaindata",
+   "lightchaindata",
+   "nodekey",
+   "nodes",
+   "transactions.rlp",
+   "triecache"
+  ],
+  "frozen_items": 0,
+  "keystore_files": 2,
+  "oracle_head": 154,
+  "rewound": true,
+  "unclean_marker": [
+   "key 0x756e636c65616e2d73687574646f776e: 0xc780c5846b0f9dee"
+  ]
+ },
+ "kill9": true
+}

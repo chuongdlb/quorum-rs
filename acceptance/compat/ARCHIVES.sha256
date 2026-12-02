@@ -1,6 +1,11 @@
 # sha256 of the Go-produced datadir archives in scratch/auditor/datadirs (make_datadirs.py)
+3a68737d336c5b6866ed24324b1616bf9bb1d46c061e39deaa5f9066431a45f6  D10-keystore-txjournal.tar.gz
 859b9e649ca193965ddca33720a66b4a1cfe71c53f993c85ff584af078f11c19  D2-qbft-full-snap.tar.gz
 fcc9b29469fa556b87823889b613c2b23ee503d24917da82491ec0201f7188b9  D3-ibft.tar.gz
 75384ead588a560e663a9e154e509eaa8732936320ea538f4a3e6a77de6a552a  D4-raft.tar.gz
+acabec07706f060fb3848f7b1c430cba21aed1ecdbdb5e44847673c6e7e1c3ae  D5-private-pe.tar.gz
+70147a140f13ee7911f686d0994938529228e388bbb5555b7644eb6e63b7f5ed  D6-mps.tar.gz
 3af65d0a3763854aad7012f5c269432aa4409add0d8319954d86440dc66d4282  D7-qbft-archive.tar.gz
 ad367499521c62c935bbbdfc550c0f92512608197364811cbcc52387cc4c4c8c  D8-qbft-nosnap.tar.gz
+9be9f67fde051ce74842945e34b641761c8249f136964beca04896ba4d8fd6c0  D9-qbft-unclean.tar.gz
+3e8d386af2e6807f59ace1d38595c044904884295a39a93931996d9df0d2aa5c  D9b-qbft-unclean-snap.tar.gz

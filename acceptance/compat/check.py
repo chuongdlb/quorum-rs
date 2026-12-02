@@ -179,8 +179,16 @@ def expected_problems(spec, out):
     """Anti-vacuity rules for the recorded oracle answers (CRITERIA 2.3): equal errors compare equal,
     so the answers that carry the criterion must be results."""
     bad = []
+    priv = spec.get("facts", {}).get("private") or {}
+    # standard-private contracts (privacyFlag 0) carry no privacy metadata: Go answers
+    # "no account extra data found" for them by design (D5 contract 0, every D6 contract)
+    no_meta = set(c.lower() for c in priv.get("contracts", [])) if spec.get("mps") else \
+        set(c.lower() for c in priv.get("contracts", [])[:1])
     for (m, p, path), ans in out:
         err = is_error(ans)
+        if err and m == "eth_getContractPrivacyMetadata" and p[0].lower() in no_meta and \
+                "no account extra data found" in str(ans.get("message", "")):
+            continue
         if err and (m.startswith(ENGINE_METHODS) or m in PRIVATE_METHODS):
             bad.append([m, p, path, ans])
         if err and m in ("eth_getBlockByNumber", "eth_getBlockByHash", "eth_getTransactionByHash",
@@ -190,7 +198,10 @@ def expected_problems(spec, out):
                          "eth_call", "eth_getProof") and (p[-1] == "latest" or "--gcmode" in spec.get("flags", [])):
             bad.append([m, p, path, ans])   # latest state everywhere; every height on the archive datadir
     receipts = sum(1 for (m, _p, _x), ans in out if m == "eth_getTransactionReceipt" and not is_error(ans) and ans.get("result"))
-    if receipts < 5:
+    # D9b: Go's own repair rewinds to a block near genesis (CRITERIA 2.1); its value is the
+    # rewind target and phases C-E, so the content-volume rules do not apply to it
+    thin_ok = spec.get("kill9") and "--snapshot=false" not in spec.get("flags", [])
+    if receipts < 5 and not thin_ok:
         bad.append(["fewer than 5 receipts in the sampled blocks", receipts])
     if "--gcmode" in spec.get("flags", []):
         # archive: some state at an old height must differ from latest, or "historic" reads are head reads
@@ -199,7 +210,7 @@ def expected_problems(spec, out):
         if not any(latest.get((m, a)) != ans for m, a, ans in old):
             bad.append(["archive: state at H/2 equals latest for every probed account"])
     n_results = sum(1 for _r, ans in out if not is_error(ans) and ans.get("result") not in (None, [], "0x"))
-    if n_results < 50:
+    if n_results < 50 and not thin_ok:
         bad.append(["too few non-empty results", n_results])
     return bad
 
@@ -255,7 +266,18 @@ def head_hash(geth, spec, data, work, tag, ptm, number):
     n = start(geth, spec, data, os.path.join(work, tag), "static", ptm, tag)
     try:
         b = n.rpc().call("eth_getBlockByNumber", hex(number), False)
-        return b and {"hash": b["hash"], "stateRoot": b["stateRoot"]}
+        r = b and {"hash": b["hash"], "stateRoot": b["stateRoot"]}
+        priv = spec.get("facts", {}).get("private")
+        if r and priv:
+            # the block hash does not cover private state: compare the private storage roots too
+            k = keys()
+            n1 = "0x" + k["nodes"][1]["address"][2:].lower().rjust(64, "0")
+            r["private"] = {}
+            for path in (["/?PSI=PS1", "/?PSI=PS2"] if spec.get("mps") else ["/"]):
+                for c in priv["contracts"]:
+                    r["private"][c + path] = [call(n.http, "eth_storageRoot", [c, hex(number)], path),
+                                              call(n.http, "eth_getStorageAt", [c, n1, hex(number)], path)]
+        return r
     finally:
         n.stop()
 
@@ -267,16 +289,16 @@ def reexec(ogeth, spec, copy, work, data_ext, h0, h1, ptm_for):
         r["error"] = "nothing to re-execute"
         return r
     exp = os.path.join(work, "reexec.rlp")
-    rc, o = run([ogeth, "--datadir", data_ext, "--ipcdisable", "export", exp, str(h0 + 1), str(h1)], spec)
-    r["export_exit"], r["export_tail"] = rc, o[-300:]
     rootR, dataR = copy("R")
     ptm = ptm_for(os.path.dirname(data_ext), "R")   # the PTM store as extended by the candidate
+    ptmflags = ["--ptm.url", ptm.url(), "--ptm.timeout", "5"] if ptm else []
     try:
+        # an MPS chain cannot even be opened for export without an MPS-capable PTM
+        rc, o = run([ogeth, "--datadir", data_ext, "--ipcdisable"] + ptmflags + ["export", exp, str(h0 + 1), str(h1)], spec)
+        r["export_exit"], r["export_tail"] = rc, o[-300:]
         cmd = [ogeth, "--datadir", dataR, "--ipcdisable", "--nodiscover", "--nat", "none"]
         cmd += spec.get("flags", [])
-        if ptm:
-            cmd += ["--ptm.url", ptm.url(), "--ptm.timeout", "5"]
-        rc, o = run(cmd + ["import", exp], spec)
+        rc, o = run(cmd + ptmflags + ["import", exp], spec)
         r["import_exit"], r["import_tail"] = rc, o[-500:]
         want = head_hash(ogeth, spec, data_ext, work, "R-ext", ptm, h1)
         got = head_hash(ogeth, spec, dataR, work, "R-imp", ptm, h1)
@@ -383,12 +405,21 @@ def main():
             n = start(cgeth, spec, dataB, os.path.join(work, "C"), "mine", ptm, "C")
             try:
                 h0, h1, sent = extend(n, spec, 10)
+                jtx = spec.get("facts", {}).get("local_txs") or []
+                if jtx:
+                    # D10: the txs reloaded from transactions.rlp must be mined: nonces 0-2 at once,
+                    # and the queued nonce 5 once extend()'s own txs from the same account fill 3-4
+                    rc_ = [n.rpc().call("eth_getTransactionReceipt", h) for h in jtx]
+                    journal_ok = all(r is not None for r in rc_)
+                else:
+                    journal_ok = True
             finally:
                 rcC = n.stop()
         finally:
             if ptm:
                 ptm.stop()
         ph["C"] = {"from": h0, "to": h1, "txs": len(sent), "extended_10": h1 >= h0 + 10 or (spec["engine"] == "raft" and h1 >= h0 + 5),
+                   "journal_txs_mined": journal_ok,
                    "stop_exit": rcC}
         # C2: candidate static reread
         HC2, outC2, _ = static_script(cgeth, rootB, dataB, "C2")
@@ -420,7 +451,7 @@ def main():
         ph["E"] = {"from": e0, "to": e1, "extended_5": e1 >= e0 + 5 or (spec["engine"] == "raft" and e1 > e0)}
         ok = (ph["B"]["same_head"] and ph["B"]["answers_equal"] and ph["B"]["dbversion_unchanged"]
               and ph["B2_no_triecache"]["answers_equal"] and ph["B2_no_triecache"]["same_head"]
-              and ph["C"]["extended_10"] and ph["D"]["same_head_as_candidate"] and ph["D"]["answers_equal_candidate"]
+              and ph["C"]["extended_10"] and ph["C"]["journal_txs_mined"] and ph["D"]["same_head_as_candidate"] and ph["D"]["answers_equal_candidate"]
               and ph["D"]["reexec"]["same_hash"]
               and ph["D"]["traverse_state_exit"] == 0 and ph["D"].get("verify_state_exit", 0) == 0 and ph["E"]["extended_5"]
               and ph["A"].get("equals_committed_expected", True))

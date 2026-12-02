@@ -1,0 +1,101 @@
+{
+ "api": "admin,eth,net,web3,txpool,debug,personal,istanbul",
+ "built_with": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+ "desc": "QBFT + mock Tessera: private contracts with privacyFlag 0, 1 (PP), 3 (PSV) and calls",
+ "engine": "qbft",
+ "facts": {
+  "head": 201,
+  "private": {
+   "call_txs": [
+    "0x6776241dfb30ccfe75d51488a7f92194f96fff6bcc23bd22a386ea5ce3f50c73",
+    "0x83f5f0b0cf0b9dadd3153a6595abb90cdd039b4b59b535a8091ea2993963e6cc",
+    "0x5cccda3139773f1766d37737d36038146323d5b9d956830ff69d5d13cdaef538",
+    "0x81b8eeb45ac603e98da520151a5b401734e1345399b3d4cd01a2f11e1ae5a803",
+    "0x834ca712fa59d5616f1fcdb3e5bafe594dee8263d199ec240f357b12d0639f3b",
+    "0x1d0df2fb4a0f683726861117a38f9f88f32cac5cee00b9f8f51f17f37fc1701c",
+    "0xbfb1f10d711e6477c07bbe4b58f61bf58903a299c7ea95a45456342037efb7dc",
+    "0xa0778b5b7a81c06bcd85b0f82c485257de32c6ec1cc9450cf970eb28ed89ac1e",
+    "0x690ace09e1c0732fed20daaf50c3a7ecf12eefdb70b8f40631737cb76b20053c"
+   ],
+   "contracts": [
+    "0x273c3bb362e3493b82004aeea4c4ae163d05b8ff",
+    "0x76dc168734412c54d55aea1a16a36f30cb8104fb",
+    "0xdd83d29df234980dec4fa7ff51d80fbd1dde2f06"
+   ],
+   "deploy_txs": [
+    "0xf5b232d9013cce06911105e91d3546e6a7ce5c868d53adab6c38e04e0148d01b",
+    "0x212a3eaa366b330f1c7c412c49a4119ec6043367e7aaedd4b6394c4da2abc264",
+    "0x0ab46de47a870a3a5eb91ab397c82a58ef62eea653e95265cfd03ffbec65525f",
+    "0x6776241dfb30ccfe75d51488a7f92194f96fff6bcc23bd22a386ea5ce3f50c73",
+    "0x83f5f0b0cf0b9dadd3153a6595abb90cdd039b4b59b535a8091ea2993963e6cc",
+    "0x5cccda3139773f1766d37737d36038146323d5b9d956830ff69d5d13cdaef538",
+    "0x81b8eeb45ac603e98da520151a5b401734e1345399b3d4cd01a2f11e1ae5a803",
+    "0x834ca712fa59d5616f1fcdb3e5bafe594dee8263d199ec240f357b12d0639f3b",
+    "0x1d0df2fb4a0f683726861117a38f9f88f32cac5cee00b9f8f51f17f37fc1701c",
+    "0xbfb1f10d711e6477c07bbe4b58f61bf58903a299c7ea95a45456342037efb7dc",
+    "0xa0778b5b7a81c06bcd85b0f82c485257de32c6ec1cc9450cf970eb28ed89ac1e",
+    "0x690ace09e1c0732fed20daaf50c3a7ecf12eefdb70b8f40631737cb76b20053c"
+   ]
+  },
+  "stop_exit": 0
+ },
+ "flags": [],
+ "genesis": "genesis-qbft1-private.json",
+ "id": "D5-private-pe",
+ "invariants": {
+  "db_inspect": [
+   "|    DATABASE     |      CATEGORY      |    SIZE    | ITEMS |",
+   "| Key-Value store | Headers            | 133.40 KiB |   202 |",
+   "| Key-Value store | Bodies             | 75.59 KiB  |   202 |",
+   "| Key-Value store | Receipt lists      | 31.11 KiB  |   202 |",
+   "| Key-Value store | Difficulties       | 8.56 KiB   |   202 |",
+   "| Key-Value store | Block number->hash | 8.29 KiB   |   202 |",
+   "| Key-Value store | Block hash->number | 8.09 KiB   |   202 |",
+   "| Key-Value store | Transaction index  | 20.32 KiB  |   612 |",
+   "| Key-Value store | Bloombit index     | 0.00 B     |     0 |",
+   "| Key-Value store | Contract codes     | 129.00 B   |     2 |",
+   "| Key-Value store | Trie nodes         | 408.55 KiB |  3521 |",
+   "| Key-Value store | Trie preimages     | 160.76 KiB |  2230 |",
+   "| Key-Value store | Account snapshot   | 926.00 B   |    19 |",
+   "| Key-Value store | Storage snapshot   | 0.00 B     |     0 |",
+   "| Key-Value store | Clique snapshots   | 0.00 B     |     0 |",
+   "| Key-Value store | Singleton metadata | 165.15 KiB |     8 |",
+   "| Key-Value store | Shutdown metadata  | 19.00 B    |     1 |",
+   "| Ancient store   | Headers            | 6.00 B     |     0 |",
+   "| Ancient store   | Bodies             | 6.00 B     |     0 |",
+   "| Ancient store   | Receipt lists      | 6.00 B     |     0 |",
+   "| Ancient store   | Difficulties       | 6.00 B     |     0 |",
+   "| Ancient store   | Block number->hash | 6.00 B     |     0 |",
+   "| Light client    | CHT trie nodes     | 0.00 B     |     0 |",
+   "| Light client    | Bloom trie nodes   | 0.00 B     |     0 |",
+   "|                         TOTAL        |  1.06 MIB  |       |"
+  ],
+  "files": [
+   "LOCK",
+   "chaindata",
+   "lightchaindata",
+   "nodekey",
+   "nodes",
+   "transactions.rlp",
+   "triecache"
+  ],
+  "frozen_items": 0,
+  "keystore_files": 2,
+  "oracle_head": 201,
+  "private_storage": {
+   "0x273c3bb362e3493b82004aeea4c4ae163d05b8ff/": [
+    78,
+    "0x0000000000000000000000000000000000000000000000000000000000000003"
+   ],
+   "0x76dc168734412c54d55aea1a16a36f30cb8104fb/": [
+    78,
+    "0x0000000000000000000000000000000000000000000000000000000000000003"
+   ],
+   "0xdd83d29df234980dec4fa7ff51d80fbd1dde2f06/": [
+    78,
+    "0x0000000000000000000000000000000000000000000000000000000000000003"
+   ]
+  }
+ },
+ "ptm": true
+}

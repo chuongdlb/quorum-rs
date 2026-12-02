@@ -153,6 +153,7 @@ Snapshot taken 2026-12-02 at quorum-rs commit `ffe569f`: crates present are `com
 | D7-qbft-archive | no | C-COMPAT A–E | |
 | D8-qbft-nosnap | no | C-COMPAT A–E | |
 | D9-qbft-unclean | no | C-COMPAT A–E | |
+| D9b-qbft-unclean-snap | no | C-COMPAT A–E | |
 | D10-keystore-txjournal | no | C-COMPAT A–E | |
 
 ## Footprint (CRITERIA §3; decided only from interleaved runs, `bench/compare.py`)

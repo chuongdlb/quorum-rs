@@ -1,0 +1,114 @@
+{
+ "api": "admin,eth,net,web3,txpool,debug,personal,istanbul",
+ "built_with": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+ "desc": "QBFT + isMPS with two resident private states",
+ "engine": "qbft",
+ "facts": {
+  "head": 213,
+  "private": {
+   "call_txs": [
+    "0x73a9e24ad0aa82ef1ea613e191f84ed9ea4867249294fee6cea2fd442881c5c8",
+    "0x2fb7eb679291db3602b5962a175d3c8c9ca8325d2ee61e5d3ba77dd242cfa4ee",
+    "0x6a64c280f3d4c586ad25e068be881a708af7404ca115bf7c4e845b9db934671a",
+    "0x50c096b50745614757fd5894679245072c547afe8c70e108c700d9f69cdd68ff",
+    "0xa42de14d2cc93ea81fcd3b68a309a2426649ed3b861a7adae00b66be73124b0c",
+    "0x54119177303a60e0e7954e7a4b1d45eda0da4f6a70eaeb197d3d39433547e976",
+    "0x7be88306b8061a09a439a3419070b7b9046524f96589281ea626e609e698d6ac",
+    "0x37f161c48167f6a60dee5a6234508ea47dfc45c0f5d7cc879e6d7714a482f9c2",
+    "0x8ec80e6fd11badafe6d22544a32f03941247888fab2f5db8ec411aa4e1e9a230"
+   ],
+   "contracts": [
+    "0x273c3bb362e3493b82004aeea4c4ae163d05b8ff",
+    "0x76dc168734412c54d55aea1a16a36f30cb8104fb",
+    "0xdd83d29df234980dec4fa7ff51d80fbd1dde2f06"
+   ],
+   "deploy_txs": [
+    "0x0945e2245d4b675b2bb9979bfe1608f76231264cc56c86f4ab8e41ef20a3f6b5",
+    "0x1b703ad0fa47a2440ab004b569f0433797130f5c7161eedb9c783dc3fb01b34e",
+    "0xff8e3f1a8cf0693950a7984a344911a3603b0df7f34cda5564231339720292b0",
+    "0x73a9e24ad0aa82ef1ea613e191f84ed9ea4867249294fee6cea2fd442881c5c8",
+    "0x2fb7eb679291db3602b5962a175d3c8c9ca8325d2ee61e5d3ba77dd242cfa4ee",
+    "0x6a64c280f3d4c586ad25e068be881a708af7404ca115bf7c4e845b9db934671a",
+    "0x50c096b50745614757fd5894679245072c547afe8c70e108c700d9f69cdd68ff",
+    "0xa42de14d2cc93ea81fcd3b68a309a2426649ed3b861a7adae00b66be73124b0c",
+    "0x54119177303a60e0e7954e7a4b1d45eda0da4f6a70eaeb197d3d39433547e976",
+    "0x7be88306b8061a09a439a3419070b7b9046524f96589281ea626e609e698d6ac",
+    "0x37f161c48167f6a60dee5a6234508ea47dfc45c0f5d7cc879e6d7714a482f9c2",
+    "0x8ec80e6fd11badafe6d22544a32f03941247888fab2f5db8ec411aa4e1e9a230"
+   ]
+  },
+  "stop_exit": 0
+ },
+ "flags": [],
+ "genesis": "genesis-qbft1-mps.json",
+ "id": "D6-mps",
+ "invariants": {
+  "db_inspect": [
+   "|    DATABASE     |      CATEGORY      |    SIZE    | ITEMS |",
+   "| Key-Value store | Headers            | 141.31 KiB |   214 |",
+   "| Key-Value store | Bodies             | 76.11 KiB  |   214 |",
+   "| Key-Value store | Receipt lists      | 33.78 KiB  |   214 |",
+   "| Key-Value store | Difficulties       | 9.07 KiB   |   214 |",
+   "| Key-Value store | Block number->hash | 8.78 KiB   |   214 |",
+   "| Key-Value store | Block hash->number | 8.57 KiB   |   214 |",
+   "| Key-Value store | Transaction index  | 20.32 KiB  |   612 |",
+   "| Key-Value store | Bloombit index     | 0.00 B     |     0 |",
+   "| Key-Value store | Contract codes     | 129.00 B   |     2 |",
+   "| Key-Value store | Trie nodes         | 418.12 KiB |  3558 |",
+   "| Key-Value store | Trie preimages     | 160.90 KiB |  2233 |",
+   "| Key-Value store | Account snapshot   | 926.00 B   |    19 |",
+   "| Key-Value store | Storage snapshot   | 0.00 B     |     0 |",
+   "| Key-Value store | Clique snapshots   | 0.00 B     |     0 |",
+   "| Key-Value store | Singleton metadata | 165.15 KiB |     8 |",
+   "| Key-Value store | Shutdown metadata  | 19.00 B    |     1 |",
+   "| Ancient store   | Headers            | 6.00 B     |     0 |",
+   "| Ancient store   | Bodies             | 6.00 B     |     0 |",
+   "| Ancient store   | Receipt lists      | 6.00 B     |     0 |",
+   "| Ancient store   | Difficulties       | 6.00 B     |     0 |",
+   "| Ancient store   | Block number->hash | 6.00 B     |     0 |",
+   "| Light client    | CHT trie nodes     | 0.00 B     |     0 |",
+   "| Light client    | Bloom trie nodes   | 0.00 B     |     0 |",
+   "|                         TOTAL        |  1.08 MIB  |       |"
+  ],
+  "files": [
+   "LOCK",
+   "chaindata",
+   "lightchaindata",
+   "nodekey",
+   "nodes",
+   "transactions.rlp",
+   "triecache"
+  ],
+  "frozen_items": 0,
+  "keystore_files": 2,
+  "oracle_head": 213,
+  "private_storage": {
+   "0x273c3bb362e3493b82004aeea4c4ae163d05b8ff/?PSI=PS1": [
+    78,
+    "0x0000000000000000000000000000000000000000000000000000000000000003"
+   ],
+   "0x273c3bb362e3493b82004aeea4c4ae163d05b8ff/?PSI=PS2": [
+    78,
+    "0x0000000000000000000000000000000000000000000000000000000000000003"
+   ],
+   "0x76dc168734412c54d55aea1a16a36f30cb8104fb/?PSI=PS1": [
+    78,
+    "0x0000000000000000000000000000000000000000000000000000000000000003"
+   ],
+   "0x76dc168734412c54d55aea1a16a36f30cb8104fb/?PSI=PS2": [
+    2,
+    "0x0000000000000000000000000000000000000000000000000000000000000000"
+   ],
+   "0xdd83d29df234980dec4fa7ff51d80fbd1dde2f06/?PSI=PS1": [
+    2,
+    "0x0000000000000000000000000000000000000000000000000000000000000000"
+   ],
+   "0xdd83d29df234980dec4fa7ff51d80fbd1dde2f06/?PSI=PS2": [
+    78,
+    "0x0000000000000000000000000000000000000000000000000000000000000003"
+   ]
+  }
+ },
+ "mps": true,
+ "ptm": true
+}

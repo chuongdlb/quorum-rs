@@ -27,8 +27,12 @@ COUNTER_INIT = "0x" + "6026600c60003960266000f3" + COUNTER_RUNTIME
 API_BASE = "admin,eth,net,web3,txpool,debug,personal"
 
 SPECS = {
+    # Quorum's default --immutabilitythreshold is 3,162,240 blocks (cmd/utils/flags.go), not
+    # upstream's 90,000; an operator-set threshold is how a Quorum datadir gets ancients without
+    # millions of blocks, and the candidate is started with the same flag.
     "D1-clique-freezer": {"engine": "clique", "genesis": "genesis-clique.json", "api": API_BASE + ",clique",
-                          "flags": [], "desc": "clique, 100,000 imported blocks + live sealing, ancients populated"},
+                          "flags": ["--immutabilitythreshold", "90000"],
+                          "desc": "clique, 100,000 imported blocks + live sealing, ancients populated"},
     "D2-qbft-full-snap": {"engine": "qbft", "genesis": "genesis-qbft1.json", "api": API_BASE + ",istanbul",
                           "flags": [], "desc": "single QBFT validator, gcmode full (default), snapshot enabled (default)"},
     "D3-ibft": {"engine": "ibft", "genesis": "genesis-ibft1.json", "api": API_BASE + ",istanbul", "flags": [],
@@ -44,8 +48,13 @@ SPECS = {
                         "flags": ["--gcmode", "archive"], "desc": "as D2 with --gcmode archive"},
     "D8-qbft-nosnap": {"engine": "qbft", "genesis": "genesis-qbft1.json", "api": API_BASE + ",istanbul",
                        "flags": ["--snapshot=false"], "desc": "as D2 with the snapshot disabled (state reads go through the trie)"},
-    "D9-qbft-unclean": {"engine": "qbft", "genesis": "genesis-qbft1.json", "api": API_BASE + ",istanbul", "flags": [],
-                        "kill9": True, "desc": "as D2, stopped with kill -9 under load"},
+    "D9-qbft-unclean": {"engine": "qbft", "genesis": "genesis-qbft1.json", "api": API_BASE + ",istanbul",
+                        "flags": ["--snapshot=false"], "kill9": True,
+                        "desc": "QBFT without snapshot, kill -9 under load: Go repairs to the last persisted trie"},
+    "D9b-qbft-unclean-snap": {"engine": "qbft", "genesis": "genesis-qbft1.json", "api": API_BASE + ",istanbul", "flags": [],
+                              "kill9": True,
+                              "desc": "QBFT with the default snapshot, kill -9 under load: Go rewinds beyond the "
+                                      "snapshot disk layer root (setHeadBeyondRoot), i.e. far below the last clean head"},
     "D10-keystore-txjournal": {"engine": "clique", "genesis": "genesis-clique.json", "api": API_BASE + ",clique",
                                "flags": [], "desc": "clique non-sealing node, 2 keystore accounts, local txs pending+queued in transactions.rlp"},
 }
@@ -205,11 +214,16 @@ def build(did, spec, workdir):
             assert int(st["pending"], 16) == 3 and int(st["queued"], 16) == 1, st
             facts["stop_exit"] = node.stop()
             assert os.path.getsize(os.path.join(data, "geth", "transactions.rlp")) > 0
-        elif did == "D9-qbft-unclean":
-            # session 1: clean stop past the head floor, so a committed trie exists on disk
+        elif spec.get("kill9"):
+            # session 1: clean stop past the head floor, so a committed trie exists on disk.
+            # With the snapshot on (D9b), Go's repair after the kill rewinds to the block whose
+            # root is the snapshot disk layer; that layer only moves once the diff layers exceed
+            # 4 MiB (core/state/snapshot aggregatorMemoryLimit), which a chain this small never
+            # does, so D9b recovers to a block near genesis. D9 (no snapshot) recovers to the last
+            # persisted trie instead and keeps its history.
             node = startnode("mine", "build1")
             rpc = node.rpc()
-            txs = send_presigned(rpc, 300, rate=SPREAD_RATE)
+            txs = send_presigned(rpc, 600, rate=SPREAD_RATE)
             wait_receipts(rpc, [t["hash"] for t in txs[-10:]])
             wait_head(rpc, HEAD_FLOOR)
             facts["head_session1"] = int(rpc.call("eth_blockNumber"), 16)
@@ -217,7 +231,7 @@ def build(did, spec, workdir):
             # session 2: kill -9 in the middle of the load
             node = startnode("mine", "build2")
             rpc = node.rpc()
-            send_presigned(rpc, 600, offset=300)
+            send_presigned(rpc, 600, offset=600)
             facts["head_before_kill"] = int(rpc.call("eth_blockNumber"), 16)
             facts["kill_exit"] = node.stop(kill=True)
         else:
@@ -282,7 +296,7 @@ def invariants(did, spec, geth, archive_path, workdir):
         ks = os.listdir(os.path.join(data, "keystore"))
         f["keystore_files"] = len(ks)
         assert len(ks) == 2
-        if did == "D9-qbft-unclean":
+        if spec.get("kill9"):
             rc, out = run([geth, "--datadir", data, "--ipcdisable", "db", "get", "0x" + b"unclean-shutdown".hex()], spec)
             f["unclean_marker"] = [l for l in out.splitlines() if l.startswith("key ")]
             assert f["unclean_marker"], "no unclean-shutdown marker"
@@ -301,8 +315,12 @@ def invariants(did, spec, geth, archive_path, workdir):
             f["oracle_head"] = H
             facts = spec["facts"]
             if did == "D9-qbft-unclean":
-                assert facts["head_session1"] <= H <= facts["head_before_kill"], (H, facts)
+                assert HEAD_FLOOR <= H <= facts["head_before_kill"], (H, facts)
                 f["rewound"] = H < facts["head_before_kill"]
+            elif did == "D9b-qbft-unclean-snap":
+                # the point of D9b is the rewind itself; Go must have rewound below session 1's head
+                assert 0 < H < facts["head_session1"], (H, facts)
+                f["rewound"] = True
             elif did == "D10-keystore-txjournal":
                 assert H >= 3000, H
                 st = rpc.call("txpool_status")
@@ -362,6 +380,11 @@ def main():
         t0 = time.time()
         spec, path, sha = build(did, dict(SPECS[did]), a.workdir)
         json.dump(spec, open(os.path.join(HERE, "specs", did + ".json"), "w"), indent=1, sort_keys=True)
+        if os.path.exists(shafile):   # re-read: another builder process may have added entries
+            for l in open(shafile):
+                if l.strip() and not l.startswith("#"):
+                    h, n = l.split()
+                    shas.setdefault(n, h)
         shas[os.path.basename(path)] = sha
         with open(shafile, "w") as f:
             f.write("# sha256 of the Go-produced datadir archives in scratch/auditor/datadirs (make_datadirs.py)\n")

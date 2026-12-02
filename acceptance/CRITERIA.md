@@ -337,7 +337,7 @@ oracle (BASELINE.md); its on-disk output is the oracle's.
 
 | Id | Content | Anti-vacuity invariant asserted at build time |
 |---|---|---|
-| D1-clique-freezer | clique; 100,000 blocks (~400k txs: transfers, contract creations, storage writes, logs, failed txs) imported with `geth import`, then live sealing ≥150 s so the freezer runs | Go reopens at the build head (> 100,000); freezer holds > 10,000 blocks (item count `F` from `ancient/headers.cidx`); the RPC heights include 10, F/2, F−1 (last frozen), F (first in LevelDB), F+1 |
+| D1-clique-freezer | clique; 100,000 blocks (~400k txs: transfers, contract creations, storage writes, logs, failed txs) imported with `geth import`, then live sealing ≥150 s with `--immutabilitythreshold 90000` so the freezer runs (Quorum's default threshold is 3,162,240 blocks, so without the flag a Quorum datadir of this size has no ancients) | Go reopens at the build head (> 100,000); freezer holds > 10,000 blocks (item count `F` from `ancient/headers.cidx`); the RPC heights include 10, F/2, F−1 (last frozen), F (first in LevelDB), F+1 |
 | D2-qbft-full-snap | single QBFT validator, default gcmode=full and snapshot on, 600 W5 txs, then idle sealing to the head floor | Go reopens at the build head, head ≥ 140 (past the 128-block in-memory trie window and the 128-layer snapshot diff stack) |
 | D3-ibft | single IBFT validator, 600 txs | as D2 |
 | D4-raft | single raft node, 1,200 txs | `raft-snap/*.snap` exists (snapshotPeriod 250), `raft-wal/*.wal`, `quorum-raft-state/`; head ≥ 140 |
@@ -345,7 +345,8 @@ oracle (BASELINE.md); its on-disk output is the oracle's.
 | D6-mps | as D5 with `isMPS: true`, two resident groups PS1/PS2; contracts private to both / PS1 only / PS2 only; every RPC names a PSI (`?PSI=`; an MPS node has no default `private` PSI) | each contract present with slot = 3 in the PSIs that are parties and **absent** (`eth_getCode` = `0x`) in the other |
 | D7-qbft-archive | as D2 with `--gcmode archive` | as D2; recorded answers for state at every height (latest, H/2, 1) are results, not errors |
 | D8-qbft-nosnap | as D2 with `--snapshot=false` (every state read goes through the trie) | as D2 |
-| D9-qbft-unclean | session 1: 300 txs, sealing to head ≥ 140, clean stop; session 2: 600 more txs, `kill -9` during the load | `unclean-shutdown` marker present; Go reopens at a head `h` with head(session 1) ≤ h ≤ head before the kill (recorded whether Go rewound) |
+| D9-qbft-unclean | `--snapshot=false`; session 1: 600 txs at 4 tx/s, clean stop past head 140; session 2: 600 more txs at 50 tx/s, `kill -9` during the load | `unclean-shutdown` marker present; Go repairs to the last persisted trie at a head `h` with 140 ≤ h ≤ head before the kill |
+| D9b-qbft-unclean-snap | as D9 with the default snapshot on | marker present; Go rewinds *below* session 1's clean head: its repair goes back to the block whose root is the snapshot disk layer (`setHeadBeyondRoot`), and that layer only moves after 4 MiB of diff layers (`aggregatorMemoryLimit`), which a chain this small never reaches, so Go recovers to a block near genesis. D9b checks that the candidate reproduces that rewind exactly; the content-volume rules of phase A do not apply to it (D9 carries the content) |
 | D10-keystore-txjournal | clique, the 3,000-block W4 chain imported (history, not genesis-only), non-sealing node, 2 keystore accounts, local txs: 3 pending + 1 queued (nonce gap) in `transactions.rlp` | txpool_status 3/1 before the stop **and again after a Go restart** (journal reloaded); head ≥ 3,000 |
 
 ### 2.2 Checks per datadir (C-COMPAT), `compat/check.py --id <id> --candidate <dir>`
@@ -363,7 +364,7 @@ the mock PTM restarted on the archived store for private datadirs.
 | C | candidate with block production on (sealing / raft minting): ≥ 10 new blocks with txs from the keystore account via `personal_sendTransaction` (+ private calls on D5/D6) | head grew by ≥ 10 (raft ≥ 5), txs mined |
 | C2 | candidate restarted static on that copy: RPC script over all heights incl. new | (recorded) |
 | D | Go oracle on the candidate-written copy: `geth snapshot verify-state` (if the datadir has a snapshot), `geth snapshot traverse-state` (walks the whole head state trie), then static start + RPC script | both commands exit 0; head = candidate's head; answers identical to C2 |
-| D-reexec | Go exports the candidate's new blocks (h0+1..h1) from that copy and `geth import`s them into a fresh copy of the Go archive (PTM on the candidate-extended store) | import exits 0 and block h1 there has the same hash and stateRoot as the candidate's block h1 (Go re-executes every candidate block, public and private) |
+| D-reexec | Go exports the candidate's new blocks (h0+1..h1) from that copy and `geth import`s them into a fresh copy of the Go archive (PTM on the candidate-extended store) | import exits 0 and block h1 there has the same hash and stateRoot as the candidate's block h1, and (private datadirs) the same `eth_storageRoot` and counter slot of every private contract in every PSI at h1 — the block hash does not cover private state (Go re-executes every candidate block, public and private) |
 | E | Go oracle, block production on the same copy | ≥ 5 more blocks (roll-back keeps working) |
 
 The RPC script covers: `eth_blockNumber`; for heights {0, 1, 2, H/4, H/2, 3H/4, H−1, H} (+
@@ -387,7 +388,7 @@ fresh chain from the same genesis: it starts, answers, extends and is re-read by
 phase B/B′ can catch it) and, on D5/D6, `compat/mutants/no-ptm` (real Go geth without its
 private transaction manager).
 
-The criterion passes iff C-COMPAT passes on all ten datadirs. Running Rust on raft datadirs
+The criterion passes iff C-COMPAT passes on all eleven datadirs (D1–D10 and D9b). Running Rust on raft datadirs
 binds rafthttp on 0.0.0.0 (Go behaviour); that run needs the orchestrator's explicit approval
 of that bind, otherwise the raft rows stay open (not passed).
 
@@ -400,7 +401,7 @@ of that bind, otherwise the raft rows stay open (not passed).
 | a self-consistent but wrong state root written by the candidate (Go reads it back as stored, so D's script and `traverse-state` agree) | D-reexec: Go re-executes the candidate's blocks from the Go archive and must reach the same block hash |
 | errors compare equal, so a script that mostly returns errors "passes" | `expected_problems()` when recording; the error tally per method is part of the expected file |
 | the harness opens (and recovers) the datadir with Go before the candidate sees it | build archives before any reopen; invariants run on an extracted copy; `DatabaseVersion` read from a separate copy; copy B is opened first by the candidate |
-| D9 killed before any trie reached disk, so recovery rewinds to genesis | D9 session 1 stops cleanly at head ≥ 140 before the killed session; recovered head asserted ≥ that |
+| D9 recovery rewinds to (near) genesis, leaving nothing to compare | D9 runs without the snapshot, so Go repairs to the last persisted trie (asserted ≥ 140); the snapshot rewind is isolated in D9b, where the rewind target itself is the thing compared |
 | answers served from caches loaded at start, never from LevelDB | every phase is a fresh process; B′ deletes the clean-cache journal; old-height reads and `eth_getProof` need trie nodes from disk; D8 has no snapshot so even head reads use the trie |
 | snapshot layer hides a broken trie reader (or the reverse) | D8 (no snapshot) and `eth_getProof` (trie only) vs D2 (snapshot); phase D runs Go's `traverse-state` over the Rust-written trie |
 | pruned state hides a trie bug (full gcmode answers "missing trie node" for everything old) | D7 archive datadir: all old-height queries must succeed; on full-gcmode datadirs the error text itself is compared |

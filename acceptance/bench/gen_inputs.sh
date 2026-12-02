@@ -10,6 +10,8 @@ export GOPATH=/Users/henry/source/quorum-rs-toolchain/gopath GOCACHE=/Users/henr
 OV=$(mktemp -d)/ov.json
 echo "{\"Replace\":{\"$GO_SRC/cmd/zzauditorgen/main.go\":\"$HERE/gen/main.go\"}}" > "$OV"
 (cd "$GO_SRC" && go run -overlay "$OV" ./cmd/zzauditorgen -out "$OUT" -w4blocks 3000 -w5txs 600)
+# the 100,000-block clique chain of compat datadir D1 (clique checkpoints every 30,000 blocks)
+(cd "$GO_SRC" && go run -overlay "$OV" ./cmd/zzauditorgen -out "$OUT" -chainonly -w4blocks 100000 -chainname chain-freezer.gen.rlp)
 python3 "$HERE/gen_programs.py" "$HERE/inputs"
 python3 "$HERE/gen_w1_mutated.py" "$OUT/w1-mutated" >/dev/null
 # verify
