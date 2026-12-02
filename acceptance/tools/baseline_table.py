@@ -14,7 +14,7 @@ def mib(b):
 
 def main():
     out, files = sys.argv[1], sys.argv[2:]
-    merged = {"note": "Reference only (CRITERIA.md 2.3.1): pass/fail is decided from interleaved Go/Rust runs, never from these numbers.",
+    merged = {"note": "Reference only (CRITERIA.md 3.3.1): pass/fail is decided from interleaved Go/Rust runs, never from these numbers.",
               "workloads": {}}
     rows = []
     for f in files:

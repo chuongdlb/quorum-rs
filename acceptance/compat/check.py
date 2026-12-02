@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Backward-compatibility check (CRITERIA.md §2, C-COMPAT) for one Go-produced datadir.
+
+Usage:
+  check.py --id D2-qbft-full-snap --candidate BINDIR [--oracle GOBIN] [--out FILE.json]
+           [--expected compat/expected/<id>.json] [--record-expected]
+
+Phases (each on its own fresh copy extracted from the archive; the archive sha256 is checked
+against compat/ARCHIVES.sha256 first):
+  A  oracle, static (no block production), fresh process: fixed RPC script -> expected answers
+     (with --record-expected these are written to compat/expected/<id>.json; otherwise the
+     committed file is used and must equal a fresh oracle run).
+  B  candidate on copy B, same flags, static: same head, RPC script == A. Then a clean stop
+     and the database version key must be unchanged (no migration).
+  B' candidate on copy B' with geth/triecache removed (forces trie reads from LevelDB): == A.
+  C  candidate on copy B, block production on: extend the chain by >= 10 blocks with
+     transactions from the keystore account (and private calls on private datadirs).
+  C2 candidate restarted static on copy B: RPC script over all heights incl. the new ones.
+  D  oracle on the candidate-extended copy B: `geth snapshot verify-state` (when the datadir
+     has a snapshot), `geth snapshot traverse-state`, then static start: same head as C2 and
+     RPC script == C2 (Go reads everything the candidate wrote).
+  E  oracle, block production on copy B: extends by >= 5 more blocks (roll-back safety).
+PASS iff every phase passes. The record lists the first differing RPC answers.
+"""
+import argparse
+import http.client
+import json
+import os
+import shutil
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lib import (ARCHIVES, GO, GO_RAFTLO, PASSWORD, PTM, PTM_KEYS, GethProc, extract, keys, run,  # noqa: E402
+                 sha256_file)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DBVERSION_KEY = "0x" + b"DatabaseVersion".hex()
+
+
+def call(port, method, params, path="/"):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=300)
+    c.request("POST", path, json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
+              {"Content-Type": "application/json"})
+    r = json.loads(c.getresponse().read())
+    c.close()
+    return r.get("error") if "error" in r else {"result": r.get("result")}
+
+
+def heights_for(spec, H):
+    hs = {0, 1, 2, H // 4, H // 2, (3 * H) // 4, max(H - 1, 0), H}
+    if spec["id"].startswith("D1"):
+        hs |= {10, 5000, 50000, 89999, 90000, 90001}
+    return sorted(h for h in hs if 0 <= h <= H)
+
+
+def rpc_script(port, spec, lo=0):
+    """Fixed RPC script. Returns list of [request, answer]. Heights below `lo` are skipped for
+    block-level queries (used for the new-heights script); state queries always run."""
+    k = keys()
+    out = []
+
+    def q(method, params, path="/"):
+        out.append([[method, params, path], call(port, method, params, path)])
+        return out[-1][1].get("result") if isinstance(out[-1][1], dict) else None
+
+    H = int(q("eth_blockNumber", []), 16)
+    txs = []
+    for h in heights_for(spec, H):
+        if h < lo:
+            continue
+        b = q("eth_getBlockByNumber", [hex(h), True])
+        if not b:
+            continue
+        q("eth_getBlockByHash", [b["hash"], False])
+        q("eth_getHeaderByNumber", [hex(h)])
+        q("eth_getBlockTransactionCountByNumber", [hex(h)])
+        txs += [t["hash"] for t in b["transactions"][:10]]
+    for t in txs:
+        q("eth_getTransactionByHash", [t])
+        q("eth_getTransactionReceipt", [t])
+    counter, heavy = k["counter"], k["heavy"]
+    s0 = k["senders"][0]["address"]
+    slot_s0 = "0x" + s0[2:].lower().rjust(64, "0")
+    q("eth_getLogs", [{"fromBlock": hex(max(lo, 0)), "toBlock": hex(H), "address": counter}])
+    q("eth_getLogs", [{"fromBlock": hex(max(lo, H // 2)), "toBlock": hex(H), "topics": [[slot_s0]]}])
+    q("eth_getLogs", [{"fromBlock": hex(max(lo, 0)), "toBlock": hex(H)}])
+    accts = [s["address"] for s in k["senders"][:3]] + [counter, heavy, k["nodes"][0]["address"], k["nodes"][1]["address"]]
+    for tag in ["latest", hex(H // 2), "0x1"]:
+        for a in accts:
+            q("eth_getBalance", [a, tag])
+            q("eth_getTransactionCount", [a, tag])
+        q("eth_getCode", [counter, tag])
+        q("eth_getStorageAt", [counter, slot_s0, tag])
+        q("eth_getStorageAt", [heavy, "0x0", tag])
+        q("eth_call", [{"to": counter, "data": slot_s0}, tag])
+        q("eth_getProof", [counter, [slot_s0], tag])
+        q("eth_getProof", [s0, [], tag])
+    if txs:
+        q("debug_traceTransaction", [txs[len(txs) // 2], {"disableMemory": True}])
+    eng = spec["engine"]
+    if eng == "clique":
+        q("clique_getSigners", ["latest"])
+        q("clique_getSnapshot", ["latest"])
+    elif eng in ("qbft", "ibft"):
+        q("istanbul_getValidators", ["latest"])
+        q("istanbul_getSnapshot", ["latest"])
+        q("istanbul_isValidator", ["latest"])
+        q("istanbul_nodeAddress", [])
+        q("istanbul_status", [hex(max(1, H - 20)), hex(H)])
+    elif eng == "raft":
+        q("raft_role", [])
+        q("raft_leader", [])
+        q("raft_cluster", [])
+        q("raft_getRaftId", [k["nodes"][0]["pubkey"]])
+    q("txpool_status", [])
+    q("txpool_content", [])
+    q("eth_accounts", [])
+    q("personal_listAccounts", [])
+    info = call(port, "admin_nodeInfo", [])
+    r = info.get("result") or {}
+    out.append([["admin_nodeInfo", [], "/"], {"id": r.get("id"), "enode_pubkey": (r.get("enode") or "")[8:136],
+                                              "protocols": sorted((r.get("protocols") or {}).keys())}])
+    facts = spec.get("facts", {}).get("private")
+    if facts:
+        paths = ["/"] if not spec.get("mps") else ["/?PSI=PS1", "/?PSI=PS2"]
+        for path in paths:
+            q("eth_getPSI", [], path)
+            for h in facts["deploy_txs"] + facts["call_txs"]:
+                t = q("eth_getTransactionByHash", [h], path)
+                q("eth_getTransactionReceipt", [h], path)
+                if t:
+                    q("eth_getQuorumPayload", [t["input"]], path)
+            n1 = "0x" + k["nodes"][1]["address"][2:].lower().rjust(64, "0")
+            for c in facts["contracts"]:
+                q("eth_getContractPrivacyMetadata", [c], path)
+                q("eth_getCode", [c, "latest"], path)
+                q("eth_getStorageAt", [c, n1, "latest"], path)
+                q("eth_call", [{"to": c, "data": n1}, "latest"], path)
+                q("eth_storageRoot", [c, "latest"], path)
+    return H, out
+
+
+def diff(a, b, limit=10):
+    d = []
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            d.append({"i": i, "request": x[0], "expected": x[1], "got": y[1]})
+            if len(d) >= limit:
+                break
+    if len(a) != len(b):
+        d.append({"length": [len(a), len(b)]})
+    return d
+
+
+def start(geth, spec, data, work, mode, ptm, name):
+    n = GethProc(geth, spec, data, work, mode, ptm=ptm, name=name)
+    if not n.ready(300):
+        n.stop(kill=True)
+        raise RuntimeError(f"{name}: node did not become ready (log {n.log})")
+    return n
+
+
+def extend(node, spec, n_blocks):
+    k = keys()
+    rpc = node.rpc()
+    H0 = int(rpc.call("eth_blockNumber"), 16)
+    frm = k["nodes"][1]["address"]
+    sent = []
+    deadline = time.time() + 600
+    i = 0
+    while int(rpc.call("eth_blockNumber"), 16) < H0 + n_blocks and time.time() < deadline:
+        sent.append(rpc.call("personal_sendTransaction", {"from": frm, "to": k["senders"][1]["address"], "value": hex(7 + i),
+                                                           "gas": "0x5208", "gasPrice": "0x0"}, PASSWORD))
+        priv = spec.get("facts", {}).get("private")
+        if priv and i % 3 == 0:
+            c = priv["contracts"][0]
+            args = {"from": frm, "to": c, "data": "0x01", "gas": "0x40000", "gasPrice": "0x0", "privateFor": [PTM_KEYS[2] if not spec.get("mps") else PTM_KEYS[1]]}
+            if spec.get("mps"):
+                args["privateFrom"] = PTM_KEYS[0]
+            sent.append(rpc.call("personal_sendTransaction", args, PASSWORD))
+        i += 1
+        time.sleep(0.3 if spec["engine"] == "raft" else 1.0)
+    # all sent txs mined
+    end = time.time() + 120
+    while time.time() < end and any(rpc.call("eth_getTransactionReceipt", h) is None for h in sent[-3:]):
+        time.sleep(0.5)
+    return H0, int(rpc.call("eth_blockNumber"), 16), sent
+
+
+def dbversion(oracle_geth, spec, data):
+    rc, out = run([oracle_geth, "--datadir", data, "--ipcdisable", "db", "get", DBVERSION_KEY], spec)
+    return [l for l in out.splitlines() if l.startswith("key ")]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--id", required=True)
+    ap.add_argument("--candidate", required=True)
+    ap.add_argument("--oracle", default=None)
+    ap.add_argument("--out")
+    ap.add_argument("--record-expected", action="store_true")
+    ap.add_argument("--keep", action="store_true")
+    a = ap.parse_args()
+    spec = json.load(open(os.path.join(HERE, "specs", a.id + ".json")))
+    oracle = a.oracle or (GO_RAFTLO if spec.get("raftlo") else GO)
+    ogeth, cgeth = os.path.join(oracle, "geth"), os.path.join(a.candidate, "geth")
+    arch = os.path.join(ARCHIVES, a.id + ".tar.gz")
+    want = {l.split()[1]: l.split()[0] for l in open(os.path.join(HERE, "ARCHIVES.sha256")) if l.strip() and not l.startswith("#")}
+    res = {"id": a.id, "candidate": a.candidate, "oracle": oracle, "phases": {}, "pass": False}
+    got = sha256_file(arch)
+    if got != want.get(a.id + ".tar.gz"):
+        res["error"] = f"archive sha256 {got} != recorded {want.get(a.id + '.tar.gz')}"
+        print(json.dumps(res, indent=1))
+        sys.exit(1)
+    work = os.path.join(ARCHIVES, "check", a.id + "-" + str(int(time.time())))
+    os.makedirs(work)
+    ph = res["phases"]
+
+    def copy(tag):
+        root = extract(arch, os.path.join(work, tag))
+        return root, os.path.join(root, "data")
+
+    def ptm_for(root, tag):
+        if not spec.get("ptm"):
+            return None
+        return PTM(os.path.join(root, "ptm.json"), os.path.join(work, f"ptm-{tag}.log"), mps=spec.get("mps", False))
+
+    def static_script(geth, root, data, tag, lo=0):
+        ptm = ptm_for(root, tag)
+        try:
+            n = start(geth, spec, data, os.path.join(work, tag), "static", ptm, tag)
+            try:
+                H, out = rpc_script(n.http, spec, lo)
+            finally:
+                rc = n.stop()
+        finally:
+            if ptm:
+                ptm.stop()
+        return H, out, rc
+
+    try:
+        # A: oracle reference
+        rootA, dataA = copy("A")
+        HA, outA, rcA = static_script(ogeth, rootA, dataA, "A")
+        ph["A"] = {"head": HA, "answers": len(outA), "stop_exit": rcA}
+        exp_path = os.path.join(HERE, "expected", a.id + ".json")
+        if a.record_expected:
+            os.makedirs(os.path.dirname(exp_path), exist_ok=True)
+            json.dump({"head": HA, "answers": outA}, open(exp_path, "w"), indent=0, sort_keys=True)
+        else:
+            exp = json.load(open(exp_path))
+            ph["A"]["equals_committed_expected"] = exp["answers"] == outA and exp["head"] == HA
+            if not ph["A"]["equals_committed_expected"]:
+                ph["A"]["diff_vs_committed"] = diff(exp["answers"], outA)
+        shutil.rmtree(rootA)
+        # B: candidate, as-is
+        rootB, dataB = copy("B")
+        dbv0 = dbversion(ogeth, spec, dataB)
+        HB, outB, rcB = static_script(cgeth, rootB, dataB, "B")
+        dv = diff(outA, outB)
+        ph["B"] = {"head": HB, "same_head": HB == HA, "answers_equal": not dv, "diff": dv, "stop_exit": rcB,
+                   "dbversion_unchanged": dbversion(ogeth, spec, dataB) == dbv0}
+        # B': candidate without the clean-cache journal
+        rootB2, dataB2 = copy("B2")
+        tc = os.path.join(dataB2, "geth", "triecache")
+        if os.path.exists(tc):
+            shutil.rmtree(tc) if os.path.isdir(tc) else os.remove(tc)
+        HB2, outB2, _ = static_script(cgeth, rootB2, dataB2, "B2")
+        dv2 = diff(outA, outB2)
+        ph["B2_no_triecache"] = {"same_head": HB2 == HA, "answers_equal": not dv2, "diff": dv2}
+        shutil.rmtree(rootB2)
+        # C: candidate extends
+        ptm = ptm_for(rootB, "C")
+        try:
+            n = start(cgeth, spec, dataB, os.path.join(work, "C"), "mine", ptm, "C")
+            try:
+                h0, h1, sent = extend(n, spec, 10)
+            finally:
+                rcC = n.stop()
+        finally:
+            if ptm:
+                ptm.stop()
+        ph["C"] = {"from": h0, "to": h1, "txs": len(sent), "extended_10": h1 >= h0 + 10 or (spec["engine"] == "raft" and h1 >= h0 + 5),
+                   "stop_exit": rcC}
+        # C2: candidate static reread
+        HC2, outC2, _ = static_script(cgeth, rootB, dataB, "C2")
+        # D: oracle reads the candidate-written datadir
+        d = {}
+        if "--snapshot=false" not in spec.get("flags", []):
+            rc, o = run([ogeth, "--datadir", dataB, "--ipcdisable", "snapshot", "verify-state"], spec)
+            d["verify_state_exit"], d["verify_state_tail"] = rc, o[-300:]
+        rc, o = run([ogeth, "--datadir", dataB, "--ipcdisable", "snapshot", "traverse-state"], spec)
+        d["traverse_state_exit"], d["traverse_state_tail"] = rc, o[-300:]
+        HD, outD, _ = static_script(ogeth, rootB, dataB, "D")
+        dd = diff(outC2, outD)
+        d.update(head=HD, same_head_as_candidate=HD == HC2, answers_equal_candidate=not dd, diff=dd)
+        ph["D"] = d
+        # E: oracle continues producing blocks on the candidate-written datadir
+        ptm = ptm_for(rootB, "E")
+        try:
+            n = start(ogeth, spec, dataB, os.path.join(work, "E"), "mine", ptm, "E")
+            try:
+                e0, e1, _ = extend(n, spec, 5)
+            finally:
+                n.stop()
+        finally:
+            if ptm:
+                ptm.stop()
+        ph["E"] = {"from": e0, "to": e1, "extended_5": e1 >= e0 + 5 or (spec["engine"] == "raft" and e1 > e0)}
+        ok = (ph["B"]["same_head"] and ph["B"]["answers_equal"] and ph["B"]["dbversion_unchanged"]
+              and ph["B2_no_triecache"]["answers_equal"] and ph["B2_no_triecache"]["same_head"]
+              and ph["C"]["extended_10"] and ph["D"]["same_head_as_candidate"] and ph["D"]["answers_equal_candidate"]
+              and ph["D"]["traverse_state_exit"] == 0 and ph["D"].get("verify_state_exit", 0) == 0 and ph["E"]["extended_5"]
+              and ph["A"].get("equals_committed_expected", True))
+        res["pass"] = bool(ok)
+    except Exception as e:
+        import traceback
+        res["error"] = traceback.format_exc()[-3000:]
+    if not a.keep:
+        shutil.rmtree(work, ignore_errors=True)
+    else:
+        res["work"] = work
+    s = json.dumps(res, indent=1, sort_keys=True)
+    if a.out:
+        open(a.out, "w").write(s)
+    print(s[:6000])
+    sys.exit(0 if res["pass"] else 1)
+
+
+if __name__ == "__main__":
+    main()

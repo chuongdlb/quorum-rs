@@ -8,7 +8,7 @@ Usage:
 ID is one of W1 W2a W2b W3-clique W3-ibft W3-qbft W3-raft W4 W5 W6-qbft W6-raft.
 BINDIR holds the binaries under their Go names (`geth`, `evm`). When several --bin are given
 the runs are interleaved (run 1 of every label, then run 2, ...), which is the only valid way
-to take a pass/fail decision (CRITERIA.md 2.3). The oracle BINDIR (default: Go oracle) is used
+to take a pass/fail decision (CRITERIA.md 3.3). The oracle BINDIR (default: Go oracle) is used
 for post-run cross checks (Go imports the candidate's chain, Go dumps the candidate's state).
 
 Each run record has: per-process max RSS bytes, user s, sys s, wall s, exit code, the load

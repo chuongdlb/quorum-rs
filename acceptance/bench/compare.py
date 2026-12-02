@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the CRITERIA.md 2.3 decision rule to one or more run.py result files.
+"""Apply the CRITERIA.md 3.3 decision rule to one or more run.py result files.
 
 Usage: compare.py --oracle-label go --candidate-label rust RESULT.json [RESULT.json ...]
 

@@ -65,7 +65,7 @@ Snapshot taken 2026-12-02 at quorum-rs commit `ffe569f`: crates present are `com
 | rlpdump | no | F-CLI-1, F-CLI-3 | |
 | bootnode | no | F-CLI-1, F-CLI-3, F-P2P-2 | |
 | abidump | no | F-CLI-1, F-CLI-3 | |
-| mobile bindings (gomobile) | no | owner decision (CRITERIA §3) | |
+| mobile bindings (gomobile) | no | owner decision (CRITERIA §4) | |
 
 ### JSON-RPC (per namespace; F-RPC-1 surface + F-RPC-2 replay)
 
@@ -140,7 +140,22 @@ Snapshot taken 2026-12-02 at quorum-rs commit `ffe569f`: crates present are `com
 | txpool, miner, gas price oracle, downloader (full/fast/snap/light) | no | F-NODE, F-P2P-3 | |
 | account backends: keystore, external signer; USB/smartcard | no | F-NODE; USB/smartcard not testable here | |
 
-## Footprint (CRITERIA §2; decided only from interleaved runs, `bench/compare.py`)
+## Backward compatibility with Go-produced data (CRITERIA §2; `compat/check.py`)
+
+| Datadir | Ported | Check | Evidence |
+|---|---|---|---|
+| D1-clique-freezer | no | C-COMPAT A–E | |
+| D2-qbft-full-snap | no | C-COMPAT A–E | |
+| D3-ibft | no | C-COMPAT A–E | |
+| D4-raft | no | C-COMPAT A–E (needs approval for the 0.0.0.0 raft bind) | |
+| D5-private-pe | no | C-COMPAT A–E | |
+| D6-mps | no | C-COMPAT A–E | |
+| D7-qbft-archive | no | C-COMPAT A–E | |
+| D8-qbft-nosnap | no | C-COMPAT A–E | |
+| D9-qbft-unclean | no | C-COMPAT A–E | |
+| D10-keystore-txjournal | no | C-COMPAT A–E | |
+
+## Footprint (CRITERIA §3; decided only from interleaved runs, `bench/compare.py`)
 
 | Workload | Candidate runs? | CPU verdict | RSS verdict | Evidence |
 |---|---|---|---|---|

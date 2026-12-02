@@ -12,7 +12,7 @@ in `inputs/MANIFEST.sha256`; `run.py` refuses to run when an input differs.
 | `gen_programs.py` | assembles the W2 EVM programs |
 | `inputs/` | checked-in small inputs: W1 file list, F-FIX-2 sample, W2 programs, genesis/keys/nodekeys (`inputs/gen/`) |
 | `run.py` | runs a workload for one or more binary dirs (interleaved), writes a JSON record per run |
-| `compare.py` | applies the CRITERIA.md 2.3 decision rule (strict max/min, inconclusive, noise gate, digest equality) |
+| `compare.py` | applies the CRITERIA.md 3.3 decision rule (strict max/min, inconclusive, noise gate, digest equality) |
 | `fix2_check.py` | F-FIX-2: state roots and opcode traces from `evm --json statetest`, checked by the harness |
 | `rpc_surface.py` | F-RPC-1: method surface and arity probe |
 | `baseline.sh` | the Go reference run (5 runs per workload) |
@@ -32,7 +32,7 @@ in `inputs/MANIFEST.sha256`; `run.py` refuses to run when an input differs.
 
 The Rust binaries must be named like the Go ones (`geth`, `evm`) in their directory.
 
-## Workload definitions (summary; normative text is CRITERIA.md 2.2)
+## Workload definitions (summary; normative text is CRITERIA.md 3.2)
 
 * **W1** `evm statetest <file>` per file of `inputs/w1-files.txt` (181 files, 13,567 subtests), run on
   copies whose expected post-state root is set to ff..ff (`gen_w1_mutated.py`) so the output carries every computed root.

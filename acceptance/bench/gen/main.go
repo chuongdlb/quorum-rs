@@ -183,6 +183,8 @@ func main() {
 	out := flag.String("out", "", "output directory")
 	w4blocks := flag.Int("w4blocks", 3000, "blocks in the W4 chain")
 	w5perSender := flag.Int("w5txs", 600, "W5/W6 transactions per sender")
+	chainName := flag.String("chainname", "chain-w4.gen.rlp", "output file of the clique chain")
+	skipSmall := flag.Bool("chainonly", false, "only write the clique chain (used for the 100k-block compat chain)")
 	flag.Parse()
 	if *out == "" {
 		fmt.Fprintln(os.Stderr, "need -out")
@@ -255,12 +257,25 @@ func main() {
 		c["qbft"] = map[string]interface{}{"epochlength": 30000, "blockperiodseconds": 1, "requesttimeoutseconds": 10, "policy": 0, "ceil2Nby3Block": 0}
 		writeJSON(filepath.Join(*out, "genesis-qbft1.json"), genesis(c, qbftExtra(nodeAddrs[:1]), "0x1", alloc(senderAddrs, nodeAddrs...)))
 		writeJSON(filepath.Join(*out, "genesis-qbft4.json"), genesis(c, qbftExtra(sortedAddrs(nodeAddrs)), "0x1", alloc(senderAddrs, nodeAddrs...)))
+		// compat datadirs: privacy enhancements, and multiple private states
+		cp := baseConfig()
+		cp["qbft"] = c["qbft"]
+		cp["privacyEnhancementsBlock"] = 0
+		writeJSON(filepath.Join(*out, "genesis-qbft1-private.json"), genesis(cp, qbftExtra(nodeAddrs[:1]), "0x1", alloc(senderAddrs, nodeAddrs...)))
+		cm := baseConfig()
+		cm["qbft"] = c["qbft"]
+		cm["privacyEnhancementsBlock"] = 0
+		cm["isMPS"] = true
+		writeJSON(filepath.Join(*out, "genesis-qbft1-mps.json"), genesis(cm, qbftExtra(nodeAddrs[:1]), "0x1", alloc(senderAddrs, nodeAddrs...)))
 	}
 	{
 		c := baseConfig()
 		writeJSON(filepath.Join(*out, "genesis-raft.json"), genesis(c, []byte{}, "0x0", alloc(senderAddrs, nodeAddrs...)))
 	}
 
+	if *skipSmall {
+		goto chain
+	}
 	// W5/W6 transactions: sender s, nonce n:
 	//   n%3==0 value transfer of 1 wei to a fresh address derived from (s,n)
 	//   n%3==1 COUNTER increment (log1)
@@ -300,6 +315,7 @@ func main() {
 	}
 
 	// W4 chain: clique, signer node-0, one block every 10 s from genesisTime.
+chain:
 	if *w4blocks > 0 {
 		var g core.Genesis
 		b, err := ioutil.ReadFile(filepath.Join(*out, "genesis-clique.json"))
@@ -311,7 +327,7 @@ func main() {
 		nonces := make([]uint64, numSenders)
 		var deployed []common.Address
 		parent := gblock
-		f, err := os.Create(filepath.Join(*out, "chain-w4.gen.rlp"))
+		f, err := os.Create(filepath.Join(*out, *chainName))
 		must(err)
 		txcount := 0
 		for i := 1; i <= *w4blocks; i++ {
