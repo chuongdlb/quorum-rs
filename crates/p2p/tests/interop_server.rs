@@ -179,3 +179,74 @@ async fn rust_static_nodes_config_dials_go_on_start() {
     assert!(connected);
     srv.stop().await;
 }
+
+/// (d) `devp2p rlpx ping`: Go performs the RLPx handshake against the Rust server and must
+/// receive a well-formed devp2p Hello (code 0) that Go's own decoder accepts.
+#[tokio::test(flavor = "multi_thread")]
+async fn devp2p_rlpx_ping_against_rust_server() {
+    let srv = start_rust(vec![]).await;
+    let url = srv.self_node().url_v4();
+    let (ok, out) = tokio::task::spawn_blocking(move || {
+        let mut c = std::process::Command::new(common::devp2p_path());
+        c.args(["rlpx", "ping", &url]);
+        common::run_with_timeout(c, 30)
+    })
+    .await
+    .unwrap();
+    assert!(ok, "devp2p rlpx ping failed: {out}");
+    assert!(out.contains("quorum-rs-interop"), "Hello did not carry the Rust node name: {out}");
+    assert!(out.contains("eth") || out.contains("Caps"), "Hello did not list the capabilities: {out}");
+    srv.stop().await;
+}
+
+/// The Rust server with discovery v5 enabled shares the UDP socket between v4 and v5 and
+/// answers a Go v5 node's PING/TALKREQ/FINDNODE on the same port as v4.
+#[tokio::test(flavor = "multi_thread")]
+async fn rust_server_with_discv5_serves_go_v5_peer_and_v4_bootnode() {
+    let srv = Server::new(Config {
+        private_key: Some(generate_key()),
+        max_peers: 10,
+        discovery_v5: true,
+        listen_addr: "127.0.0.1:0".into(),
+        name: "quorum-rs-interop".into(),
+        protocols: eth_protocols(),
+        ..Default::default()
+    });
+    srv.start().await.expect("start Rust server with discv5");
+    let v4 = srv.discovery_v4().expect("discv4 running");
+    let v5 = srv.disc_v5().expect("discv5 running");
+    v5.register_talk_handler("echo", Arc::new(|_id, _from, msg: &[u8]| Some(msg.to_vec())));
+    let me = srv.self_node();
+    let enr = me.to_string();
+    let mut steps = tokio::task::spawn_blocking(move || {
+        let mut go = common::Discv5Peer::start(None, &[], Some(&enr), false);
+        let mut steps = vec![];
+        while let Some(v) = go.next_json() {
+            let done = v["step"] == "done";
+            steps.push(v);
+            if done {
+                break;
+            }
+        }
+        steps
+    })
+    .await
+    .unwrap();
+    let find = |name: &str| steps.iter().find(|v| v["step"] == name).cloned().unwrap_or_else(|| panic!("no step {name}: {steps:?}"));
+    assert_eq!(find("ping")["ok"], true, "{steps:?}");
+    assert_eq!(find("talk")["ok"], true, "{steps:?}");
+    assert_eq!(find("talk")["resp"].as_str().unwrap(), hex::encode(b"hello from go"));
+    // v4 on the same UDP port still works while v5 shares the socket.
+    let url = me.url_v4();
+    let (ok, out) = tokio::task::spawn_blocking(move || {
+        let mut c = std::process::Command::new(common::devp2p_path());
+        c.args(["discv4", "ping", &url]);
+        common::run_with_timeout(c, 30)
+    })
+    .await
+    .unwrap();
+    assert!(ok && out.contains("responded to ping"), "discv4 ping on the shared socket failed: {out}");
+    steps.clear();
+    let _ = (v4, v5);
+    srv.stop().await;
+}
