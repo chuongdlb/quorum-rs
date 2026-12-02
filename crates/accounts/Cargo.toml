@@ -1,0 +1,27 @@
+[package]
+name = "quorum-accounts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-crypto = { path = "../crypto" }
+quorum-types = { path = "../types" }
+quorum-params = { path = "../params" }
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order", "raw_value"] }
+thiserror.workspace = true
+hex.workspace = true
+num-bigint = "0.4.6"
+num-traits = "0.2.19"
+scrypt = { version = "0.11", default-features = false }
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha2 = "0.10"
+hmac = "0.12"
+aes = "0.8"
+ctr = "0.9"
+getrandom = "0.3"
+subtle = "2"
+log = "0.4"
