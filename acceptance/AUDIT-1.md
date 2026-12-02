@@ -46,6 +46,17 @@ cites these tests as evidence, not as a judgement of the workers.
   invalid-escape JSON.
 - Severity: **vacuous test** (the script gives no failure signal; it needs an argument check
   and `exit $((fail>0))`).
+- **V-1b, real re-run.** Rust `evm` built at 38f3ffc
+  (`cargo build --release -p quorum-evm --bin evm`, target `$S/target-audit-rel`), Go evm at
+  `gobin/evm`:
+  ```
+  bash bin/evm/cli_diff.sh $GOBIN/evm $RS_EVM                            -> pass=83 fail=0
+  bash bin/evm/t8n_diff.sh $GOBIN/evm $RS_EVM $Q/cmd/evm/testdata        -> pass=129 fail=0
+  ```
+  So the README numbers hold when the scripts are run correctly.
+  Negative control: `$S/mutants/evm-gasmut.sh` is the Go evm with one extra stdout byte when
+  `--gas` is given. With it the CLI script reports `pass=80 fail=3` (badgas, run_gas, run_oog)
+  but **still exits 0**.
 
 ### V-2 `quorum-core`: `go_written_chaindata_genesis` is a no-op by default (vacuous test, rule 11)
 
@@ -70,7 +81,8 @@ cites these tests as evidence, not as a judgement of the workers.
 - Go: `$Q/core/state/dump.go` (dumped by the committed state oracle).
 - Actual result when run for real (`QUORUM_GO_DATADIR=… cargo test -p quorum-state --test
   go_interop go_geth_datadir_head_state -- --nocapture`, logs `$S/envgated/state-<id>.log`):
-  - pass: D2, D3, D4, D5, D6, D7, D8, D10, D1 (see the D1 line below);
+  - pass: D2, D3, D4, D5, D6, D7, D8, D10, and D1 (head 100150, state root `11b4c8a8…`;
+    763 s in a debug build);
   - FAIL: D9 and D9b, at `go_interop.rs:71`:
     `oracle ["dump", …, "8f435dba…"] failed: error: missing trie node 8f435dba… (path )`.
   This is a test-design limit, not a Rust defect: after an unclean shutdown the head block's
@@ -147,3 +159,154 @@ cites these tests as evidence, not as a judgement of the workers.
   `run > 90`.
 - Oracle-gated tests in private, multitenancy, accounts, rpc/geth_diff, p2p and rlpdump assert
   that the oracle exists (fail-closed), as rule 11 requires.
+
+## 2. Missing or stubbed functions
+
+Method: `$S/symtool/symtool` (go/ast, non-test files, build-ignored files skipped) lists the
+exported symbols of each Go package, plus all symbols with `-all`. `$S/symtool/match.py` looks
+for a Rust counterpart by snake_case name in the crate's non-test sources, and every "ABSENT"
+entry was then checked by hand. Counts of exported symbols (ABSENT before the hand check):
+core/types 248 (5), core/rawdb 138 (0), trie 83 (0), core/vm 456 (31), core/state 97 (3),
+snapshot 28 (0), rpc 109 (12), rlp 44 (2), common 119 (4), crypto 36 (1), params 244 (12).
+Nearly every ABSENT is a Go `Err*` variable that became an enum variant, a gomock type, a
+`cli.Flag` variable, or a helper that Rust expresses differently (`BytesToHash` →
+`Hash::from_slice`). Hand checks that found the function present:
+- `PrivacyFlagType.{IsStandardPrivate,HasAll,Validate}` → `crates/types/src/privacy.rs:15-45`;
+- the MPS V1 receipt storage (`storedPSIToReceiptMapEntryV1`) → `crates/types/src/receipt.rs:251,349,523,570`;
+- the rpc security context (`WithIsMultitenant`, `WithPrivateStateIdentifier`, `WithPreauthenticatedToken`) → fields of `crates/rpc/src/context.rs:152-195` and `handler.rs:437-448`;
+- ethash `Mode*` → the `Mode` enum.
+
+The stub sweep (`todo!`, `unimplemented!`, `not ported`, `placeholder`, `HOOK`, `TODO`,
+underscore-prefixed parameters of `pub fn`, and one-line constant bodies, all outside tests)
+found no `todo!`/`unimplemented!`. The remaining hits are copies of Go TODOs, or no-ops that
+Go also has (`Evm::reset` ignores the private state like Go `EVM.Reset`, `evm.go:263`; p2p
+`Msg::discard`).
+
+### M-1 `quorum-state`: no trie prefetcher, and the snapshot tree is not wired into `StateDB` (missing function, partly undeclared)
+
+- Rust: `crates/state/src/statedb.rs:37,268,687,802,844,865,966` and
+  `state_object.rs:136,233` are `SNAPSHOT HOOK` comments in place of code; `state_object.rs:232`
+  `finalise(&mut self, _prefetch: bool)` ignores its argument.
+- Go: `$Q/core/state/statedb.go:174` `StartPrefetcher`, `:186` `StopPrefetcher`;
+  `$Q/core/state/trie_prefetcher.go` (whole file: `triePrefetcher`, `subfetcher`);
+  `statedb.go` `New(root, db, snaps)` reads accounts and slots from the snapshot first, and
+  `Commit` calls `snaps.Update`/`Cap`.
+- Established: `ALL=1 match.py $Q/core/state …` lists `StartPrefetcher`, `StopPrefetcher`,
+  `triePrefetcher`, `newTriePrefetcher`, `subfetcher` (and methods) as ABSENT; `grep -rn
+  prefetch crates/state/src` finds only the hook comments.
+- Effects:
+  - results are the same, because reads fall back to the trie;
+  - a Rust node would not maintain the snapshot that Go keeps in `SnapshotRoot`/`a`/`o` keys,
+    so a Go roll-back after Rust ran would find a stale snapshot and regenerate it (rule 10
+    data written by Rust);
+  - the prefetcher is a CPU-footprint feature of Go.
+- The README declares only "TestState fixtures without the snapshot layer"; the prefetcher is
+  not declared.
+- Severity: **missing function** (prefetcher **undeclared**).
+
+### M-2 `quorum-ethdb`: a stale module comment claims accessors are not ported (cosmetic)
+
+- Rust: `crates/ethdb/src/rawdb/quorum.rs:1-3` says `WritePrivateBlockBloom`,
+  `GetPrivateBlockBloom` and `HasBadBlock` "are not ported yet". They are, at
+  `database_blocks_quorum.rs:11` and `accessors_chain_blocks.rs:486`, and are used by
+  `rawdb/interop_tests.rs:231-236`.
+- Severity: none (documentation); listed so the next reader does not chase it.
+
+### Not ported, and declared as such in the README
+
+`core` beyond state transition and genesis (blockchain, tx pool, block processing), istanbul
+(IBFT/QBFT), raft, eth/les/light, ethapi/graphql, node/cmd (except `evm` and `rlpdump`),
+permission/extension/plugin/qlight. These were not enumerated symbol by symbol, because the
+README already marks them "no" or "in progress".
+
+### M-3 `quorum-state`: `StateSync` panics on every state-sync test (wrong result; tests declared ignored)
+
+- Rust: `crates/state/src/sync.rs:1-6,62-80`. The account callback only queues the storage
+  sub-trie and code requests, and `apply_followups` adds them after `TrieSync::process` has
+  already committed and removed the parent request. `TrieSync::add_sub_trie` then panics at
+  `crates/trie/src/sync.rs:208` (`sub-trie ancestor not found`).
+- Go: `$Q/core/state/sync.go` calls `syncer.AddSubTrie`/`AddCodeEntry` from inside the leaf
+  callback while the parent is still pending (`$Q/trie/sync.go` `AddSubTrie`).
+- Established: `cargo test -p quorum-state --lib -- --ignored` (`$S/state-ignored.log`):
+  `test result: FAILED. 0 passed; 11 failed`. All 11 panic with
+  `crates/trie/src/sync.rs:208:17: sub-trie ancestor not found: …`.
+- The README declares the 11 ignored tests ("until a trie hook lands") but marks `core/state`
+  "yes"; `StateSync` is not in "Known differences". State sync (fast/snap sync of state) does
+  not work.
+- Severity: **wrong result** (panic). The tests are declared ignored; the function's
+  brokenness is **undeclared** in the Known-differences list.
+
+## 3. Independent Go-vs-Rust differential probes
+
+All probe sources are committed under `acceptance/probes/`. The Go side is compiled into the Go
+checkout with `go build -overlay` (the checkout is not modified). The Rust side is a scratch
+workspace member of the audited tree. Every run uses fresh copies of the archives.
+
+### P-1 rawdb sweep over all 11 Go datadirs: identical (no finding)
+
+- Probes: `probes/rawdb-sweep/go/main.go`, `probes/rawdb-sweep/rust/src/main.rs`.
+- For every key of the Go LevelDB, classified by Go-side prefix rules (InspectDatabase plus the
+  Quorum `P`/`PSTP`/`Pb`/`PSR2PMDR` prefixes), each side prints the key, sha256 of the value
+  and its own typed decoding:
+  - header, body, raw receipts and chain config as JSON;
+  - TD; canonical hash; header number; tx-lookup entry; private-state roots;
+  - snapshot account (slim RLP);
+  - for trie nodes, `keccak(value)==key`.
+- Then, for every canonical block 0..head, read through the freezer where frozen:
+  - header, body and TD;
+  - derived receipts (`ReadReceipts` with the stored config);
+  - `ReadTransaction` location of every transaction.
+- Result: **byte-identical output on D1, D2, D3, D4, D5, D6, D7, D8, D9, D9b and D10.**
+  - The D1 file has 5,407,287 lines, covering 100,150 blocks of which 10,122 are frozen.
+  - Classes covered include trienode, preimage, snapslot, snapacct, txlookup, pbloom, proot,
+    psroot (MPS), extraroot (PSR2PMDR), bloombits, clique, `istanbul-snapshot*` and every
+    named key.
+- Command:
+  `zzauditorkeys <copy> <copy>/ancient D.go.tsv; audit-rawdb-sweep <copy2> <copy2>/ancient D.rs.tsv; cmp`.
+  The first run showed one differing line per QBFT/IBFT datadir. It was in the probe's own
+  emulation of Go `strconv.Quote` for the non-UTF-8 `istanbul-snapshot` key name, not in the
+  crate. After fixing the probe the outputs are identical, which also shows the comparison
+  fails on a single line.
+- Limits:
+  - classes shown as `-` (code, preimage, snapslot, pbloom, bloombits, clique, named) are
+    compared by raw value hash only, not typed decode;
+  - Quorum `PSReceipts` are compared only as far as Go's receipt JSON shows them;
+  - private transactions of D5/D6 (v=37/38) are covered through tx JSON. No datadir holds
+    privacy marker transactions.
+
+### P-2 D5 private state: every private state root dumps identically (no finding)
+
+- Probe: `probes/state-dump/src/main.rs`, the Rust twin of the committed Go state oracle's
+  `dump` (`crates/state/tests/testdata/state_oracle_main.go.txt`). The private roots are all 13
+  distinct `P`+public-root values found by P-1, plus the public head root.
+- Result: **14/14 roots identical**, including `GetPrivacyMetadata`/`GetManagedParties` for
+  the three contracts of the spec:
+  - `0x273c…` standard private gives `no account extra data found`, with Go's
+    checksummed-address error text matched;
+  - `0x76dc…` PP gives flag 1;
+  - `0xdd83…` PSV gives flag 3.
+- Not done: the per-PSI private roots of D6. They sit inside the `PSTP` private-states trie,
+  which needs a separate walker.
+
+### P-3 trie walk and proofs on real state: identical (no finding)
+
+- Probes: `probes/trie-walk/{go,rust}`.
+- For the state trie at a root and every storage trie it references, each side prints:
+  - every node from `NodeIterator`: path, hash, leaf key, blob hash and `LeafProof` hash;
+  - for every leaf, the sorted `Prove` node set and the `VerifyProof` result;
+  - the same for an absent neighbouring key.
+- Result: **identical** on:
+  - the heads of D2, D7, D4 (raft) and D10 (3000 blocks, 57 tries, 72,545 nodes, 31,063
+    leaves; all 31,063 absence proofs verify to nil);
+  - archive D7 at blocks 1, 50 and 120.
+- A pruned root (D2 block 50) gives the same error on both sides:
+  `missing trie node 03bb3a32… (path )`.
+
+### P-4 rpc replay golden data re-derived from Go (no finding)
+
+- See section 1, "Checked and found sound": the committed Go replay oracle reproduces
+  `golden.json` 182/182.
+
+### P-5 `evm` CLI and t8n (no finding beyond V-1)
+
+- 83/83 and 129/129 with real arguments (V-1b).

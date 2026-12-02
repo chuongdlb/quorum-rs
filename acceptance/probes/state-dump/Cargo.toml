@@ -1,0 +1,12 @@
+[package]
+name = "audit-state-dump"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Built inside a scratch copy of the audited workspace (see acceptance/AUDIT-1.md).
+[dependencies]
+quorum-common = { path = "../../crates/common" }
+quorum-ethdb = { path = "../../crates/ethdb" }
+quorum-state = { path = "../../crates/state" }
+hex = "0.4"

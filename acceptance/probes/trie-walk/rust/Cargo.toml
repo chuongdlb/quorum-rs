@@ -1,0 +1,15 @@
+[package]
+name = "audit-trie-walk"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Built inside a scratch copy of the audited workspace (see acceptance/AUDIT-1.md).
+[dependencies]
+quorum-common = { path = "../../crates/common" }
+quorum-rlp = { path = "../../crates/rlp" }
+quorum-ethdb = { path = "../../crates/ethdb" }
+quorum-trie = { path = "../../crates/trie" }
+quorum-snapshot = { path = "../../crates/snapshot" }
+hex = "0.4"
+sha2 = "0.10"
