@@ -285,8 +285,14 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
     checksummed-address error text matched;
   - `0x76dc…` PP gives flag 1;
   - `0xdd83…` PSV gives flag 3.
-- Not done: the per-PSI private roots of D6. They sit inside the `PSTP` private-states trie,
-  which needs a separate walker.
+- D6 (MPS):
+  - A Go walker (`probes/mps-pst/main.go`, `trie.NewIterator` over each of the 14 distinct `PSTP`
+    private-states trie roots) lists 22 PSI→root leaves, which give 21 distinct per-PSI
+    private state roots.
+  - All **21/21 dump identically** in Go and Rust, including the extra-data lookups for the
+    three D6 contracts.
+  - Here all three are standard-private, so the result is "no account extra data found", with
+    Go's checksummed text.
 
 ### P-3 trie walk and proofs on real state: identical (no finding)
 
@@ -386,3 +392,49 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
   script in this audit's session log).
 - Severity: **undeclared difference**. The README's "Known differences" names only
   type-name cases (`ExtractIstanbulExtra`, `ExtractQBFTExtra`, TOML/JSON).
+
+## 4. `cargo test --workspace` at 38f3ffc
+
+- Command:
+  `cd $A && CARGO_TARGET_DIR=$S/target-audit cargo test --workspace --no-fail-fast -j 6`
+  (PATH/GOPATH/GOCACHE/GOFLAGS as in PORTING.md; no `QUORUM_*` variables set; log
+  `$S/cargo-test-audit.log`).
+- Result: exit 0, 90 test binaries plus 20 doc-test runs, **1,283 passed, 0 failed,
+  14 ignored**. The load average was 29 to 55 during the run.
+- Ignored:
+  - `quorum-state` lib: the 11 state-sync tests (V-8). Run with `--ignored`, all 11 FAIL
+    (M-3).
+  - `quorum-trie` lib: `stacktrie_test.rs:56` (mirrors Go `t.SkipNow`).
+  - `quorum-trie` `tests/go_diff.rs`: 2 debug aids (`:863`, `:875`).
+- Tests that "passed" without doing their real work in this run:
+  - `go_written_chaindata_genesis` (V-2), `go_geth_datadir_head_state` (V-3) and
+    `go_clique_datadir` (V-4) returned early because no variable was set;
+  - their real results are in V-2/V-3/V-4: core 11/11 pass, state 9/11 pass (D9/D9b fail by
+    test design), clique on D1 passes ("verified 100150 Go clique headers in 15.1s", the
+    rebuilt `clique-` entries equal Go's 98 byte for byte).
+- Crates in the tree: accounts, clique, common, consensus, core, crypto, ethdb, multitenancy,
+  p2p, params, private, rlp, rlp-derive, rpc, snapshot, state, tests, trie, types, vm, plus
+  `bin/evm` and `bin/rlpdump`.
+
+## 5. Fixture suites re-run (F-FIX-1)
+
+- Rust `fixtures` (release, 38f3ffc):
+  `fixtures --tests $TOOLCHAIN/ethereum-tests --suite all --threads 8 --out $S/ffix/rust-all.tsv`
+  prints `leaf tests: 89294 pass: 53829 skip: 35465 fail: 0` (51 s).
+- Compared with `tools/compare_fixture_outcomes.py $S/ffix/rust-all.tsv`, which exits 1 with
+  `missing 3409, extra 0, different_outcome 35164`. Per suite, against the Go reference
+  outcomes:
+
+  | Suite | Result vs Go |
+  |---|---|
+  | TestState `/trie` | 35,164 pass + 2 skip: **identical** |
+  | TestState `/snap` | 35,164 reported `skip` where Go passes. CRITERIA F-FIX-1 counts them as **FAIL** |
+  | TestVM | 609: identical |
+  | TestTransaction | 93 pass + 18 skip: identical |
+  | TestDifficulty | 17,882 pass + 279 skip: identical |
+  | TestRLP | 55: identical |
+  | TestMatcherWhitelist | 26 + 2: identical |
+  | TestBlockchain | 3,409 ids absent (not ported) |
+
+- Verdict F-FIX-1: **FAIL overall**; PASS for VM, Transaction, Difficulty, RLP,
+  MatcherWhitelist and the `/trie` half of State.
