@@ -97,22 +97,29 @@ pub struct LevelDb {
 /// Go node and a Rust node could open the same chaindata concurrently; take the Go lock, and
 /// only that one: the shim's `ExternalLockEnv` replaces LevelDB's fcntl lock, because on CIFS
 /// without `nobrl` (Azure Files) an fcntl lock on a file this process holds flock on is refused
-/// with EACCES and the database could not be opened. (On BSD/macOS both kinds of locks conflict, so LevelDB's own lock already excludes
-/// goleveldb and taking `flock` in the same process would collide with it.)
+/// with EACCES and the database could not be opened. (On BSD/macOS both kinds of locks conflict,
+/// so LevelDB's own lock already excludes goleveldb and taking `flock` in the same process would
+/// collide with it.)
+///
+/// The lock is always exclusive, also for `read_only` opens, which goleveldb takes shared: this
+/// LevelDB opens a database by recovering it (new log and MANIFEST, obsolete files removed), so a
+/// "read only" open still writes the directory (writes through the handle are refused by
+/// `check_writable`). Two of them at once, or one beside a goleveldb reader, would corrupt each
+/// other; before the single lock LevelDB's exclusive fcntl lock kept that from happening.
 #[cfg(target_os = "linux")]
 fn lock_dir(dir: &Path, read_only: bool) -> Result<Option<std::fs::File>> {
     use std::os::unix::io::AsRawFd;
-    if !read_only {
-        std::fs::create_dir_all(dir).map_err(|e| Error::other(format!("{e}")))?;
-    }
-    let file = match std::fs::OpenOptions::new().read(true).write(!read_only).create(!read_only).open(dir.join("LOCK")) {
+    let _ = read_only;
+    let path = dir.join("LOCK");
+    let file = match std::fs::OpenOptions::new().read(true).write(true).create(true).open(&path) {
         Ok(f) => f,
-        // a read only open of a database that was never created is reported by LevelDB itself
-        Err(e) if read_only && e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        // a read only file system: lock the existing file read only (flock needs no write access)
+        Err(e) if read_only && e.kind() == std::io::ErrorKind::PermissionDenied => {
+            std::fs::File::open(&path).map_err(|e| Error::other(format!("{e}")))?
+        }
         Err(e) => return Err(Error::other(format!("{e}"))),
     };
-    let how = if read_only { libc::LOCK_SH } else { libc::LOCK_EX };
-    if unsafe { libc::flock(file.as_raw_fd(), how | libc::LOCK_NB) } != 0 {
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return Err(Error::other(format!("{}", std::io::Error::last_os_error())));
     }
     Ok(Some(file))
@@ -121,6 +128,15 @@ fn lock_dir(dir: &Path, read_only: bool) -> Result<Option<std::fs::File>> {
 #[cfg(not(target_os = "linux"))]
 fn lock_dir(_dir: &Path, _read_only: bool) -> Result<Option<std::fs::File>> {
     Ok(None)
+}
+
+/// `strerror` text of an io error without Rust's " (os error N)" suffix (Go prints "no such file or directory").
+fn os_error_text(e: &std::io::Error) -> String {
+    let s = e.to_string();
+    match s.find(" (os error") {
+        Some(i) => s[..i].to_lowercase(),
+        None => s.to_lowercase(),
+    }
 }
 
 fn take_msg(msg: *mut c_char) -> String {
@@ -186,6 +202,16 @@ impl LevelDb {
     /// is reported corrupted (Go `leveldb.RecoverFile`).
     pub fn open_with(file: &Path, o: &Options) -> Result<LevelDb> {
         let path = cpath(file)?;
+        if o.read_only {
+            // goleveldb `OpenFile(path, readOnly)` does not create the directory: "stat <path>: ..."
+            match std::fs::metadata(file) {
+                Ok(m) if m.is_dir() => {}
+                Ok(_) => return Err(Error::other(format!("leveldb/storage: open {}: not a directory", file.display()))),
+                Err(e) => return Err(Error::other(format!("stat {}: {}", file.display(), os_error_text(&e)))),
+            }
+        } else {
+            std::fs::create_dir_all(file).map_err(|e| Error::other(format!("{e}")))?;
+        }
         let dir_lock = lock_dir(file, o.read_only)?;
         let try_open = || -> (c_int, *mut ffi::qldb, *mut c_char) {
             let mut db: *mut ffi::qldb = ptr::null_mut();
@@ -619,11 +645,30 @@ mod tests {
     use super::*;
     use crate::dbtest;
 
-    fn tempdir(name: &str) -> PathBuf {
+    /// A scratch directory removed when dropped, also when the test fails.
+    struct TmpDir(PathBuf);
+    impl std::ops::Deref for TmpDir {
+        type Target = PathBuf;
+        fn deref(&self) -> &PathBuf {
+            &self.0
+        }
+    }
+    impl AsRef<Path> for TmpDir {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for TmpDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn tempdir(name: &str) -> TmpDir {
         let d = std::env::temp_dir().join(format!("quorum-ethdb-{}-{}-{:?}", name, std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        d
+        TmpDir(d)
     }
 
     #[test]

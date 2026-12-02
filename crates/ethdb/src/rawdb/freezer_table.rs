@@ -547,7 +547,25 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
 
-    fn tmp() -> PathBuf {
+    /// A scratch directory removed when the test succeeds (kept when it panics, for inspection).
+    struct TmpDir(PathBuf);
+
+    impl std::ops::Deref for TmpDir {
+        type Target = PathBuf;
+        fn deref(&self) -> &PathBuf {
+            &self.0
+        }
+    }
+
+    impl Drop for TmpDir {
+        fn drop(&mut self) {
+            if !std::thread::panicking() {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+    }
+
+    fn tmp() -> TmpDir {
         static N: AtomicUsize = AtomicUsize::new(0);
         let d = std::env::temp_dir().join(format!(
             "quorum-freezer-{}-{}",
@@ -555,7 +573,7 @@ mod tests {
             N.fetch_add(1, Ordering::SeqCst)
         ));
         std::fs::create_dir_all(&d).unwrap();
-        d
+        TmpDir(d)
     }
 
     fn metrics() -> Arc<FreezerMetrics> {
