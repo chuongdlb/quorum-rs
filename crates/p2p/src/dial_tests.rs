@@ -219,6 +219,8 @@ async fn run_dial_test(config: Cfg, rounds: Vec<Round>) {
         dialer: Arc::new(TestDialer { init: init_tx }),
         clock: Some(Arc::new(clock.clone())),
         rand: Some(GoRand::new(0x1111)),
+        history_expiration: None,
+        history_jitter: None,
     };
 
     // The setup function runs on the dial task and adds the peer.

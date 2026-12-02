@@ -29,6 +29,20 @@ pub const INBOUND_THROTTLE_TIME: Duration = Duration(30 * 1_000_000_000);
 /// Go `dialHistoryExpiration`.
 pub const DIAL_HISTORY_EXPIRATION: Duration = Duration(INBOUND_THROTTLE_TIME.0 + 5 * 1_000_000_000);
 
+/// Not in Go: the largest random delay added to the expiry of a dial history entry by a `Server`
+/// (see `DialConfig::history_jitter`). Two static peers that dial each other in the same instant
+/// (started together: each side's own outbound connection and the other's inbound one are both
+/// set up, each side adds its own first and refuses the other's as "already connected", both
+/// drop) redial one `dialHistoryExpiration` later, and with exact timers in the same instant
+/// again: in Go the second try crosses as often as the first (measured: 40 % of the pairs that
+/// crossed cross again, 300 pairs, 35 s cycles, `oracle/meshgate/main.go`), so a pair can stay apart for
+/// several cycles there too, and in a network whose pods restart together it did, for minutes. A
+/// delay drawn per entry and per node makes the two redials differ: they only cross again when
+/// the difference is smaller than the time the setup of a connection takes (about 1 ms between
+/// pods, tens of ms across a WAN; 2 x that / the range is the share that crosses again), and it
+/// costs at most 1 s of the 35 s of a redial. Nothing on the wire changes.
+pub const DIAL_HISTORY_JITTER: Duration = Duration(1_000 * 1_000_000);
+
 /// Go `dialStatsLogInterval`: printed at most this often.
 const DIAL_STATS_LOG_INTERVAL: Duration = Duration(10 * 1_000_000_000);
 /// Go `dialStatsPeerLimit`: but not if more than this many dialed peers.
@@ -123,6 +137,12 @@ pub struct DialConfig {
     pub dialer: Arc<dyn NodeDialer>,
     pub clock: Option<Arc<dyn Clock>>,
     pub rand: Option<GoRand>,
+    /// Not in Go (tests): `dialHistoryExpiration`, `None` for the Go value (35 s).
+    pub history_expiration: Option<Duration>,
+    /// Not in Go: a random delay in `[0, history_jitter]`, drawn for every history entry (from a
+    /// source of its own, so seeded `rand` sequences are not affected), added to the expiry of
+    /// the entry. `None` for none: the dial scheduler of Go.
+    pub history_jitter: Option<Duration>,
 }
 
 /// Go `dialTask`: the persistent state of a node to be dialed.
@@ -178,6 +198,9 @@ struct LoopState {
     max_dial_peers: i64,
     max_active_dials: i64,
     rand: GoRand,
+    history_expiration: Duration,
+    history_jitter: Duration,
+    jitter_rand: GoRand,
 
     dialing: HashMap<ID, Arc<DialTask>>,
     peers: HashMap<ID, ConnFlag>,
@@ -223,6 +246,13 @@ impl DialScheduler {
             max_dial_peers: config.max_dial_peers,
             max_active_dials,
             rand,
+            history_expiration: config.history_expiration.unwrap_or(DIAL_HISTORY_EXPIRATION),
+            history_jitter: config.history_jitter.unwrap_or(Duration(0)),
+            jitter_rand: {
+                let mut b = [0u8; 8];
+                getrandom::fill(&mut b).expect("system randomness unavailable");
+                GoRand::new(i64::from_be_bytes(b))
+            },
             dialing: HashMap::new(),
             peers: HashMap::new(),
             dial_peers: 0,
@@ -556,7 +586,12 @@ impl LoopState {
             "Starting p2p dial",
             &[("id", crate::log::LogVal::id(&dest.id())), ("ip", fmt_ip(&dest).into()), ("flag", flags_string(task.flags).into())],
         );
-        self.history.add_bytes(&dest.id().0, self.sh.clock.now().add(DIAL_HISTORY_EXPIRATION));
+        let mut expiry = self.history_expiration;
+        if self.history_jitter.0 > 0 {
+            // microsecond resolution
+            expiry = Duration(expiry.0 + self.jitter_rand.intn((self.history_jitter.0 / 1000) as usize + 1) as i64 * 1000);
+        }
+        self.history.add_bytes(&dest.id().0, self.sh.clock.now().add(expiry));
         self.dialing.insert(dest.id(), task.clone());
         let sh = self.sh.clone();
         tokio::spawn(async move {

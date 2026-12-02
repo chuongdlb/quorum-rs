@@ -140,6 +140,11 @@ pub struct Config {
 
     /// Go `clock` (tests).
     pub clock: Option<Arc<dyn Clock>>,
+    /// Not in Go (tests): `dialHistoryExpiration`, `None` for 35 s.
+    pub dial_history_expiration: Option<Duration>,
+    /// Not in Go: the largest random delay added to the expiry of a dial history entry, `None`
+    /// for `dial::DIAL_HISTORY_JITTER`, zero for Go's exact redial interval. See there.
+    pub dial_history_jitter: Option<Duration>,
     /// Go `newTransport` hook (tests, qlight). Defaults to RLPx.
     pub new_transport: Option<NewTransportFn>,
     /// Go `newPeerHook` (tests).
@@ -718,6 +723,8 @@ impl Server {
             dialer,
             clock: Some(clock.clone()),
             rand: None,
+            history_expiration: cfg.dial_history_expiration,
+            history_jitter: Some(cfg.dial_history_jitter.unwrap_or(dial::DIAL_HISTORY_JITTER)),
         };
         let dialsched = DialScheduler::new(dcfg, discmix.clone(), setup);
 
