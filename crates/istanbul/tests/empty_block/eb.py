@@ -123,6 +123,7 @@ def kv(msg, key):
 class Net:
     def __init__(self, tag, kinds, period, empty, req_timeout, node_flags=None, bins=None, workroot=None, rust_env=None):
         self.tag, self.kinds = tag, kinds
+        self.rust_env = dict(rust_env or {})
         self.period, self.empty, self.req_timeout = period, empty, req_timeout
         self.dir = os.path.join(workroot or os.path.join(WORK, "runs"), tag)
         if os.path.exists(self.dir):
@@ -443,6 +444,7 @@ def swap_node(net, i, to_kind, at, t_head):
     stopped = time.time() - t_stop
     n.impl = net.impls[to_kind]
     n.s.bin = net.bins[to_kind]
+    n.s.extra_env = dict(net.rust_env) if to_kind == "r" else {}
     net.kinds[i] = to_kind
     t_start = time.time()
     n.start()
@@ -573,6 +575,7 @@ def run_down(net, victim, blocks, with_tx, stall_s, back=None, back_after=4, tx_
                 n = net.nodes[victim]
                 n.impl = net.impls[back]
                 n.s.bin = net.bins[back]
+                n.s.extra_env = dict(net.rust_env) if back == "r" else {}
                 net.kinds[victim] = back
                 t0 = time.time()
                 hd = net.head()
@@ -586,6 +589,15 @@ def run_down(net, victim, blocks, with_tx, stall_s, back=None, back_after=4, tx_
     stop_tx.set()
     info["down_seconds"] = round(time.time() - t_stop, 1)
     return info
+
+
+def run_idle(net, blocks):
+    """a healthy network, no transactions: run until the head is `blocks`"""
+    net.load_txs()
+    net.observe()
+    if not net.wait_head(blocks, (blocks + 2) * (net.empty or net.period) * 3 + 600):
+        raise lib.HarnessFail(f"head {net.head()} < {blocks}")
+    return {"idle_blocks": blocks}
 
 
 def next_proposer(net, seq, timeout=15):
@@ -663,6 +675,8 @@ def run_net(args):
             info = run_timing(net, steps, tail_blocks=args.tail)
         elif args.scenario == "kill":
             info = run_kill(net, args.victim, args.at)
+        elif args.scenario == "idle":
+            info = run_idle(net, args.blocks)
         elif args.scenario == "down":
             info = run_down(net, args.victim_idx, args.blocks, args.tx, args.stall, args.back, args.back_after, args.tx_for, args.tx_every, args.back_when, args.back_delay, args.restart_all)
         elif args.scenario == "swap":
@@ -936,7 +950,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("--tag", required=True)
     r.add_argument("--net", choices=sorted(NETS), required=True)
-    r.add_argument("--scenario", choices=["timing", "kill", "restart", "swap", "down"], default="timing")
+    r.add_argument("--scenario", choices=["timing", "kill", "restart", "swap", "down", "idle"], default="timing")
     r.add_argument("--period", type=int, default=2)
     r.add_argument("--empty", type=int, default=6)
     r.add_argument("--timeout", type=int, default=30, help="requesttimeoutseconds of the genesis")
