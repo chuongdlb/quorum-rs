@@ -1,0 +1,24 @@
+SIGKILL rs: exit=137
+synced head=4161 net=4161 after 11.1s
+[kill-rs-start-rs] blocks 4162..4217 (56), v1 sealed 11 (cycles ~11.2), rotation=string order: True, +>2s blocks: [(4163, 30, 'v3')], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+INFO [12-02|17:38:27.548] Loaded local transaction journal transactions=0 dropped=0 
+INFO [12-02|17:38:27.552] Regenerated local transaction journal transactions=0 accounts=0 
+SIGKILL rs: exit=137
+synced head=4220 net=4220 after 1.0s
+[kill-rs-start-go] blocks 4219..4291 (73), v1 sealed 15 (cycles ~14.6), rotation=string order: True, +>2s blocks: [], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+INFO [12-02|17:39:52.084] Loaded local transaction journal         transactions=0 dropped=0
+INFO [12-02|17:39:52.087] Regenerated local transaction journal    transactions=0 accounts=0
+WARN [12-02|17:39:52.089] permission-config.json file is missing. Smart-contract-based permission service will be disabled error="stat /data/quorum/permission-config.json: no such file or directory"
+SIGKILL go: exit=137
+synced head=4293 net=4294 after 1.0s
+[kill-go-start-go] blocks 4293..4358 (66), v1 sealed 12 (cycles ~13.2), rotation=string order: False, +>2s blocks: [(4296, 9, 'v2')], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+INFO [12-02|17:41:07.246] Loaded local transaction journal         transactions=0 dropped=0
+INFO [12-02|17:41:07.249] Regenerated local transaction journal    transactions=0 accounts=0
+WARN [12-02|17:41:07.250] Unclean shutdown detected                booted=2026-12-02T17:39:52+0000 age=1m15s
+WARN [12-02|17:41:07.251] permission-config.json file is missing. Smart-contract-based permission service will be disabled error="stat /data/quorum/permission-config.json: no such file or directory"
+SIGKILL go: exit=137
+synced head=4365 net=4365 after 11.2s
+[kill-go-start-rs] blocks 4360..4435 (76), v1 sealed 15 (cycles ~15.2), rotation=string order: True, +>2s blocks: [(4364, 8, 'v1')], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+INFO [12-02|17:42:21.805] Loaded local transaction journal transactions=0 dropped=0 
+INFO [12-02|17:42:21.809] Regenerated local transaction journal transactions=0 accounts=0 
+done

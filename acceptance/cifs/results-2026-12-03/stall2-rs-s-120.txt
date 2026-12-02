@@ -1,0 +1,6 @@
+synced head=11340 net=11340 after 0.0s
+docker stop returned 120 s after the pause began (share paused 120s); exit=0
+synced head=11406 net=11406 after 11.1s
+(v1 synced ready 133 s after the pause began)
+ERROR[12-02|19:58:25.322] Unavailable modules in HTTP API list unavailable=["db", "shh", "quorum"] available=["admin", "debug", "web3", "eth", "txpool", "personal", "istanbul", "miner", "net"] 
+[stall2-rs-s-120s] blocks 11362..11466 (105), v1 sealed 13 (cycles ~21.0), rotation=string order: False, +>2s blocks: [(11368, 10, 'v2'), (11372, 10, 'v2'), (11376, 10, 'v2'), (11380, 10, 'v2'), (11384, 10, 'v2'), (11388, 10, 'v2'), (11392, 10, 'v2'), (11396, 10, 'v2'), (11400, 9, 'v2'), (11404, 10, 'v2')], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5':

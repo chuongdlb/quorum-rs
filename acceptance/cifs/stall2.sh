@@ -18,9 +18,10 @@ if [ $MODE = s ]; then
   ./net.sh rm 1; start
 else
   ./net.sh stop 1 >/dev/null; ./net.sh rm 1
-  docker pause evmcifs-smb >/dev/null; start; t0=$(date +%s)
+  # the container starts (mount ok), geth begins 6 s later (node-delay.sh): the share is paused in between, so init/open run into the stall
+  NODESH=$PWD/node-delay.sh start; perl -e 'select(undef,undef,undef,1.5)'; docker pause evmcifs-smb >/dev/null; t0=$(date +%s)
   perl -e "select(undef,undef,undef,$X)"; docker unpause evmcifs-smb >/dev/null
-  echo "started during pause, share back after ${X}s"
+  echo "geth started while the share was paused; share back after ${X}s"
 fi
 python3 tools.py wait 18545 18546 200; echo "(v1 synced ready $(( $(date +%s) - t0 )) s after the pause began)"
 perl -e 'select(undef,undef,undef,60)'

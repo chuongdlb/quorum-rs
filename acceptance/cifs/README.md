@@ -49,3 +49,33 @@ Rust (quorum-rs c2d8513, root, 1 CPU / 2 GB) opens the CIFS datadir of Go v1 at 
 (22 own blocks in 108), 0 error lines on the five nodes, one late block as in the Go control; rollback to Go the same. The checkpoint
 snapshot written by Rust at block 4096 is byte identical to Go's. Database and instance locks exclude Go and Rust in both directions on the same and
 on a second mount and no stale lock remains after SIGKILL (needs commit ae9fc0a: before it Rust could not open the database on this mount).
+
+## More scripts and what they measured (2026-12-03, `results-2026-12-03/`)
+
+Build input for the later runs: a release `geth` of the commit under test at `bin-rel/geth` (`build-rel.sh CTXDIR OUTDIR`; the commit
+used was 9e3e9f4, sha256 272eccfd83107571e911b5ab7f9880a5fb547891d442353bdf3ecdcc8b9a1847). `killrep.py` and `big/` use it; the older
+scripts use `rs-args.txt`. Docker VM: 12 CPUs, 8 GB; the Samba share is a Docker volume `evmcifs-backing`.
+
+| script | what | result file |
+|---|---|---|
+| `kills.sh` | SIGKILL of v1 and restart, once per combination (first run, binary c2d8513) | `kills-first-run-c2d8513.txt` |
+| `killrep.py [combos] [reps] [own,pre]` + `killrep-sum.py` | SIGKILL of v1 on the CIFS mount, restart, 5 repetitions x {rs,go}->{rs,go} x kill right after v1's own block (`own`) or right after v4's block (`pre`); per run seconds to first peer / all 4 peers / first imported block / first own block, late blocks, logs | `killrep-head.jsonl`, `killrep-summary.txt`, `killrep-c2d8513-own-rs-rs.jsonl` (old binary) |
+| `stall.sh IMPL SECONDS`, `stalls-all.sh` | `docker pause` of the Samba container for 10/30/120 s right after v4 sealed (v1 proposes next); does v1 miss its turn, exit, restart | `stall-{rs,go}-{10,30,120}.txt` |
+| `stall2.sh IMPL s\|b SECONDS` | `s`: SIGTERM (`docker stop`) while the share is paused; `b`: geth starts (`node-delay.sh`, 6 s after the container) while the share is paused | `stall2-*.txt` |
+| `lockvanish.sh IMPL [MAXSECS]` | holder geth on one mount, its TCP connection to Samba dropped with iptables (source port, no FIN), holder killed, a second mount of the same directory tries to start geth every 15 s | `lockvanish-{rs,go}.txt` |
+| `blockgen/` (`main.go`, `split.py`) | writes N sealed empty QBFT blocks with the real Go istanbul engine (4 validators, 3 commit seals, `period` seconds apart) as an RLP stream for `geth import`; needs the GoQuorum checkout (see `go.mod` replace line) | not committed (1.7 GB for 2,000,000 blocks) |
+| `big/mkgold.sh` | `geth init` + `geth import` of part 1 and part 2 with Go 24.4 into volumes; the datadir must then run in Go until "Finished upgrading chain index" (bloombits sections, a running node has them) | |
+| `big/bigrun.sh TAG IMPL FS SRCVOL STEPS`, `big/bigall.sh`, `big/catchall.sh`, `big/bigtable.py` | copy of the golden datadir to a fresh local or CIFS volume; steps g (graceful stop), k (SIGKILL), c (catch up 5,000 blocks from the peer `big/peer.sh`); cgroup v2 memory every 100 ms, phase marks, oom events, `web3_clientVersion` of the binary measured | `big-startup-2M.txt` |
+| `big/attr.sh` | anon memory of the Rust node on the 2M-block datadir for flag variants | |
+
+Memory samples are labelled with the binary's `web3_clientVersion` (`client` file in each run directory), not with the container name.
+
+### Summary of the results (details in the files)
+
+- Production-shaped datadir (2,000,000 empty sealed QBFT blocks, 1.0 GB chaindata, `--cpus 1 --memory 2g`, owner's script with `geth init` every start):
+  Rust and Go start in 1.3-3.5 s (HTTP up), peak cgroup memory 55-140 MiB (the 135-140 MiB peaks are the first start after a copy, page cache of a cold DB), anon 30-63 MiB, no OOM kill, graceful stop 0.4-0.6 s, SIGKILL then restart without a repair step (both).
+  Local disk and CIFS give the same numbers within noise. Catching up 5,000 blocks from a peer: Rust 16.5-22 s and 158-165 MiB peak (anon 71-81); Go 24-28.6 s and 374-385 MiB peak (anon 297-306).
+- A Go node that has no bloombits sections for a 2M-block chain (a datadir made by `geth import`) re-indexes all of them at start: 1.2-1.5 GB anon, about 2.5 minutes. Rust does not build or need them at start (peak 55 MiB on the same datadir).
+- The first Rust open of a database that Go closed gracefully replays Go's journal: about 46 MB of glibc heap (C++ LevelDB) and 2 s CPU, in the `geth init` process of the owner's script. It scales with the unflushed journal (Go's write buffer is 128 MiB at cache 1024).
+- Share stall (Samba paused 10/30/120 s mid-seal): steady-state sealing never touches the share synchronously (buffered writes only), no missed turn, no exit, no error, Go and Rust. A SIGTERM during the stall waits for the share (docker stop returns when it comes back; exit 0); start during the stall waits for the share.
+- Vanished client (connection cut, process unkillable in D state): the second mount is refused ("permission denied", the locks the server still holds) for about 200 s on Samba, Go 201 s and Rust 205 s. What Azure Files does is not known from this.
