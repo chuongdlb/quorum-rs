@@ -18,38 +18,44 @@ Note on timing: PORTING rule 11 (no test may pass by doing nothing) landed in 38
 after the tests below were written. The findings are listed because the README status table
 cites these tests as evidence, not as a judgement of the workers.
 
-## Summary (ranked)
+## Summary (ranked; strict scope of PORTING.md "Scope", owner's clarification of 2026-12-02)
+
+The audit started before the scope change (PORTING.md commit b94319d). Findings are ranked by
+the strict scope: encodings/hashes, crypto, on-disk formats, EVM/state incl. private state,
+genesis, consensus, p2p wire. Node-level items are kept but marked.
 
 | # | Severity | Crate | Finding |
 |---|---|---|---|
-| 1 | wrong result | rlp, types | **W-1**: a tx/receipt list whose last element has too few fields decodes as a shorter list (Go rejects). This affects block bodies, stored receipts (`read_raw_receipts`) and p2p tx lists. |
-| 2 | wrong result | state (trie) | **M-3**: `StateSync` panics (`sub-trie ancestor not found`) in all 11 state-sync tests; they are `#[ignore]`d and the function is not in "Known differences". |
-| 3 | vacuous test | bin/evm | **V-1**: `cli_diff.sh`/`t8n_diff.sh` report a pass with no binaries given (83/83, 129/129 equal the README figures) and never exit non-zero. A real re-run confirms 83/83 and 129/129. |
-| 4 | vacuous test | core, state, clique, consensus | **V-2..V-5**: the Go-datadir tests return early without env vars (rule 11). Real runs: core 11/11 pass; state 9/11 (D9/D9b fail by test design, public state only); clique D1 passes. |
-| 5 | undeclared difference | rlp, types | **D-1**: 29,180 of 121,462 decode error texts differ in substance (not only type names) and lack Go's `decoding into` context. These texts are user-visible through `eth_sendRawTransaction`. |
-| 6 | missing function | state | **M-1**: no trie prefetcher (undeclared); snapshot tree not wired into `StateDB` (`SNAPSHOT HOOK`s). |
-| 7 | F-FIX-1 FAIL | tests | TestState `/snap` (35,164) reported as skip (declared); TestBlockchain absent. All other suites are identical to Go (§5). |
-| 8 | vacuous (exit code) | tests | **V-6**: `fixtures` exits 0 with 0 leaves on a wrong `--tests` path. |
+| 1 | wrong result | rlp, types | **W-1**: a list whose last element lacks fields decodes as a shorter list where Go rejects. Shown for LegacyTx, AccessListTx, Header, Log, AccessTuple and ReceiptForStorage lists, and for a real D5 block body (5 txs become 4). |
+| 2 | wrong result | state (+trie) | **M-3**: `StateSync` panics (`sub-trie ancestor not found`) in all 11 state-sync tests. They are `#[ignore]`d, and the ignore reason looks stale (`AfterChildren` exists). Not in "Known differences". |
+| 3 | missing function | state | **M-1**: the snapshot tree is not wired into `StateDB` (`SNAPSHOT HOOK`s), so a Rust node would not maintain Go's snapshot (rule 10). The trie prefetcher is absent and undeclared (node level, footprint only). |
+| 4 | F-FIX-1 FAIL | tests | TestState `/snap` (35,164 leaves) is reported as skip (declared) and TestBlockchain is absent. All other suites are identical to Go, and F-FIX-2 passes 360/360 compared files (§5). |
+| 5 | vacuous test | core, state, clique | **V-2..V-4**: the Go-datadir tests return early without env vars (rule 11). Real runs: core 11/11; state 9/11 (D9/D9b fail by test design; public state only); clique on D1 passes. |
+| 6 | vacuous test | bin/evm, tests, consensus | **V-1** (evm scripts pass with no binaries and never exit non-zero; a real re-run gives 83/83 and 129/129; CLI is node level), **V-6** (`fixtures` exits 0 on a wrong path), **V-5** (ethash skip mirrors Go; rule 11 only). |
+| — | not a finding | rlp, types | **D-1**: decode error wording differs (7,066 different base messages). Node level under the new scope. |
 
-What holds up (independent Go-vs-Rust probes, §3):
-- rawdb read of every key and every canonical block of all 11 Go datadirs, D1 freezer
-  included, is identical;
-- D5 private states and D6 per-PSI states dump identically;
-- trie walks and proofs on real state are identical;
-- the rpc replay golden data re-derives from Go;
+What holds up (independent Go-vs-Rust probes, §3 and §5):
+- every LevelDB key and every canonical block of all 11 Go datadirs, D1 freezer included, is
+  read identically;
+- D5 private states (14 roots) and D6 per-PSI private states (21 roots) dump identically;
+- trie walks and proofs are identical on four datadirs plus historical roots;
 - 231 precompile edge cases are identical;
-- the fixture suites other than `/snap` and TestBlockchain are identical.
+- on 173,811 accepted typed-RLP inputs from real data, re-encodings and hashes are identical;
+- the fixture suites (except `/snap` and Blockchain) and F-FIX-2 are identical.
 
 Not covered by this audit:
-- privacy marker transactions (no datadir holds one);
+- privacy marker transactions (none of D1–D10 holds a tx to `0x…7a`);
+- AccessListTx beyond the W-1 vectors (the Quorum datadirs hold none);
 - stack trie and commit node sets;
-- EVM gas edge cases beyond the precompile set and the fixtures;
-- per-crate F-UNIT vector-identity sampling;
-- p2p, accounts, private and multitenancy beyond reading how their oracle gates work.
+- EVM gas edge cases outside precompiles and fixtures;
+- per-crate F-UNIT vector sampling;
+- the 77 symbol-matcher "word" rows (§2);
+- p2p wire (RLPx, discovery) beyond the workers' oracle-gated tests;
+- crates committed after 38f3ffc (forkid, ethapi, istanbul `5c237e1`, …) and the uncommitted
+  `crates/state` edits in the working tree.
 
-Two other observations:
-- My own harness `bench/fix2_check.py` deadlocked on large statetest outputs. It is fixed in
-  this commit (§5).
+Other observations:
+- My own harness `bench/fix2_check.py` deadlocked on large statetest outputs. It is fixed (§5).
 - Since 13:01 today the Go repository has two extra git worktrees (`.claude/worktrees/agent-*`,
   branches `worktree-agent-*`) and an untracked `.claude/` directory. The auditor did not
   create them. The tracked tree excluding `.git` and `.claude` is byte-identical to the round-0
@@ -103,8 +109,10 @@ Two other observations:
   each spec):
   `QUORUM_GO_DATADIR=… QUORUM_GO_GENESIS=… cargo test -p quorum-core --test go_datadir`
   **passes on all 11 datadirs** (D1–D10, D9b; logs `$S/envgated/core-<id>.log`).
-  Negative control: D2 with the private genesis fails at `go_datadir.rs:65`
-  (`assertion left == right failed`), so the test can fail.
+  Negative controls:
+  - D2 with `genesis-raft.json` fails the hash check at `go_datadir.rs:46`
+    (`genesis hash differs from the one Go stored`);
+  - D2 with the private genesis fails the config check at `:65`.
 - Severity: **vacuous test** in its default configuration. The function it guards behaves
   correctly on the corpus.
 
@@ -133,25 +141,28 @@ Two other observations:
   `QUORUM_GO_CLIQUE_DATADIR`. The test hard-codes D1 facts (98 snapshots, head 100150).
 - Go: `$Q/consensus/clique/snapshot.go`, `clique.go` `VerifyHeaders`.
 - Established: the workspace run shows `test tests::go_datadir::go_clique_datadir ... ok` with
-  no variable set. Real run on D1: see the D1 line in section 1 results.
+  no variable set.
+- Real run: `QUORUM_GO_CLIQUE_DATADIR=<fresh D1>/data cargo test -p quorum-clique
+  go_clique_datadir -- --nocapture` (`$S/envgated/clique-D1.log`) passes. It prints
+  `verified 100150 Go clique headers in 15.12s`, and the rebuilt `clique-` entries equal Go's 98.
 - Severity: **vacuous test** by default.
 
 ### V-5 `quorum-consensus` (ethash): `calc_difficulty_basic_tests` passes when the fixture is unreadable (vacuous test, rule 11)
 
 - Rust: `crates/consensus/src/ethash/tests.rs:286-293`: `Err(e) => { eprintln!("skipping:
   {e}"); return; }`.
-- Go: `$Q/consensus/ethash/consensus_test.go` `TestCalcDifficulty` (Go calls `t.Fatal` when it
-  cannot open the file).
-- Established by reading the code; with the default path present it runs (workspace run:
-  `ok`). The skip path does not honour `QUORUM_NO_GO_ORACLE`, and it is a weaker failure mode
-  than Go's.
-- Severity: **vacuous test** (only in the fixture-missing case).
+- Go: `$Q/consensus/ethash/consensus_test.go:65-67` also calls `t.Skip(err)` when the file is
+  missing, so the Rust test mirrors Go.
+- Established by reading both files. With the default path present the test runs (workspace
+  run: `ok`).
+- Severity: **vacuous test** under rule 11 only. The skip does not honour
+  `QUORUM_NO_GO_ORACLE` and passes silently. This is a minor finding.
 
 ### V-6 `quorum-tests` fixtures binary: a missing fixture root gives exit 0 with zero leaves (weak)
 
 - Rust: `crates/tests/src/runner.rs:141-146` and `:224-229` (the walk error is only printed);
   `crates/tests/src/bin/fixtures.rs:69-72` (exit 1 only if `fail > 0`).
-- Go: `$Q/tests/init_test.go` `testMatcher.walk` calls `t.Skip("missing test files")`, so Go is
+- Go: `$Q/tests/init_test.go:205-210` `testMatcher.walk` calls `t.Skip("missing test files")`, so Go is
   equally lenient.
 - Risk: `fixtures --tests /wrong/path` prints `leaf tests: 0 pass: 0 skip: 0 fail: 0` and exits
   0. The acceptance tool `tools/compare_fixture_outcomes.py` compares per-test outcomes with
@@ -161,7 +172,7 @@ Two other observations:
 ### V-7 `quorum-tests`: every `TestState/.../snap` leaf is reported as a skip although `quorum-snapshot` is committed (weak, declared)
 
 - Rust: `crates/tests/src/runner.rs:213`. Go runs both `/trie` and `/snap`
-  (`$Q/tests/state_test.go:67-79`).
+  (`$Q/tests/state_test.go:67-82`; the `/snap` variant at `:74`).
 - 35,164 Go-run leaves are never executed. README declares "the 35,164 snapshot variants are
   skipped". The `SNAPSHOT HOOK`s in `crates/state/src/statedb.rs:37,268,687,802,844,865,966`
   and `state_object.rs:136,233` mean the snapshot crate is not wired into `StateDB`, so the
@@ -211,7 +222,14 @@ Nearly every ABSENT is a Go `Err*` variable that became an enum variant, a gomoc
 
 The stub sweep (`todo!`, `unimplemented!`, `not ported`, `placeholder`, `HOOK`, `TODO`,
 underscore-prefixed parameters of `pub fn`, and one-line constant bodies, all outside tests)
-found no `todo!`/`unimplemented!`. The remaining hits are copies of Go TODOs, or no-ops that
+found no `todo!`/`unimplemented!`.
+
+**Limits of this section.** It establishes **presence by name, not behaviour**. Only the ABSENT
+rows were checked by hand. The 77 "word" rows across types, trie, vm, state and rpc were
+**not** checked: there the name occurs only as text, possibly in a "not ported" comment.
+Behaviour is covered only where §3 probes or §5 fixtures reach.
+
+The remaining stub-sweep hits are copies of Go TODOs, or no-ops that
 Go also has (`Evm::reset` ignores the private state like Go `EVM.Reset`, `evm.go:263`; p2p
 `Msg::discard`).
 
@@ -222,8 +240,8 @@ Go also has (`Evm::reset` ignores the private state like Go `EVM.Reset`, `evm.go
   `finalise(&mut self, _prefetch: bool)` ignores its argument.
 - Go: `$Q/core/state/statedb.go:174` `StartPrefetcher`, `:186` `StopPrefetcher`;
   `$Q/core/state/trie_prefetcher.go` (whole file: `triePrefetcher`, `subfetcher`);
-  `statedb.go` `New(root, db, snaps)` reads accounts and slots from the snapshot first, and
-  `Commit` calls `snaps.Update`/`Cap`.
+  `statedb.go:130` `New(root, db, snaps)`; `:674` reads accounts from the snapshot first;
+  `Commit` (`:1089`) calls `snaps.Update` (`:1148`) and `snaps.Cap` (`:1155`).
 - Established: `ALL=1 match.py $Q/core/state …` lists `StartPrefetcher`, `StopPrefetcher`,
   `triePrefetcher`, `newTriePrefetcher`, `subfetcher` (and methods) as ABSENT; `grep -rn
   prefetch crates/state/src` finds only the hook comments.
@@ -235,7 +253,10 @@ Go also has (`Evm::reset` ignores the private state like Go `EVM.Reset`, `evm.go
   - the prefetcher is a CPU-footprint feature of Go.
 - The README declares only "TestState fixtures without the snapshot layer"; the prefetcher is
   not declared.
-- Severity: **missing function** (prefetcher **undeclared**).
+- Severity: **missing function**.
+  - Snapshot maintenance is strict scope (rule 10, data written by Rust).
+  - The prefetcher is node level (performance) and **undeclared**. Under the owner's
+    2026-12-02 scope it is a finding only for footprint.
 
 ### M-2 `quorum-ethdb`: a stale module comment claims accessors are not ported (cosmetic)
 
@@ -258,16 +279,21 @@ README already marks them "no" or "in progress".
   sub-trie and code requests, and `apply_followups` adds them after `TrieSync::process` has
   already committed and removed the parent request. `TrieSync::add_sub_trie` then panics at
   `crates/trie/src/sync.rs:208` (`sub-trie ancestor not found`).
-- Go: `$Q/core/state/sync.go` calls `syncer.AddSubTrie`/`AddCodeEntry` from inside the leaf
-  callback while the parent is still pending (`$Q/trie/sync.go` `AddSubTrie`).
+- Go: `$Q/core/state/sync.go:50-51` calls `syncer.AddSubTrie`/`AddCodeEntry` from inside the
+  leaf callback while the parent is still pending. Go panics on a missing ancestor at
+  `$Q/trie/sync.go:179`.
 - Established: `cargo test -p quorum-state --lib -- --ignored` (`$S/state-ignored.log`):
   `test result: FAILED. 0 passed; 11 failed`. All 11 panic with
   `crates/trie/src/sync.rs:208:17: sub-trie ancestor not found: …`.
 - The README declares the 11 ignored tests ("until a trie hook lands") but marks `core/state`
   "yes"; `StateSync` is not in "Known differences". State sync (fast/snap sync of state) does
   not work.
+- The `#[ignore]` reason ("needs a trie::TrieSync post-children hook") looks stale.
+  `quorum_trie` at 38f3ffc already exports `AfterChildren` (`crates/trie/src/sync.rs:148-152`),
+  but `StateSync` does not use it.
 - Severity: **wrong result** (panic). The tests are declared ignored; the function's
-  brokenness is **undeclared** in the Known-differences list.
+  brokenness is **undeclared** in the Known-differences list. This is strict scope: Go nodes
+  serve state sync, and a Rust node must be able to sync from them.
 
 ## 3. Independent Go-vs-Rust differential probes
 
@@ -346,9 +372,26 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
 - See section 1, "Checked and found sound": the committed Go replay oracle reproduces
   `golden.json` 182/182.
 
-### P-5 `evm` CLI and t8n (no finding beyond V-1)
+### P-5 `evm` CLI and t8n; precompile edge cases (no finding beyond V-1)
 
-- 83/83 and 129/129 with real arguments (V-1b).
+- CLI and t8n: 83/83 and 129/129 identical with real arguments (V-1b). Under the owner's
+  2026-12-02 scope, CLI wording is node level.
+- Precompiles (strict scope, EVM). `probes/precompiles/run.py GO_EVM RS_EVM` runs 231 cases
+  through `evm --json run`: code that STATICCALLs precompiles 1–9 with all remaining gas and
+  returns the output. Inputs include:
+  - empty, boundary-length and random inputs;
+  - ecrecover with v ∈ {0, 1, 26–29, 2^255};
+  - modexp length headers up to 2^255, zero modulus, 2^255-19;
+  - bn256 identity, generator and off-curve points, and pairing lengths;
+  - blake2f with 0/1/12/2^32-1 rounds and final flag 0/1/2;
+  - wrong lengths, and 30/700 gas limits.
+
+  The per-opcode JSON trace (gas included), output, stderr and exit code are compared.
+- Result: **231/231 identical**.
+  Negative control: `probes/precompiles/evm-gasmut.sh` (Go evm with one extra stdout byte on
+  `--gas` runs) gives `cases=231 identical=213 diff=18`, exit 1.
+- Not covered: the BLS12-381 precompiles 0x0a–0x12, which are not active in the forks `evm run`
+  enables. Gas edge cases outside precompiles are covered only by the fixture suites (§5).
 
 ### P-6 RLP typed decoders on real and mutated data: one wrong result, many undeclared error texts
 
@@ -368,63 +411,64 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
   - 1 body input is accepted by Rust and rejected by Go: W-1.
   - Of the 121,462 inputs both sides reject, 29,180 have a different error text: D-1.
 
-#### W-1 `quorum-types`/`quorum-rlp`: a list whose last element has too few fields is silently truncated (wrong result)
+#### W-1 `quorum-rlp`/`quorum-types`: a list whose last element has too few fields is silently truncated (wrong result)
 
 - Rust: `crates/rlp/src/lib.rs:431-444` `decode_elems` treats `Error::TooFewElements` (the
   EOL sentinel) returned by an element's decoder as the end of the outer list and returns `Ok`.
-  The hand-written decoders return that sentinel unchanged when their own list runs short,
-  because they use `l.next()?` (`crates/rlp/src/lib.rs:364-367`):
-  - `LegacyTx` (`crates/types/src/transaction.rs:113-129`);
-  - consensus receipt;
-  - `ReceiptForStorage` (`crates/types/src/receipt.rs:343`, via `decode_for_storage`);
-  - `Body`.
-  `Header` maps it correctly.
+  Hand-written decoders built on `ListDecoder::next()?` (`crates/rlp/src/lib.rs:364-367`)
+  return that sentinel unchanged when their own list runs short. The pattern appears in
+  `types/src/{transaction,receipt,header,log,istanbul,access_list}.rs`,
+  `ethdb/src/rawdb/accessors_{chain_blocks,indexes,metadata}.rs` and `core/src/genesis.rs`.
 - Go: `$Q/rlp/decode.go:399-400`. The struct decoder converts EOL into
   `too few elements for <type>`, so `decodeSliceElems` (`:306`) never sees EOL from an element.
-- Established (`$S/rlptyped/lists.txt`; Go `zzauditorlist`, Rust `listdbg`):
-  ```
-  [tx_ok, tx_missing_last_field]      go: err rlp: too few elements for types.LegacyTx, decoding into (types.Transactions)[1]
-                                      rust: ok 1 elements
-  [rcpt_ok, rcpt_missing_last_field]  go: err rlp: too few elements for types.v4StoredReceiptRLP, decoding into ([]*types.ReceiptForStorage)[1]
-                                      rust: ok 1 elements
-  ```
-  In the corpus, a mutated D5 block body with 5 transactions whose last transaction lost its
-  v/r/s fields (corpus line 14780) is rejected by Go
-  (`too few elements for types.LegacyTx, decoding into (types.Body).Transactions[4]`). Rust
-  returns `Ok` with 4 transactions (`bodydbg` output).
-- Reach:
-  - `Body` and `Block` decoding (`header.rs:319`, `block.rs:244`), i.e. block bodies from the
-    database and from peers;
-  - `rawdb::read_raw_receipts` (`accessors_chain_blocks.rs:412` `decode_vec_exact`);
-  - any `decode_vec` of these types, e.g. transaction lists from p2p.
+- Established. Go builds the vectors and decodes them (`probes/rlp-typed/w1scope/main.go`,
+  `zzauditorlist`); Rust decodes the same bytes with `decode_vec` (`w1scope`, `listdbg`). Each
+  vector is a list `[valid, valid-minus-its-last-field]`:
 
-  Consensus checks (tx root, receipt root) would catch a truncated body or receipt list in
-  block import. A transaction gossip list or an RPC/IPC input would be accepted, minus its
-  last element, where Go rejects the whole message.
-- In the standalone case Rust also prints `rlp: end of list` where Go prints
-  `rlp: too few elements for types.LegacyTx` (391 corpus inputs across tx, txbin, receipt,
-  rstore, body and block).
-- Severity: **wrong result**.
-
-#### D-1 `quorum-rlp`/`quorum-types`: decode error texts differ from Go well beyond type names (undeclared difference)
-
-- Of the 121,462 inputs that both sides reject, 29,180 have a different error text. Only 480
-  of these differ only in Go reflection type names, which is the declared category. The rest
-  differ in substance, for example (Go / Rust):
-
-  | Go | Rust | count |
+  | element type | Go | Rust |
   |---|---|---|
-  | `input list has too many elements for types.LegacyTx` | `call of ListEnd not positioned at EOL` | 3,572 tx/txbin |
-  | `element is larger than containing list` | `value size exceeds available input length` | |
-  | `expected input list for types.Body` | `expected List` | |
-  | `expected input list for types.v4StoredReceiptRLP` | `expected List` | 1,271 |
+  | LegacyTx | `too few elements for types.LegacyTx, decoding into (types.Transactions)[1]` | ok, 1 element |
+  | AccessListTx (typed) | `too few elements for types.AccessListTx …[1]` | ok, 1 element |
+  | Header | `too few elements for types.Header …[1]` | ok, 1 element |
+  | Log | `too few elements for types.rlpLog …[1]` | ok, 1 element |
+  | AccessTuple | `too few elements for types.AccessTuple …[1]` | ok, 1 element |
+  | ReceiptForStorage | `too few elements for types.v4StoredReceiptRLP …[1]` | ok, 1 element |
 
-  In addition, every nested error lacks Go's `, decoding into (types.X).Field[i]` context.
-- Go's text is user-visible: `eth_sendRawTransaction` returns the decode error to the caller.
-- Established with the same corpus (`$S/rlptyped/all.go.out` vs `all.rs.out`; classification
-  script in this audit's session log).
-- Severity: **undeclared difference**. The README's "Known differences" names only
-  type-name cases (`ExtractIstanbulExtra`, `ExtractQBFTExtra`, TOML/JSON).
+  With the truncated element first, both sides reject. Through a real path: a mutated D5 block
+  body (corpus line 14780) has 5 transactions, the last missing v/r/s. Go rejects it
+  (`… decoding into (types.Body).Transactions[4]`); Rust's `Body` decoder returns `Ok` with 4
+  transactions (`bodydbg`).
+- Reach:
+  - **demonstrated**: `Body` decode, and `decode_vec` of the six element types above;
+  - **by code reading only**: `Block` decode (`block.rs:244`), uncles inside bodies, logs
+    inside receipts, access lists inside typed transactions, and
+    `rawdb::read_raw_receipts` (`accessors_chain_blocks.rs:412`);
+  - **future exposure** (not ported at 38f3ffc): `eth` protocol messages (transaction gossip,
+    `BlockHeaders`, `BlockBodies`, `Receipts`), where Go rejects the message and the peer.
+
+  Block import would still catch a truncated body or receipt list through the tx/receipt root
+  check. A truncated access list changes the tx hash, so such a block fails the tx root check
+  too.
+- Corpus note: P-6 holds only legacy transactions; no Quorum datadir has `0x01` txs.
+  AccessListTx was covered only by the Go-built vector above.
+- Severity: **wrong result**. This is strict scope: encodings and the p2p wire.
+
+#### D-1 `quorum-rlp`/`quorum-types`: decode error texts differ from Go (node level under the 2026-12-02 scope; not a finding)
+
+- Of the 121,462 inputs both sides reject, 29,180 have a different error text
+  (`probes/rlp-typed/classify.py`). Breakdown:
+  - 15,999 differ only by Go's `, decoding into (…)` context suffix;
+  - 5,626 by that suffix plus Go type names;
+  - 489 by type names only;
+  - 7,066 have a different base message.
+- Examples (Go / Rust):
+  - `input list has too many elements for types.LegacyTx` / `call of ListEnd not positioned at
+    EOL` (3,572 tx/txbin);
+  - `element is larger than containing list` / `value size exceeds available input length`;
+  - `expected input list for types.v4StoredReceiptRLP` / `expected List` (1,271);
+  - `too few elements for X` / `end of list`. These 391 cases are the W-1 sentinel leaking.
+- The owner's 2026-12-02 scope puts error wording at node level (flexible). This is therefore
+  **not a finding**. It is recorded so a later reader does not redo the count.
 
 ## 4. `cargo test --workspace` at 38f3ffc
 
@@ -445,6 +489,8 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
   - their real results are in V-2/V-3/V-4: core 11/11 pass, state 9/11 pass (D9/D9b fail by
     test design), clique on D1 passes ("verified 100150 Go clique headers in 15.1s", the
     rebuilt `clique-` entries equal Go's 98 byte for byte).
+- README says "1 Go-fixture test fails" in p2p. This run had 0 failures; the fix had already
+  landed by 38f3ffc.
 - Crates in the tree: accounts, clique, common, consensus, core, crypto, ethdb, multitenancy,
   p2p, params, private, rlp, rlp-derive, rpc, snapshot, state, tests, trie, types, vm, plus
   `bin/evm` and `bin/rlpdump`.
@@ -471,6 +517,25 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
 
 - Verdict F-FIX-1: **FAIL overall**; PASS for VM, Transaction, Difficulty, RLP,
   MatcherWhitelist and the `/trie` half of State.
+
+### F-FIX-2 (anti-self-report state tests)
+
+- Command:
+  `bench/fix2_check.py --evm <bin> --out …` for Go `gobin/evm` and the Rust `evm`, then
+  `--compare`.
+- Inputs: 381 files, the 181 W1 files plus the 200-file sample (`bench/inputs/w1-files.txt`,
+  `fix2-sample.txt`, comment lines excluded). 21 are truncated, leaving 360 compared.
+- Result: on both sides `files=360 truncated=21 roots_not_in_fixture=0`, with 13,590
+  (stateRoot, trace-hash) pairs and every exit code 0. `--compare` reports
+  `n_differing: 0`, exit 0. **PASS on the 360 compared files.**
+- Limit: the 21 files whose trace exceeds 200 MB are skipped on both sides. The compare step
+  checks only that the truncated lists match, not their content.
+- Negative control: the first 10 W1 files with `bench/stub/evm` as candidate give compare exit 1
+  (`modexp.json`, `CALLBlake2f.json`, … differ).
+- Harness defect found and fixed: before this audit, `fix2_check.py` read only the stderr pipe.
+  It deadlocked once the binary's stdout (the results list) filled the pipe buffer, first seen
+  on `stTimeConsuming/sstore_combinations_initial*`. stdout now goes to a temp file. This
+  harness had not completed on these lists before.
 
 ## 6. Go repository check
 
