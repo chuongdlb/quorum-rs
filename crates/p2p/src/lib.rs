@@ -1,6 +1,7 @@
 //! Port of GoQuorum `p2p/` and its sub-packages.
 
 pub mod conn;
+pub mod discover;
 pub mod enode;
 pub mod enr;
 pub mod event;

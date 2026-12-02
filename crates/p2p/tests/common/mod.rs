@@ -189,3 +189,84 @@ impl Drop for Geth {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
+
+pub const DEVP2P: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/foundation/oracle/bin/devp2p";
+
+pub fn devp2p_path() -> String {
+    std::env::var("QUORUM_DEVP2P").unwrap_or_else(|_| DEVP2P.to_string())
+}
+
+/// Runs a short-lived command with a hard timeout; on timeout the child is killed by PID.
+pub fn run_with_timeout(mut cmd: Command, secs: u64) -> (bool, String) {
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let child = cmd.spawn().expect("spawn");
+    let pid = child.id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let out = child.wait_with_output();
+        let _ = tx.send(out);
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(secs)) {
+        Ok(Ok(out)) => {
+            let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+            text.push_str(&String::from_utf8_lossy(&out.stderr));
+            (out.status.success(), text)
+        }
+        _ => {
+            // kill only the recorded PID
+            let _ = Command::new("kill").arg("-9").arg(pid.to_string()).status();
+            (false, "timeout".into())
+        }
+    }
+}
+
+/// A running Go `bootnode` (discv4 only), bound to 127.0.0.1.
+pub struct Bootnode {
+    child: Child,
+    pub pid: u32,
+    pub udp_port: u16,
+    pub enode: String,
+}
+
+impl Bootnode {
+    pub fn start(key_hex: &str, v5: bool) -> Bootnode {
+        let udp_port = free_udp_port();
+        let key = quorum_crypto::hex_to_ecdsa(key_hex).unwrap();
+        let pubhex = hex::encode(&key.public_key().to_uncompressed()[1..]);
+        let mut cmd = Command::new(bootnode_path());
+        cmd.args(["-nodekeyhex", key_hex, "-addr", &format!("127.0.0.1:{udp_port}"), "-verbosity", "5"]);
+        if v5 {
+            cmd.arg("-v5");
+        }
+        cmd.stdout(Stdio::null()).stderr(Stdio::piped());
+        let mut child = cmd.spawn().expect("cannot start the Go oracle bootnode");
+        let pid = child.id();
+        // Wait (event based) for the "UDP listener up" line.
+        let stderr = child.stderr.take().unwrap();
+        let mut rd = BufReader::new(stderr);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if rd.read_line(&mut line).expect("bootnode stderr") == 0 {
+                panic!("bootnode exited early");
+            }
+            if line.contains("New local node record") {
+                break;
+            }
+        }
+        std::thread::spawn(move || {
+            let mut l = String::new();
+            while rd.read_line(&mut l).map(|n| n > 0).unwrap_or(false) {
+                l.clear();
+            }
+        });
+        Bootnode { child, pid, udp_port, enode: format!("enode://{pubhex}@127.0.0.1:{udp_port}") }
+    }
+}
+
+impl Drop for Bootnode {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
