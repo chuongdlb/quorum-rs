@@ -1,0 +1,24 @@
+[package]
+name = "quorum-evm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "evm"
+path = "src/main.rs"
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-ethdb = { path = "../../crates/ethdb" }
+quorum-types = { path = "../../crates/types" }
+quorum-params = { path = "../../crates/params" }
+quorum-crypto = { path = "../../crates/crypto" }
+quorum-state = { path = "../../crates/state" }
+quorum-vm = { path = "../../crates/vm" }
+quorum-core = { path = "../../crates/core" }
+quorum-tests = { path = "../../crates/tests" }
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true

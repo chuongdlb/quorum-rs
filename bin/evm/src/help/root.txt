@@ -1,0 +1,41 @@
+evm [global options] command [command options] [arguments...]
+
+VERSION:
+   1.10.3-stable(quorum-v24.4.1)
+
+COMMANDS:
+   compile                            compiles easm source to evm binary
+   disasm                             disassembles evm binary
+   run                                run arbitrary evm binary
+   statetest                          executes the given state tests
+   transition                         executes a full state transition
+   help                               Shows a list of commands or help for one command
+   
+GLOBAL OPTIONS:
+   --bench                            benchmark the execution
+   --create                           indicates the action should be create rather than call
+   --debug                            output full trace logs
+   --verbosity value                  sets the verbosity level (default: 0)
+   --code value                       EVM code
+   --codefile value                   File containing EVM code. If '-' is specified, code is read from stdin
+   --gas value                        gas limit for the evm (default: 10000000000)
+   --price value                      price set for the evm (default: 0)
+   --value value                      value set for the evm (default: 0)
+   --dump                             dumps the state after the run
+   --input value                      input for the EVM
+   --inputfile value                  file containing input for the EVM
+   --memprofile value                 creates a memory profile at the given path
+   --cpuprofile value                 creates a CPU profile at the given path
+   --statdump                         displays stack and heap memory information
+   --prestate value                   JSON file with prestate (genesis) config
+   --json                             output trace logs in machine readable format (json)
+   --sender value                     The transaction origin
+   --receiver value                   The transaction receiver (execution context)
+   --nomemory                         disable memory output
+   --nostack                          disable stack output
+   --nostorage                        disable storage output
+   --noreturndata                     disable return data output
+   --vm.evm value                     External EVM configuration (default = built-in interpreter)
+   --help, -h                         show help
+   --version, -v                      print the version
+   

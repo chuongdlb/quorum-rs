@@ -1635,11 +1635,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "quorum-evm"
+version = "24.4.1"
+dependencies = [
+ "hex",
+ "quorum-common",
+ "quorum-core",
+ "quorum-crypto",
+ "quorum-ethdb",
+ "quorum-params",
+ "quorum-rlp",
+ "quorum-state",
+ "quorum-tests",
+ "quorum-types",
+ "quorum-vm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "quorum-p2p"
 version = "24.4.1"
 dependencies = [
  "aes",
- "async-trait",
  "ctr",
  "getrandom 0.3.4",
  "hex",
@@ -1710,10 +1728,8 @@ dependencies = [
  "quorum-types",
  "rustls",
  "rustls-native-certs",
- "rustls-pemfile",
  "serde",
  "serde_json",
- "sha1",
  "thiserror 1.0.69",
  "tokio",
  "tokio-rustls",
@@ -2081,15 +2097,6 @@ dependencies = [
  "rustls-pki-types",
  "schannel",
  "security-framework",
-]
-
-[[package]]
-name = "rustls-pemfile"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50"
-dependencies = [
- "rustls-pki-types",
 ]
 
 [[package]]

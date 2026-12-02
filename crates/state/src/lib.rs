@@ -18,7 +18,7 @@ mod vm_impl;
 pub use access_list::AccessList as StateAccessList;
 pub use account::Account;
 pub use database::{CodeCache, StateDatabase, CODE_CACHE_SIZE, CODE_SIZE_CACHE_SIZE};
-pub use dump::{Dump, DumpAccount, DumpCollector, IteratorDump};
+pub use dump::{go_html_escape, go_json_indent, go_json_indent_with, go_json_line, Dump, DumpAccount, DumpCollector, IteratorDump, IterativeDump};
 pub use extra_data::{AccountExtraData, PrivacyMetadata, new_state_privacy_metadata};
 pub use iterator::NodeIterator;
 pub use statedb::{StateDb, EMPTY_ROOT};

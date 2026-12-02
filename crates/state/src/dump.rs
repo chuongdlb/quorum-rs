@@ -173,18 +173,27 @@ pub struct IterativeDump<'a> {
     pub out: &'a mut dyn std::io::Write,
 }
 
-/// Go's `json.Encoder.Encode`: compact JSON followed by a newline (HTML-escaped).
-pub fn go_json_line<T: Serialize>(v: &T) -> String {
-    let s = serde_json::to_string(v).expect("serializable");
+/// Go's `encoding/json` HTML escaping (`<`, `>`, `&`, U+2028, U+2029). Structural JSON never
+/// contains these characters outside strings, so escaping the whole document is exact.
+pub fn go_html_escape(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 1);
     for c in s.chars() {
         match c {
             '<' => o.push_str("\\u003c"),
             '>' => o.push_str("\\u003e"),
             '&' => o.push_str("\\u0026"),
+            '\u{2028}' => o.push_str("\\u2028"),
+            '\u{2029}' => o.push_str("\\u2029"),
             c => o.push(c),
         }
     }
+    o
+}
+
+/// Go's `json.Encoder.Encode`: compact JSON followed by a newline (HTML-escaped).
+pub fn go_json_line<T: Serialize>(v: &T) -> String {
+    let s = serde_json::to_string(v).expect("serializable");
+    let mut o = go_html_escape(&s);
     o.push('\n');
     o
 }
@@ -216,13 +225,18 @@ impl DumpCollector for IterativeDump<'_> {
     }
 }
 
-/// Go `json.MarshalIndent(v, "", "    ")`.
-pub fn go_json_indent<T: Serialize>(v: &T) -> String {
+/// Go `json.MarshalIndent(v, "", indent)` (HTML-escaped).
+pub fn go_json_indent_with<T: Serialize>(v: &T, indent: &[u8]) -> String {
     let mut buf = Vec::new();
-    let fmt = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let fmt = serde_json::ser::PrettyFormatter::with_indent(indent);
     let mut ser = serde_json::Serializer::with_formatter(&mut buf, fmt);
     v.serialize(&mut ser).expect("serializable");
-    String::from_utf8(buf).expect("utf8")
+    go_html_escape(&String::from_utf8(buf).expect("utf8"))
+}
+
+/// Go `json.MarshalIndent(v, "", "    ")`.
+pub fn go_json_indent<T: Serialize>(v: &T) -> String {
+    go_json_indent_with(v, b"    ")
 }
 
 impl StateDb {

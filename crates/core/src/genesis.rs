@@ -167,7 +167,7 @@ impl Genesis {
 
     /// Go `json.Unmarshal(data, &genesis)` (the generated `UnmarshalJSON`).
     pub fn from_json(data: &[u8]) -> Result<Genesis, String> {
-        let v: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+        let v: Value = crate::gojson::parse_value(data)?;
         genesis_from_value(&v)
     }
 }
@@ -305,7 +305,7 @@ pub fn alloc_from_value(v: &Value) -> Result<GenesisAlloc, String> {
     Ok(alloc)
 }
 
-fn genesis_from_value(v: &Value) -> Result<Genesis, String> {
+pub fn genesis_from_value(v: &Value) -> Result<Genesis, String> {
     let o = v.as_object().ok_or_else(|| format!("json: cannot unmarshal {} into Go value of type core.Genesis", json_kind(v)))?;
     let mut g = Genesis::default();
     if let Some(c) = field(o, "config") {
