@@ -43,8 +43,39 @@ impl std::fmt::Display for Url {
 /// `url.Values`: key to its values in order of appearance.
 pub type Values = BTreeMap<String, Vec<String>>;
 
+/// Go `*url.Error`: `<op> <%q url>: <err>`.
 fn url_error(op: &str, url: &str, e: &str) -> String {
-    format!("{} {:?}: {}", op, url, e)
+    format!("{} {}: {}", op, go_quote(url), e)
+}
+
+/// Go `strconv.Quote`.
+pub fn go_quote(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\x07' => out.push_str("\\a"),
+            '\x08' => out.push_str("\\b"),
+            '\x0c' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\x0b' => out.push_str("\\v"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c if (c as u32) < 0x7f => out.push(c),
+            c if is_go_printable(c) => out.push(c),
+            c if (c as u32) < 0x10000 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push_str(&format!("\\U{:08x}", c as u32)),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Approximation of Go's `unicode.IsPrint` for non-ASCII characters.
+fn is_go_printable(c: char) -> bool {
+    !c.is_control() && !c.is_whitespace() && !matches!(c as u32, 0xad | 0x200b..=0x200f | 0x2028..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfff9..=0xfffb | 0xe000..=0xf8ff)
 }
 
 /// Go `url.Parse`.
@@ -98,11 +129,9 @@ fn parse_inner(raw: &str, via_request: bool) -> Result<Url, String> {
     }
     let (scheme, mut rest) = get_scheme(raw)?;
     url.scheme = scheme.to_lowercase();
-    if let Some(stripped) = rest.strip_suffix('?') {
-        if stripped.matches('?').count() == 0 {
-            rest = stripped.to_string(); // ForceQuery
-        }
-    } else if let Some((r, q)) = rest.split_once('?') {
+    if rest.ends_with('?') && rest.matches('?').count() == 1 {
+        rest.pop(); // ForceQuery
+    } else if let Some((r, q)) = rest.clone().split_once('?') {
         url.raw_query = q.to_string();
         rest = r.to_string();
     }
@@ -136,17 +165,27 @@ fn parse_inner(raw: &str, via_request: bool) -> Result<Url, String> {
 }
 
 fn parse_authority(authority: &str) -> Result<String, String> {
-    let host = match authority.rfind('@') {
+    let i = authority.rfind('@');
+    let host = parse_host(match i {
         None => authority,
-        Some(i) => {
-            let userinfo = &authority[..i];
-            if !valid_userinfo(userinfo) {
-                return Err("net/url: invalid userinfo".into());
-            }
-            &authority[i + 1..]
+        Some(i) => &authority[i + 1..],
+    })?;
+    if let Some(i) = i {
+        let userinfo = &authority[..i];
+        if !valid_userinfo(userinfo) {
+            return Err("net/url: invalid userinfo".into());
         }
-    };
-    parse_host(host)
+        match userinfo.split_once(':') {
+            None => {
+                unescape_mode(userinfo, Mode::Path)?;
+            }
+            Some((user, password)) => {
+                unescape_mode(user, Mode::Path)?;
+                unescape_mode(password, Mode::Path)?;
+            }
+        }
+    }
+    Ok(host)
 }
 
 fn valid_userinfo(s: &str) -> bool {
@@ -159,13 +198,20 @@ fn parse_host(host: &str) -> Result<String, String> {
         let i = host.rfind(']').ok_or_else(|| "missing ']' in host".to_string())?;
         let colon_port = &host[i + 1..];
         if !valid_optional_port(colon_port) {
-            return Err(format!("invalid port {:?} after host", colon_port));
+            return Err(format!("invalid port {} after host", go_quote(colon_port)));
         }
-        return Ok(host.to_string());
+        // RFC 6874: %25 introduces the zone identifier, which may use any %-encoding of a host byte
+        if let Some(zone) = host[..i].find("%25") {
+            let h1 = unescape_mode(&host[..zone], Mode::Host)?;
+            let h2 = unescape_mode(&host[zone..i], Mode::Zone)?;
+            let h3 = unescape_mode(&host[i..], Mode::Host)?;
+            return Ok(h1 + &h2 + &h3);
+        }
+        return unescape(host, true);
     } else if let Some(i) = host.rfind(':') {
         let colon_port = &host[i..];
         if !valid_optional_port(colon_port) {
-            return Err(format!("invalid port {:?} after host", colon_port));
+            return Err(format!("invalid port {} after host", go_quote(colon_port)));
         }
     }
     unescape(host, true)
@@ -205,10 +251,16 @@ fn unescape_mode(s: &str, mode: Mode) -> Result<String, String> {
                 if i + 2 >= b.len() || !ishex(b[i + 1]) || !ishex(b[i + 2]) {
                     let rest = &b[i..];
                     let rest = if rest.len() > 3 { &rest[..3] } else { rest };
-                    return Err(format!("invalid URL escape {:?}", String::from_utf8_lossy(rest)));
+                    return Err(format!("invalid URL escape {}", go_quote(&String::from_utf8_lossy(rest))));
                 }
                 if mode == Mode::Host && unhex(b[i + 1]) < 8 && &s[i..i + 3] != "%25" {
-                    return Err(format!("invalid URL escape {:?}", &s[i..i + 3]));
+                    return Err(format!("invalid URL escape {}", go_quote(&s[i..i + 3])));
+                }
+                if mode == Mode::Zone {
+                    let v = unhex(b[i + 1]) << 4 | unhex(b[i + 2]);
+                    if &s[i..i + 3] != "%25" && v != b' ' && should_escape_host(v) {
+                        return Err(format!("invalid URL escape {}", go_quote(&s[i..i + 3])));
+                    }
                 }
                 out.push(unhex(b[i + 1]) << 4 | unhex(b[i + 2]));
                 i += 3;
@@ -218,8 +270,8 @@ fn unescape_mode(s: &str, mode: Mode) -> Result<String, String> {
                 i += 1;
             }
             c => {
-                if mode == Mode::Host && c < 0x80 && should_escape_host(c) {
-                    return Err(format!("invalid character {:?} in host name", c as char));
+                if (mode == Mode::Host || mode == Mode::Zone) && c < 0x80 && should_escape_host(c) {
+                    return Err(format!("invalid character {} in host name", go_quote(&(c as char).to_string())));
                 }
                 out.push(c);
                 i += 1;
@@ -232,6 +284,7 @@ fn unescape_mode(s: &str, mode: Mode) -> Result<String, String> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Host,
+    Zone,
     Path,
     Query,
 }
