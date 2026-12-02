@@ -1,0 +1,27 @@
+[package]
+name = "quorum-p2p"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-crypto = { path = "../crypto" }
+quorum-ethdb = { path = "../ethdb" }
+thiserror.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+snap = "1"
+aes = "0.8"
+ctr = "0.9"
+hmac = "0.12"
+sha2 = "0.10"
+subtle = "2"
+getrandom = "0.3"
+tiny-keccak.workspace = true
+libc = "0.2"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "sync", "io-util", "macros", "fs", "signal"] }
+
+[dev-dependencies]
