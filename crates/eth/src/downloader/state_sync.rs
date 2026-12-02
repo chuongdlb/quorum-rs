@@ -113,7 +113,12 @@ impl StateSync {
     /// finishes, and finally notifying any tasks waiting for the loop to finish.
     async fn run(self: Arc<Self>) {
         self.started.fire();
-        let r = self.loop_().await;
+        // Go: `if s.d.snapSync { s.err = s.d.SnapSyncer.Sync(s.root, s.cancel) } else { s.loop() }`
+        let r = if self.d.snap_sync.load(std::sync::atomic::Ordering::SeqCst) {
+            self.d.snap_syncer.sync(self.root, self.cancel.clone()).await.map_err(|_| Error::new(ErrKind::SnapCancelled))
+        } else {
+            self.loop_().await
+        };
         *self.err.lock().unwrap() = r.err();
         self.done.fire();
     }
@@ -450,6 +455,7 @@ impl Downloader {
     /// Go `syncState`: starts downloading state with the given root hash.
     pub(super) async fn sync_state(self: &Arc<Self>, root: Hash) -> Arc<StateSync> {
         // Create the state sync
+        self.state_syncs_started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let s = StateSync::new(self.clone(), root);
         let quit = self.quit.clone();
         tokio::select! {

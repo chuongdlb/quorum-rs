@@ -23,6 +23,8 @@ pub enum ErrKind {
     CancelBlockFetch,
     CancelContentProcessing,
     Canceled,
+    /// Go `snap.ErrCancelled`
+    SnapCancelled,
     NoSyncActive,
     TooOld,
     NoAncestorFound,
@@ -56,6 +58,7 @@ impl ErrKind {
             ErrKind::CancelBlockFetch => "block download canceled (requested)",
             ErrKind::CancelContentProcessing => "content processing canceled (requested)",
             ErrKind::Canceled => "syncing canceled (requested)",
+            ErrKind::SnapCancelled => "sync cancelled",
             ErrKind::NoSyncActive => "no sync active",
             ErrKind::TooOld => "peer's protocol version too old",
             ErrKind::NoAncestorFound => "no common ancestor found",

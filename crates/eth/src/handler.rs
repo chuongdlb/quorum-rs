@@ -10,8 +10,7 @@
 //! * `core.SetSyncStatus` (the permission hook) is `HandlerConfig::sync_status_hook`;
 //! * Go's `eventMux` is replaced by the miner's feed (`HandlerConfig::mined_blocks`);
 //! * the Quorum light client (qlight) is not ported, `ethPeer.qlight` does not exist;
-//! * fast sync is ported in the downloader; snap sync (the snap syncer) is not yet, so that mode
-//!   returns the downloader's error from `doSync`.
+//! * fast sync and snap sync (the snap syncer) are ported in the downloader.
 
 use crate::downloader::{self, Downloader, SyncMode};
 use crate::fetcher::{BlockFetcher, BlockFetcherCallbacks, TxFetcher};
@@ -557,10 +556,11 @@ impl Handler {
             quorum_log::error!("Failed to register peer in eth syncer", "peer" => short_id(peer.id()), "err" => e.to_string());
             return Err(Error::msg(e.to_string()));
         }
-        if snap.is_some() {
-            // Go: `h.downloader.SnapSyncer.Register(snap)`. The snap syncer is not ported; the
-            // peer stays registered for serving only.
-            quorum_log::debug!("Snap syncer is not ported, snap peer is serve-only", "peer" => short_id(peer.id()));
+        if let Some(snap) = &snap {
+            if let Err(e) = self.downloader.snap_syncer.register(snap.clone()) {
+                quorum_log::error!("Failed to register peer in snap syncer", "peer" => short_id(peer.id()), "err" => e.as_str());
+                return Err(Error::msg(e));
+            }
         }
         self.handle_peer_event().await;
 
@@ -638,7 +638,10 @@ impl Handler {
         // Remove the `eth` peer if it exists
         quorum_log::debug!("Removing Ethereum peer", "peer" => short_id(id), "snap" => peer.snap_ext.is_some());
 
-        // Remove the `snap` extension if it exists: the snap syncer is not ported.
+        // Remove the `snap` extension if it exists
+        if peer.snap_ext.is_some() {
+            let _ = self.downloader.snap_syncer.unregister(id);
+        }
         let _ = self.downloader.unregister_peer(id);
         let _ = self.tx_fetcher.drop_peer(id);
 
@@ -1215,12 +1218,9 @@ impl snap::Backend for SnapBackend {
         self.0.peers.peer(&id.to_string()).and_then(|p| p.snap_ext.as_ref().map(|s| s.info()))
     }
 
-    fn handle(&self, peer: Arc<snap::Peer>, _packet: snap::Packet) -> BoxFuture<'_, Result<()>> {
-        // Go: `h.downloader.DeliverSnapPacket(peer, packet)`; there is no snap syncer to
-        // deliver to (snap sync is not ported), the data is dropped like Go does for a peer the
-        // syncer does not know.
-        quorum_log::debug!("Dropping snap packet, snap syncer is not ported", "peer" => short_id(peer.id()));
-        Box::pin(async { Ok(()) })
+    fn handle(&self, peer: Arc<snap::Peer>, packet: snap::Packet) -> BoxFuture<'_, Result<()>> {
+        // Go: `h.downloader.DeliverSnapPacket(peer, packet)`
+        Box::pin(async move { self.0.downloader.deliver_snap_packet(&peer, packet).map_err(Error::msg) })
     }
 }
 

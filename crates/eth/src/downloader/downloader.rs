@@ -12,6 +12,7 @@ use super::state_sync::{StateReq, StateSync};
 use super::types::{DataPack, Event, PeerDropFn};
 use super::*;
 use crate::protocols::eth::header_number;
+use crate::protocols::snap::{self, Syncer};
 use quorum_common::{Hash, U256};
 use quorum_core::blockchain::BlockChain;
 use quorum_core::feed::Feed;
@@ -133,8 +134,11 @@ pub struct Downloader {
     /// The maximum block number which can be regarded as ancient data.
     ancient_limit: AtomicU64,
     /// Whether the state sync runs through the snap syncer (Go `snapSync`)
-    #[allow(dead_code)]
-    snap_sync: std::sync::atomic::AtomicBool,
+    pub(super) snap_sync: std::sync::atomic::AtomicBool,
+    /// Go `SnapSyncer`: the snap syncer the peers register with
+    pub snap_syncer: Arc<Syncer>,
+    /// Number of state syncs requested so far (tests observe the pivot moves through it)
+    pub(super) state_syncs_started: std::sync::atomic::AtomicUsize,
     /// Pivot header is lock protected (Go `pivotHeader` under `pivotLock`)
     pivot_header: RwLock<Option<Arc<Header>>>,
 
@@ -264,6 +268,7 @@ impl Downloader {
             queue: Queue::new(BLOCK_CACHE_MAX_ITEMS, BLOCK_CACHE_INITIAL_ITEMS),
             peers: PeerSet::new(),
             stats: RwLock::new(SyncStats { state_processed: rawdb::read_fast_trie_progress(&*state_db), ..Default::default() }),
+            snap_syncer: Syncer::new(state_db.clone()),
             state_db,
             state_bloom,
             blockchain: chain,
@@ -276,6 +281,7 @@ impl Downloader {
             committed: AtomicU32::new(0),
             ancient_limit: AtomicU64::new(0),
             snap_sync: std::sync::atomic::AtomicBool::new(false),
+            state_syncs_started: std::sync::atomic::AtomicUsize::new(0),
             pivot_header: RwLock::new(None),
             header_tx,
             header_rx: tokio::sync::Mutex::new(header_rx),
@@ -305,6 +311,30 @@ impl Downloader {
     /// Go `Progress`: retrieves the synchronisation boundaries, specifically the origin block
     /// where synchronisation started at (may have failed/suspended); the block or header sync
     /// is currently at; and the latest known block which the sync targets.
+    /// Number of state syncs requested so far: the first one for the pivot, one more for every
+    /// pivot move (the previous state sync has been cancelled when the next one is requested).
+    pub fn state_syncs_started(&self) -> usize {
+        self.state_syncs_started.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Go `DeliverSnapPacket`: invoked from a peer's message handler when it transmits a data
+    /// packet for the local node to consume.
+    pub fn deliver_snap_packet(&self, peer: &snap::Peer, packet: snap::Packet) -> std::result::Result<(), String> {
+        match packet {
+            snap::Packet::AccountRange(p) => {
+                let (hashes, accounts) = p.unpack()?;
+                self.snap_syncer.on_accounts(peer.id(), p.id, hashes, accounts, p.proof)
+            }
+            snap::Packet::StorageRanges(p) => {
+                let (hashset, slotset) = p.unpack();
+                self.snap_syncer.on_storage(peer.id(), p.id, hashset, slotset, p.proof)
+            }
+            snap::Packet::ByteCodes(p) => self.snap_syncer.on_byte_codes(peer.id(), p.id, p.codes),
+            snap::Packet::TrieNodes(p) => self.snap_syncer.on_trie_nodes(peer.id(), p.id, p.nodes),
+            other => Err(format!("unexpected snap packet type: {}", other.name())),
+        }
+    }
+
     pub fn progress(&self) -> SyncProgress {
         // Lock the current stats and return the progress
         let stats = self.stats.read().unwrap();
@@ -405,8 +435,18 @@ impl Downloader {
                 b.close();
             }
         }
-        if mode == SyncMode::SNAP_SYNC {
-            return Err(Error::other("snap sync is not supported by this downloader (the snap syncer is not ported)"));
+        // If snap sync was requested, create the snap scheduler and switch to fast sync mode.
+        // Long term we could drop fast sync or merge the two together, but until snap becomes
+        // prevalent, we should support both. TODO(karalabe).
+        if mode == SyncMode::SNAP_SYNC && !self.snap_sync.load(Ordering::SeqCst) {
+            // Snap sync uses the snapshot namespace to store potentially flakey data until
+            // sync completely heals and finishes. Pause snapshot maintenance in the mean time
+            // to prevent access.
+            if let Some(snapshots) = self.blockchain.snapshots() {
+                snapshots.disable();
+            }
+            quorum_log::warn!("Enabling snapshot sync prototype");
+            self.snap_sync.store(true, Ordering::SeqCst);
         }
         // Reset the queue, peer set and wake channels to clean any internal leftover state
         self.queue.reset(BLOCK_CACHE_MAX_ITEMS, BLOCK_CACHE_INITIAL_ITEMS);
@@ -1711,7 +1751,7 @@ impl Downloader {
         let (this, s) = (self.clone(), s.clone());
         tokio::spawn(async move {
             if let Err(e) = s.wait().await {
-                if !e.is(ErrKind::CancelStateFetch) && !e.is(ErrKind::Canceled) {
+                if !e.is(ErrKind::CancelStateFetch) && !e.is(ErrKind::Canceled) && !e.is(ErrKind::SnapCancelled) {
                     this.queue.close(); // wake up Results
                 }
             }
