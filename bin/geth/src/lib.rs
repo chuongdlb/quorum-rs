@@ -2,6 +2,7 @@
 //! with Go's flag names; the help text is free-form.
 
 pub mod cmds;
+pub mod dumpconfig;
 pub mod config;
 pub mod ethereum;
 pub mod extension_service;

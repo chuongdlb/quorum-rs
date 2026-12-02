@@ -438,7 +438,7 @@ pub fn parse_args(args: Vec<String>) -> Result<Cli, Exit> {
             Cmd::Import => Command::Import { args: p },
             Cmd::Export => Command::Export { args: p },
             Cmd::Version => Command::Version,
-            Cmd::Dumpconfig => Command::Dumpconfig,
+            Cmd::Dumpconfig => Command::Dumpconfig { args: p },
             Cmd::Removedb => Command::Removedb,
         });
     }

@@ -77,7 +77,7 @@ fn toml_of_the_harness_and_dumpconfig_roundtrip() {
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("c.toml");
     std::fs::write(&f, "[Node.P2P]\nListenAddr = \"127.0.0.1:4000\"\nNoDiscovery = true\nDiscoveryV5 = false\n\n[Eth]\nNetworkId = 77\n\n[Eth.TxPool]\nPriceLimit = 5\n\n[Node]\nhttpport = 9000\n").unwrap();
-    let mut cfg = GethConfig { eth: EthConfig::default(), node: default_node_config() };
+    let mut cfg = GethConfig::new();
     load_config(f.to_str().unwrap(), &mut cfg).unwrap();
     assert_eq!(cfg.node.p2p.listen_addr, "127.0.0.1:4000");
     assert!(cfg.node.p2p.no_discovery);
@@ -88,7 +88,7 @@ fn toml_of_the_harness_and_dumpconfig_roundtrip() {
     let dumped = dump_config(&cfg);
     let f2 = dir.join("d.toml");
     std::fs::write(&f2, dumped).unwrap();
-    let mut back = GethConfig { eth: EthConfig::default(), node: default_node_config() };
+    let mut back = GethConfig::new();
     load_config(f2.to_str().unwrap(), &mut back).unwrap();
     assert_eq!(back.eth.network_id, 77);
     assert_eq!(back.node.p2p.listen_addr, "127.0.0.1:4000");
@@ -122,7 +122,7 @@ fn flags_of_missing_features_are_refused() {
     use quorum_geth::cmds::refuse_unported_flags;
     let cfg_of = |args: &[&str]| {
         let cli = parse(args);
-        let mut cfg = GethConfig { eth: EthConfig::default(), node: default_node_config() };
+        let mut cfg = GethConfig::new();
         set_node_config(&cli.flags, &mut cfg.node).unwrap();
         set_eth_config(&cli.flags, &mut cfg.eth).unwrap();
         (cli, cfg)

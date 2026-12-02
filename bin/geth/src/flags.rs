@@ -38,7 +38,10 @@ pub enum Command {
     /// Print version numbers
     Version,
     /// Show configuration values in TOML
-    Dumpconfig,
+    Dumpconfig {
+        /// the file to write (Go: `ctx.Args().Get(0)`)
+        args: Vec<String>,
+    },
     /// Remove blockchain and state databases
     Removedb,
 }

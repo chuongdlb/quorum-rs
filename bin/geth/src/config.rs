@@ -140,10 +140,120 @@ impl Default for EthConfig {
     }
 }
 
+/// Go `metrics.Config`: only part of the dump (the metrics are set up from the flags).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MetricsConfig {
+    pub enabled: bool,
+    pub enabled_expensive: bool,
+    pub http: String,
+    pub port: i64,
+    pub enable_influxdb: bool,
+    pub influxdb_endpoint: String,
+    pub influxdb_database: String,
+    pub influxdb_username: String,
+    pub influxdb_password: String,
+    pub influxdb_tags: String,
+}
+
+impl Default for MetricsConfig {
+    /// Go `metrics.DefaultConfig`.
+    fn default() -> MetricsConfig {
+        MetricsConfig {
+            enabled: false,
+            enabled_expensive: false,
+            http: "127.0.0.1".into(),
+            port: 6060,
+            enable_influxdb: false,
+            influxdb_endpoint: "http://localhost:8086".into(),
+            influxdb_database: "geth".into(),
+            influxdb_username: "test".into(),
+            influxdb_password: "test".into(),
+            influxdb_tags: "host=localhost".into(),
+        }
+    }
+}
+
 /// Go `gethConfig`.
 pub struct GethConfig {
     pub eth: EthConfig,
     pub node: NodeConfig,
+    pub metrics: MetricsConfig,
+    /// The decoded config file: the settings this node does not use are kept for `dumpconfig`
+    /// (see `dumpconfig.rs`), so that a file survives the round trip.
+    pub raw: toml::value::Table,
+    /// `cfg.BootstrapNodes != nil` after the file was read
+    pub bootstrap_set: bool,
+    /// `cfg.BootstrapNodesV5 != nil` after the file was read
+    pub bootstrap_v5_set: bool,
+}
+
+impl GethConfig {
+    /// The defaults (`makeConfigNode` before the file is read).
+    pub fn new() -> GethConfig {
+        GethConfig { eth: EthConfig::default(), node: default_node_config(), metrics: MetricsConfig::default(), raw: Default::default(), bootstrap_set: false, bootstrap_v5_set: false }
+    }
+}
+
+/// Go `applyMetricConfig`.
+pub fn apply_metric_config(f: &Flags, m: &mut MetricsConfig) {
+    if let Some(v) = f.metrics {
+        m.enabled = v;
+    }
+    if let Some(v) = f.metrics_expensive {
+        m.enabled_expensive = v;
+    }
+    if let Some(v) = &f.metrics_addr {
+        m.http = v.clone();
+    }
+    if let Some(v) = f.metrics_port {
+        m.port = v as i64;
+    }
+    if let Some(v) = f.metrics_influxdb {
+        m.enable_influxdb = v;
+    }
+    if let Some(v) = &f.metrics_influxdb_endpoint {
+        m.influxdb_endpoint = v.clone();
+    }
+    if let Some(v) = &f.metrics_influxdb_database {
+        m.influxdb_database = v.clone();
+    }
+    if let Some(v) = &f.metrics_influxdb_username {
+        m.influxdb_username = v.clone();
+    }
+    if let Some(v) = &f.metrics_influxdb_password {
+        m.influxdb_password = v.clone();
+    }
+    if let Some(v) = &f.metrics_influxdb_tags {
+        m.influxdb_tags = v.clone();
+    }
+}
+
+/// Go `setBootstrapNodes` / `setBootstrapNodesV5` without `--bootnodes`: the mainnet bootnodes unless
+/// the config file set the list.
+pub fn set_default_bootnodes(f: &Flags, cfg: &mut GethConfig) {
+    if f.bootnodes.is_some() {
+        return;
+    }
+    let parse = |urls: &[&str], crit: bool| -> Vec<quorum_p2p::enode::Node> {
+        urls.iter()
+            .filter(|u| !u.is_empty())
+            .filter_map(|u| match quorum_p2p::enode::Node::parse(quorum_p2p::enode::valid_schemes(), u) {
+                Ok(n) => Some(n),
+                Err(e) => {
+                    if crit {
+                        log::error!("Bootstrap URL invalid enode={} err={}", u, e);
+                    }
+                    None
+                }
+            })
+            .collect()
+    };
+    if !cfg.bootstrap_set {
+        cfg.node.p2p.bootstrap_nodes = parse(quorum_params::MAINNET_BOOTNODES, true);
+    }
+    if !cfg.bootstrap_v5_set {
+        cfg.node.p2p.bootstrap_nodes_v5 = parse(quorum_params::V5_BOOTNODES, false);
+    }
 }
 
 /// Go `defaultNodeConfig`.
@@ -222,10 +332,16 @@ pub fn set_node_config(f: &Flags, cfg: &mut NodeConfig) -> Result<(), String> {
     }
     if let Some(b) = &f.bootnodes {
         let mut nodes = Vec::new();
+        let mut v5 = Vec::new();
         for url in split_and_trim(b) {
-            nodes.push(quorum_p2p::enode::parse_v4(&url).map_err(|e| format!("Bootstrap URL invalid enode={url} err={e}"))?);
+            nodes.push(quorum_p2p::enode::Node::parse(quorum_p2p::enode::valid_schemes(), &url).map_err(|e| format!("Bootstrap URL invalid enode={url} err={e}"))?);
+            match quorum_p2p::enode::Node::parse(quorum_p2p::enode::valid_schemes(), &url) {
+                Ok(n) => v5.push(n),
+                Err(e) => log::error!("Bootstrap URL invalid enode={} err={}", url, e),
+            }
         }
         cfg.p2p.bootstrap_nodes = nodes;
+        cfg.p2p.bootstrap_nodes_v5 = v5;
     }
     if let Some(n) = f.maxpeers {
         cfg.p2p.max_peers = n;
@@ -301,9 +417,8 @@ pub fn set_node_config(f: &Flags, cfg: &mut NodeConfig) -> Result<(), String> {
     if let Some(d) = &f.datadir {
         cfg.data_dir = d.clone();
     }
-    if let Some(d) = &f.raftlogdir {
-        cfg.raft_log_dir = d.clone();
-    }
+    // Go `setRaftLogDir`: the flag, else always the data directory (a file's value is replaced)
+    cfg.raft_log_dir = f.raftlogdir.clone().unwrap_or_else(|| cfg.data_dir.clone());
     if let Some(k) = &f.keystore {
         cfg.key_store_dir = k.clone();
     }
@@ -671,11 +786,15 @@ pub fn set_eth_config(f: &Flags, cfg: &mut EthConfig) -> Result<(), String> {
     if f.istanbul_requesttimeout.is_some() {
         log::warn!("WARNING: The flag --istanbul.requesttimeout is deprecated and will be removed in the future, please use ibft.requesttimeoutseconds on genesis file");
     }
-    cfg.istanbul_request_timeout = f.istanbul_requesttimeout;
+    if f.istanbul_requesttimeout.is_some() {
+        cfg.istanbul_request_timeout = f.istanbul_requesttimeout;
+    }
     if f.istanbul_blockperiod.is_some() {
         log::warn!("WARNING: The flag --istanbul.blockperiod is deprecated and will be removed in the future, please use ibft.blockperiodseconds on genesis file");
     }
-    cfg.istanbul_block_period = f.istanbul_blockperiod;
+    if f.istanbul_blockperiod.is_some() {
+        cfg.istanbul_block_period = f.istanbul_blockperiod;
+    }
     Ok(())
 }
 
@@ -709,6 +828,8 @@ pub fn load_config(file: &str, cfg: &mut GethConfig) -> Result<(), String> {
     let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
     let doc: toml::Value = toml::from_str(&text).map_err(|e| format!("{file}, {e}"))?;
     let root = doc.as_table().ok_or("config is not a table")?;
+    cfg.raw = root.clone();
+    let (mut set_bootstrap, mut set_bootstrap_v5) = (false, false);
 
     if let Some(toml::Value::Table(e)) = table_get(root, "Eth") {
         let c = &mut cfg.eth;
@@ -797,6 +918,20 @@ pub fn load_config(file: &str, cfg: &mut GethConfig) -> Result<(), String> {
             if let Some(v) = table_get(p, "Lifetime").and_then(dur_of) {
                 t.lifetime = v;
             }
+            if let Some(v) = table_get(p, "Locals") {
+                t.locals = as_str_list(v)
+                    .iter()
+                    .map(|a| quorum_common::hexutil::decode(a).ok().filter(|b| b.len() == 20).map(|b| Address::from_slice(&b)).ok_or_else(|| format!("{file}: TxPool.Locals: invalid address {a}")))
+                    .collect::<Result<_, _>>()?;
+            }
+        }
+        if let Some(toml::Value::Table(i)) = table_get(e, "Istanbul") {
+            if let Some(v) = table_get(i, "RequestTimeout").and_then(as_u64) {
+                c.istanbul_request_timeout = Some(v);
+            }
+            if let Some(v) = table_get(i, "BlockPeriod").and_then(as_u64) {
+                c.istanbul_block_period = Some(v);
+            }
         }
         if let Some(toml::Value::Table(g)) = table_get(e, "GPO") {
             if let Some(v) = table_get(g, "Blocks").and_then(as_u64) {
@@ -804,6 +939,12 @@ pub fn load_config(file: &str, cfg: &mut GethConfig) -> Result<(), String> {
             }
             if let Some(v) = table_get(g, "Percentile").and_then(as_u64) {
                 c.gpo.percentile = v as isize;
+            }
+            if let Some(v) = table_get(g, "MaxPrice").and_then(|v| v.as_integer()) {
+                c.gpo.max_price = Some(U256::from(v as u64));
+            }
+            if let Some(v) = table_get(g, "Default").and_then(|v| v.as_integer()) {
+                c.gpo.default = Some(U256::from(v as u64));
             }
         }
     }
@@ -815,6 +956,41 @@ pub fn load_config(file: &str, cfg: &mut GethConfig) -> Result<(), String> {
         }
         if let Some(v) = table_get(n, "UserIdent").and_then(|v| v.as_str()) {
             c.user_ident = v.to_string();
+        }
+        if let Some(v) = table_get(n, "RaftLogDir").and_then(|v| v.as_str()) {
+            c.raft_log_dir = v.to_string();
+        }
+        if let Some(v) = table_get(n, "ExternalSigner").and_then(|v| v.as_str()) {
+            c.external_signer = v.to_string();
+        }
+        if let Some(v) = table_get(n, "NoUSB").and_then(|v| v.as_bool()) {
+            c.no_usb = v;
+        }
+        if let Some(v) = table_get(n, "USB").and_then(|v| v.as_bool()) {
+            c.usb = v;
+        }
+        if let Some(v) = table_get(n, "SmartCardDaemonPath").and_then(|v| v.as_str()) {
+            c.smart_card_daemon_path = v.to_string();
+        }
+        if let Some(v) = table_get(n, "WSExposeAll").and_then(|v| v.as_bool()) {
+            c.ws_expose_all = v;
+        }
+        if let Some(v) = table_get(n, "GraphQLCors") {
+            c.graphql_cors = as_str_list(v);
+        }
+        if let Some(v) = table_get(n, "GraphQLVirtualHosts") {
+            c.graphql_virtual_hosts = as_str_list(v);
+        }
+        if let Some(toml::Value::Table(t)) = table_get(n, "HTTPTimeouts") {
+            if let Some(v) = table_get(t, "ReadTimeout").and_then(dur_of) {
+                c.http_timeouts.read_timeout = v;
+            }
+            if let Some(v) = table_get(t, "WriteTimeout").and_then(dur_of) {
+                c.http_timeouts.write_timeout = v;
+            }
+            if let Some(v) = table_get(t, "IdleTimeout").and_then(dur_of) {
+                c.http_timeouts.idle_timeout = v;
+            }
         }
         if let Some(v) = table_get(n, "KeyStoreDir").and_then(|v| v.as_str()) {
             c.key_store_dir = v.to_string();
@@ -887,49 +1063,157 @@ pub fn load_config(file: &str, cfg: &mut GethConfig) -> Result<(), String> {
             if let Some(v) = table_get(p, "ListenAddr").and_then(|v| v.as_str()) {
                 q.listen_addr = v.to_string();
             }
+            // `nat.Interface` has no TOML decoder in Go: any value is an error
+            if let Some(v) = table_get(p, "NAT") {
+                let (kind, need) = match v {
+                    toml::Value::String(_) => ("string", ""),
+                    toml::Value::Integer(_) => ("integer", ""),
+                    toml::Value::Float(_) => ("float", ""),
+                    toml::Value::Boolean(_) => ("boolean", ""),
+                    toml::Value::Datetime(_) => ("datetime", ""),
+                    toml::Value::Array(_) => ("array", " (need slice)"),
+                    toml::Value::Table(_) => ("table", ""),
+                };
+                let mut in_p2p = false;
+                let mut line = 0;
+                for (i, l) in text.lines().enumerate() {
+                    let t = l.trim();
+                    if t.starts_with('[') {
+                        in_p2p = t.trim_matches(|c| c == '[' || c == ']').trim().eq_ignore_ascii_case("Node.P2P");
+                    } else if in_p2p && t.split('=').next().map(|k| k.trim().eq_ignore_ascii_case("NAT")).unwrap_or(false) && t.contains('=') {
+                        line = i + 1;
+                    }
+                }
+                return Err(format!("{file}, line {line}: (p2p.Config.NAT) cannot unmarshal TOML {kind} into nat.Interface{need}"));
+            }
             if let Some(v) = table_get(p, "NoDial").and_then(|v| v.as_bool()) {
                 q.no_dial = v;
             }
+            let nodes = |key: &str, v: &toml::Value| -> Result<Vec<quorum_p2p::enode::Node>, String> {
+                as_str_list(v).iter().map(|u| quorum_p2p::enode::Node::parse(quorum_p2p::enode::valid_schemes(), u).map_err(|e| format!("{file}: {key}: {e}"))).collect()
+            };
             if let Some(v) = table_get(p, "BootstrapNodes") {
-                q.bootstrap_nodes = as_str_list(v).iter().map(|u| quorum_p2p::enode::parse_v4(u).map_err(|e| format!("{file}: BootstrapNodes: {e}"))).collect::<Result<_, _>>()?;
+                q.bootstrap_nodes = nodes("BootstrapNodes", v)?;
+                set_bootstrap = true;
+            }
+            if let Some(v) = table_get(p, "BootstrapNodesV5") {
+                q.bootstrap_nodes_v5 = nodes("BootstrapNodesV5", v)?;
+                set_bootstrap_v5 = true;
             }
             if let Some(v) = table_get(p, "StaticNodes") {
-                q.static_nodes = as_str_list(v).iter().map(|u| quorum_p2p::enode::parse_v4(u).map_err(|e| format!("{file}: StaticNodes: {e}"))).collect::<Result<_, _>>()?;
+                q.static_nodes = nodes("StaticNodes", v)?;
             }
             if let Some(v) = table_get(p, "TrustedNodes") {
-                q.trusted_nodes = as_str_list(v).iter().map(|u| quorum_p2p::enode::parse_v4(u).map_err(|e| format!("{file}: TrustedNodes: {e}"))).collect::<Result<_, _>>()?;
+                q.trusted_nodes = nodes("TrustedNodes", v)?;
+            }
+            if let Some(v) = table_get(p, "DialRatio").and_then(as_u64) {
+                q.dial_ratio = v as usize;
+            }
+            if let Some(v) = table_get(p, "NodeDatabase").and_then(|v| v.as_str()) {
+                q.node_database = v.to_string();
+            }
+            if let Some(v) = table_get(p, "EnableMsgEvents").and_then(|v| v.as_bool()) {
+                q.enable_msg_events = v;
+            }
+            if let Some(v) = table_get(p, "EnableNodePermission").and_then(|v| v.as_bool()) {
+                q.enable_node_permission = v;
+            }
+            if let Some(v) = table_get(p, "DataDir").and_then(|v| v.as_str()) {
+                q.data_dir = v.to_string();
+            }
+            if let Some(v) = table_get(p, "NetRestrict") {
+                q.net_restrict = Some(quorum_p2p::netutil::Netlist::parse(&as_str_list(v).join(",")).map_err(|e| format!("{file}: NetRestrict: {e}"))?);
             }
         }
+    }
+    if let Some(toml::Value::Table(m)) = table_get(root, "Metrics") {
+        let c = &mut cfg.metrics;
+        if let Some(v) = table_get(m, "Enabled").and_then(|v| v.as_bool()) {
+            c.enabled = v;
+        }
+        if let Some(v) = table_get(m, "EnabledExpensive").and_then(|v| v.as_bool()) {
+            c.enabled_expensive = v;
+        }
+        if let Some(v) = table_get(m, "HTTP").and_then(|v| v.as_str()) {
+            c.http = v.to_string();
+        }
+        if let Some(v) = table_get(m, "Port").and_then(|v| v.as_integer()) {
+            c.port = v;
+        }
+        if let Some(v) = table_get(m, "EnableInfluxDB").and_then(|v| v.as_bool()) {
+            c.enable_influxdb = v;
+        }
+        for (k, dst) in [
+            ("InfluxDBEndpoint", &mut c.influxdb_endpoint),
+            ("InfluxDBDatabase", &mut c.influxdb_database),
+            ("InfluxDBUsername", &mut c.influxdb_username),
+            ("InfluxDBPassword", &mut c.influxdb_password),
+            ("InfluxDBTags", &mut c.influxdb_tags),
+        ] {
+            if let Some(v) = table_get(m, k).and_then(|v| v.as_str()) {
+                *dst = v.to_string();
+            }
+        }
+    }
+    cfg.bootstrap_set = set_bootstrap;
+    cfg.bootstrap_v5_set = set_bootstrap_v5;
+    for l in crate::dumpconfig::unused_settings(cfg) {
+        log::warn!("Config file setting is kept for dumpconfig but not used by this node: {} (in {})", l, file);
     }
     warn_unused_keys(file, root);
     Ok(())
 }
 
-/// The keys of each table that `load_config` reads (lower case). Go rejects a key that is not a
-/// field of its config struct; this node ignores the keys it does not support, and says so.
+/// The keys Go's decoder accepts in each table (lower case): the fields of `gen_config.go`, `node.Config`,
+/// `p2p.Config`, `metrics.Config` ... A key that is not here is an error in Go (`field ... is not defined`);
+/// this node logs it and goes on.
 const KNOWN_KEYS: &[(&str, &[&str])] = &[
-    ("", &["eth", "node"]),
+    ("", &["eth", "node", "ethstats", "metrics"]),
     (
         "Eth",
         &[
-            "networkid", "syncmode", "nopruning", "noprefetch", "txlookuplimit", "databasecache", "databasefreezer", "triecleancache", "triecleancachejournal", "triecleancacherejournal",
-            "triedirtycache", "trietimeout", "snapshotcache", "preimages", "rpcgascap", "rpctxfeecap", "evmcalltimeout", "miner", "txpool", "gpo",
+            "genesis", "networkid", "syncmode", "ethdiscoveryurls", "snapdiscoveryurls", "nopruning", "noprefetch", "txlookuplimit", "lightserv", "lightingress", "lightegress",
+            "lightpeers", "lightnoprune", "lightnosyncserve", "syncfromcheckpoint", "ultralightservers", "ultralightfraction", "ultralightonlyannounce", "databasecache",
+            "databasefreezer", "triecleancache", "triecleancachejournal", "triecleancacherejournal", "triedirtycache", "trietimeout", "snapshotcache", "preimages", "miner",
+            "ethash", "txpool", "gpo", "enablepreimagerecording", "raftmode", "enablenodepermission", "istanbul", "ewasminterpreter", "evminterpreter", "rpcgascap", "rpctxfeecap",
+            "checkpoint", "checkpointoracle", "overrideberlin", "evmcalltimeout",
         ],
     ),
-    ("Eth.Miner", &["etherbase", "extradata", "gasfloor", "gasceil", "gasprice", "recommit", "noverify", "allowedfutureblocktime"]),
-    ("Eth.TxPool", &["nolocals", "journal", "rejournal", "pricelimit", "pricebump", "accountslots", "globalslots", "accountqueue", "globalqueue", "lifetime"]),
-    ("Eth.GPO", &["blocks", "percentile"]),
+    ("Eth.Miner", &["etherbase", "notify", "notifyfull", "extradata", "gasfloor", "gasceil", "gasprice", "recommit", "noverify", "allowedfutureblocktime"]),
+    ("Eth.Ethash", &["cachedir", "cachesinmem", "cachesondisk", "cacheslockmmap", "datasetdir", "datasetsinmem", "datasetsondisk", "datasetslockmmap", "powmode", "notifyfull"]),
+    ("Eth.TxPool", &["locals", "nolocals", "journal", "rejournal", "pricelimit", "pricebump", "accountslots", "globalslots", "accountqueue", "globalqueue", "lifetime"]),
+    ("Eth.GPO", &["blocks", "percentile", "default", "maxprice"]),
+    (
+        "Eth.Istanbul",
+        &[
+            "requesttimeout", "blockperiod", "emptyblockperiod", "proposerpolicy", "epoch", "ceil2nby3block", "allowedfutureblocktime", "testqbftblock", "beneficiarymode", "blockreward",
+            "miningbeneficiary", "validatorcontract", "validators", "validatorselectionmode", "maxrequesttimeoutseconds", "transitions",
+        ],
+    ),
     (
         "Node",
         &[
-            "datadir", "userident", "keystoredir", "uselightweightkdf", "insecureunlockallowed", "ipcpath", "httphost", "httpport", "httpcors", "httpvirtualhosts", "httpmodules", "httppathprefix",
-            "wshost", "wsport", "wsorigins", "wsmodules", "wspathprefix", "allowunprotectedtxs", "enablenodepermission", "enablemultitenancy", "p2p",
+            "userident", "datadir", "raftlogdir", "p2p", "qp2p", "keystoredir", "externalsigner", "uselightweightkdf", "insecureunlockallowed", "nousb", "usb", "smartcarddaemonpath",
+            "ipcpath", "httphost", "httpport", "httpcors", "httpvirtualhosts", "httpmodules", "httptimeouts", "httppathprefix", "wshost", "wsport", "wspathprefix", "wsorigins",
+            "wsmodules", "wsexposeall", "graphqlcors", "graphqlvirtualhosts", "logger", "allowunprotectedtxs", "plugins", "enablenodepermission", "enablemultitenancy",
         ],
     ),
-    ("Node.P2P", &["maxpeers", "maxpendingpeers", "nodiscovery", "discoveryv5", "listenaddr", "nodial", "bootstrapnodes", "staticnodes", "trustednodes"]),
+    (
+        "Node.P2P",
+        &[
+            "maxpeers", "maxpendingpeers", "dialratio", "nodiscovery", "discoveryv5", "bootstrapnodes", "bootstrapnodesv5", "staticnodes", "trustednodes", "netrestrict", "nodedatabase",
+            "listenaddr", "nat", "nodial", "enablemsgevents", "enablenodepermission", "datadir", "logger",
+        ],
+    ),
+    ("Node.HTTPTimeouts", &["readtimeout", "writetimeout", "idletimeout"]),
+    ("Ethstats", &["url"]),
+    (
+        "Metrics",
+        &["enabled", "enabledexpensive", "http", "port", "enableinfluxdb", "influxdbendpoint", "influxdbdatabase", "influxdbusername", "influxdbpassword", "influxdbtags"],
+    ),
 ];
 
-/// Logs a warning for every key of the file that this node does not read.
+/// Logs the keys that Go would reject and the settings of the file that this node does not use.
 fn warn_unused_keys(file: &str, root: &toml::value::Table) {
     fn walk(file: &str, path: &str, t: &toml::value::Table) {
         let known = KNOWN_KEYS.iter().find(|(p, _)| *p == path).map(|(_, k)| *k);
@@ -945,36 +1229,14 @@ fn warn_unused_keys(file: &str, root: &toml::value::Table) {
                         }
                     }
                 }
-                _ => log::warn!("Ignoring unsupported key {} in config file {} (this node does not use it)", full, file),
+                _ => log::warn!("Ignoring unsupported key {} in config file {} (Go rejects it)", full, file),
             }
         }
     }
     walk(file, "", root);
 }
 
-/// Go `dumpconfig` for the supported fields.
-pub fn dump_config(cfg: &GethConfig) -> String {
-    let e = &cfg.eth;
-    let n = &cfg.node;
-    let list = |v: &Vec<String>| format!("[{}]", v.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>().join(", "));
-    let mut s = String::new();
-    s += "[Eth]\n";
-    s += &format!("NetworkId = {}\nSyncMode = {:?}\nNoPruning = {}\nNoPrefetch = {}\n", e.network_id, e.sync_mode, e.no_pruning, e.no_prefetch);
-    if e.tx_lookup_limit != 0 {
-        s += &format!("TxLookupLimit = {}\n", e.tx_lookup_limit); // `toml:\",omitempty\"`
-    }
-    s += &format!("DatabaseCache = {}\nDatabaseFreezer = {:?}\nTrieCleanCache = {}\nTrieCleanCacheJournal = {:?}\nTrieDirtyCache = {}\nSnapshotCache = {}\nPreimages = {}\n", e.database_cache, e.database_freezer, e.trie_clean_cache, e.trie_clean_cache_journal, e.trie_dirty_cache, e.snapshot_cache, e.preimages);
-    s += &format!("RPCGasCap = {}\nRPCTxFeeCap = {}\n", e.rpc_gas_cap, go_float(e.rpc_tx_fee_cap));
-    s += "\n[Eth.Miner]\n";
-    s += &format!("GasFloor = {}\nGasCeil = {}\nGasPrice = {}\n", e.miner_gas_floor, e.miner_gas_ceil, e.miner_gas_price);
-    s += "\n[Eth.TxPool]\n";
-    s += &format!("NoLocals = {}\nJournal = {:?}\nPriceLimit = {}\nPriceBump = {}\nAccountSlots = {}\nGlobalSlots = {}\nAccountQueue = {}\nGlobalQueue = {}\n", e.tx_pool.no_locals, e.tx_pool.journal, e.tx_pool.price_limit, e.tx_pool.price_bump, e.tx_pool.account_slots, e.tx_pool.global_slots, e.tx_pool.account_queue, e.tx_pool.global_queue);
-    s += "\n[Node]\n";
-    s += &format!("DataDir = {:?}\nIPCPath = {:?}\nHTTPHost = {:?}\nHTTPPort = {}\nHTTPModules = {}\nWSHost = {:?}\nWSPort = {}\nWSModules = {}\n", n.data_dir, n.ipc_path, n.http_host, n.http_port, list(&n.http_modules), n.ws_host, n.ws_port, list(&n.ws_modules));
-    s += "\n[Node.P2P]\n";
-    s += &format!("MaxPeers = {}\nNoDiscovery = {}\nListenAddr = {:?}\n", n.p2p.max_peers, n.p2p.no_discovery, n.p2p.listen_addr);
-    s
-}
+pub use crate::dumpconfig::dump_config;
 
 /// Go's TOML encoder writes floats as `strconv.FormatFloat(v, 'e', -1, 64)`: `1e+00`, `2.5e-01`.
 pub fn go_float(v: f64) -> String {

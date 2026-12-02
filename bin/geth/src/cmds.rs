@@ -174,7 +174,7 @@ pub fn account(f: &Flags, cmd: &AccountCmd) -> i32 {
 
 /// Go `accountCreate`.
 fn account_create(f: &Flags) -> i32 {
-    let mut cfg = crate::config::GethConfig { eth: Default::default(), node: crate::config::default_node_config() };
+    let mut cfg = crate::config::GethConfig::new();
     if let Some(file) = &f.config {
         crate::config::load_config(file, &mut cfg).unwrap_or_else(|e| fatal(e));
     }
@@ -425,11 +425,33 @@ pub fn version() -> i32 {
     0
 }
 
-pub fn dumpconfig(f: &Flags) -> i32 {
+/// Go `dumpConfig`: the configuration goes to the file of the first argument (created or truncated, mode
+/// 0644, nothing is printed), else to stdout.
+pub fn dumpconfig(f: &Flags, args: &[String]) -> i32 {
     let (node, cfg) = make_config_node(f).unwrap_or_else(|e| fatal(e));
-    print!("{}", dump_config(&cfg));
+    let out = dump_config(&cfg);
+    match args.first() {
+        None => {
+            print!("{out}");
+            let _ = std::io::stdout().flush();
+        }
+        Some(path) => {
+            use std::os::unix::fs::OpenOptionsExt;
+            let r = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).mode(0o644).open(path).and_then(|mut file| file.write_all(out.as_bytes()));
+            if let Err(e) = r {
+                // the error of `OpenFile` is returned by the command: the app prints it as `Fatal`-less text, exit 1
+                eprintln!("{}", go_open_error(path, &e));
+                let _ = node.close();
+                return 1;
+            }
+        }
+    }
     let _ = node.close();
     0
+}
+
+fn go_open_error(path: &str, e: &std::io::Error) -> String {
+    format!("open {path}: {}", quorum_node::errors::go_io_error(e))
 }
 
 /// The main command: builds the node and runs until interrupted (Go `geth`).

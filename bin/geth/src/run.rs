@@ -85,14 +85,16 @@ pub fn initialise_privacy(f: &Flags) -> Result<(), String> {
 /// Go `makeConfigNode`: the configuration (defaults, file, flags) and a blank node.
 pub fn make_config_node(f: &Flags) -> Result<(Arc<Node>, GethConfig), String> {
     initialise_privacy(f).map_err(|e| format!("Error initialising Private Transaction Manager: {e}"))?;
-    let mut cfg = GethConfig { eth: EthConfig::default(), node: default_node_config() };
+    let mut cfg = GethConfig::new();
     if let Some(file) = &f.config {
         load_config(file, &mut cfg)?;
     }
     set_node_config(f, &mut cfg.node)?;
+    crate::config::set_default_bootnodes(f, &mut cfg);
     crate::config::set_qlight_config(f, &mut cfg.node, &mut cfg.eth)?;
     let node = Node::new(&cfg.node).map_err(|e| format!("Failed to create the protocol stack: {e}"))?;
     set_eth_config(f, &mut cfg.eth)?;
+    crate::config::apply_metric_config(f, &mut cfg.metrics);
     // Quorum (Go `SetEthConfig`)
     if quorum_private::is_quorum_privacy_enabled() && cfg.eth.sync_mode != "full" {
         return Err("Only the 'full' syncmode is supported when quorum privacy is enabled.".into());
@@ -141,7 +143,7 @@ pub fn run(cli: Cli) -> i32 {
             }
         }
         Some(Command::Version) => cmds::version(),
-        Some(Command::Dumpconfig) => cmds::dumpconfig(&cli.flags),
+        Some(Command::Dumpconfig { args }) => cmds::dumpconfig(&cli.flags, args),
         Some(Command::Removedb) => cmds::removedb(&cli.flags),
         None => cmds::geth(&cli.flags),
     }
