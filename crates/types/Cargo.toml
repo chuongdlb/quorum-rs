@@ -1,0 +1,17 @@
+[package]
+name = "quorum-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-crypto = { path = "../crypto" }
+quorum-params = { path = "../params" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+hex.workspace = true
+
+[dev-dependencies]
