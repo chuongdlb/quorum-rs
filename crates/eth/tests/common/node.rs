@@ -72,17 +72,22 @@ pub struct RustNode {
 /// Creates the node from `genesis_file` (an empty chain) and starts the handler and the server.
 /// `max_peers` is the handler's and the server's peer limit.
 pub async fn start_rust_node(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool) -> RustNode {
-    start_node(genesis_file, network, name, key, snap, false).await
+    start_node(genesis_file, network, name, key, snap, false, SyncMode::FULL_SYNC).await
+}
+
+/// Like [`start_rust_node`] with the given sync mode (`--syncmode`).
+pub async fn start_rust_node_with_mode(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool, sync: SyncMode) -> RustNode {
+    start_node(genesis_file, network, name, key, snap, false, sync).await
 }
 
 /// Like [`start_rust_node`] for a clique signer: the node runs the real miner (block creation
 /// and sealing by `quorum-miner` with the key as the signer, announced by the protocol manager
 /// through the miner's mined-block feed), as `Ethereum.StartMining` does.
 pub async fn start_rust_clique_miner(genesis_file: &str, network: u64, name: &str, key: PrivateKey) -> RustNode {
-    start_node(genesis_file, network, name, Some(key), false, true).await
+    start_node(genesis_file, network, name, Some(key), false, true, SyncMode::FULL_SYNC).await
 }
 
-async fn start_node(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool, mine: bool) -> RustNode {
+async fn start_node(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool, mine: bool, sync: SyncMode) -> RustNode {
     let key = key.unwrap_or_else(quorum_crypto::generate_key);
     let db: Arc<dyn Database> = rawdb::new_memory_database();
     let raw = std::fs::read(genesis_file).unwrap();
@@ -128,7 +133,7 @@ async fn start_node(genesis_file: &str, network: u64, name: &str, key: Option<Pr
         chain: chain.clone(),
         tx_pool: txpool.clone(),
         network,
-        sync: SyncMode::FULL_SYNC,
+        sync,
         checkpoint: None,
         authorization_list: HashMap::new(),
         raft_mode: false,

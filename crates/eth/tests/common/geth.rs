@@ -185,6 +185,24 @@ impl Geth {
         format!("enode://{key}@127.0.0.1:{}", self.port)
     }
 
+    /// SIGINT to the recorded PID, then waits (bounded) for geth to flush its databases and exit.
+    pub fn stop_clean(&mut self) {
+        let _ = Command::new("kill").args(["-INT", &self.pid.to_string()]).status();
+        let start = std::time::Instant::now();
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) if start.elapsed() < Duration::from_secs(60) => std::thread::sleep(Duration::from_millis(100)),
+                _ => panic!("geth did not stop within 60 s of SIGINT"),
+            }
+        }
+    }
+
+    /// `geth snapshot verify-state` on this node's (stopped) datadir; the command's output.
+    pub fn snapshot_verify_state(&self) -> std::process::Output {
+        Command::new(geth_path()).env("PRIVATE_CONFIG", "ignore").args(["--datadir", self.datadir.to_str().unwrap(), "snapshot", "verify-state"]).output().expect("geth snapshot verify-state")
+    }
+
     pub fn block_number(&self) -> u64 {
         u64::from_str_radix(self.rpc("eth_blockNumber", json!([])).as_str().unwrap().trim_start_matches("0x"), 16).unwrap()
     }

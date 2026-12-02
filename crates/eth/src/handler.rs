@@ -10,8 +10,8 @@
 //! * `core.SetSyncStatus` (the permission hook) is `HandlerConfig::sync_status_hook`;
 //! * Go's `eventMux` is replaced by the miner's feed (`HandlerConfig::mined_blocks`);
 //! * the Quorum light client (qlight) is not ported, `ethPeer.qlight` does not exist;
-//! * fast/snap sync is not ported in the downloader (see `downloader`), so those modes return
-//!   the downloader's error from `doSync`.
+//! * fast sync is ported in the downloader; snap sync (the snap syncer) is not yet, so that mode
+//!   returns the downloader's error from `doSync`.
 
 use crate::downloader::{self, Downloader, SyncMode};
 use crate::fetcher::{BlockFetcher, BlockFetcherCallbacks, TxFetcher};
