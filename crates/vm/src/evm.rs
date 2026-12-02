@@ -142,7 +142,7 @@ pub struct Evm {
     pub(crate) interp_read_only: bool, // Whether to throw on stateful modifications
     pub(crate) return_data: Vec<u8>,   // Last CALL's return data for subsequent reuse
     pub(crate) jump_table: Arc<JumpTable>,
-    pub(crate) jumpdests: JumpDests,
+    pub jumpdests: JumpDests,
     stack_pool: Vec<Stack>,
 }
 

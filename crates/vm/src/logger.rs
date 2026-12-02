@@ -230,6 +230,11 @@ impl StructLogger {
         &self.logs
     }
 
+    /// The storage the logger tracked for `addr` (the `logger.storage[addr]` map of Go).
+    pub fn storage_of(&self, addr: &Address) -> Option<&Storage> {
+        self.storage.get(addr)
+    }
+
     /// Error returns the VM error captured by the trace.
     pub fn error(&self) -> Option<&VmError> {
         self.err.as_ref()

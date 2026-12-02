@@ -20,12 +20,14 @@ pub mod interpreter;
 pub mod jump_table;
 pub mod logger;
 pub mod memory;
+pub mod memstate;
 pub mod memory_table;
 pub mod merkle;
 pub mod opcodes;
 pub mod operations_acl;
 pub mod precompiles;
 pub mod privacy;
+pub mod runtime;
 pub mod stack;
 pub mod uint;
 
