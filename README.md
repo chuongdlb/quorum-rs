@@ -37,13 +37,13 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 | `cmd/rlpdump` | `bin/rlpdump` | yes | 2,000+ live cases (stdout, stderr, exit code) identical to the Go binary; 537 recorded Go vectors |
 | `consensus` (interfaces, ethash in progress; clique, IBFT, QBFT queued) | `crates/consensus`, `crates/clique`, `crates/istanbul` | no | no |
 | `raft` | `crates/raft` | no | no |
-| `p2p` (discovery v4/v5, RLPx, server, dial; DNS discovery in progress) | `crates/p2p` | in progress | suite re-run: 122 unit tests pass; 1 Go-fixture test fails because the fixture ages (test defect, being fixed); hand-back not yet reviewed |
+| `p2p` (enode, ENR, NAT, RLPx, discovery v4/v5, DNS discovery, server, dial, Quorum permission files, qlight TLS transport, nodestate, tracker) | `crates/p2p` | yes except `p2p/simulations`; gaps listed below | 227 tests re-run by the lead, incl. live interop with Go `geth`, `bootnode` and `devp2p` (dial both ways, discovery v4/v5, qlight TLS), node database and nodestate records read and written both ways |
 | `eth`, `les`, `light` | `crates/eth` | no | no |
 | `rpc` (server, client, HTTP/WS/IPC, subscriptions) | `crates/rpc` | yes, gaps listed below | 102 tests: 182-request replay byte-identical to Go on stream/HTTP/WS; 168 raw requests against a live Go `geth` with 0 mismatches; Rust client against the Go node |
 | `internal/ethapi`, `graphql` | `crates/ethapi` | no | no |
 | `node`, `cmd/*` | `crates/node`, `bin/*` | no | no |
-| `accounts` (keystore, ABI so far), `signer` | `crates/accounts` | in progress | no (does not build at the moment: work in progress) |
-| `private` (Tessera, Constellation, qlight proxy), `multitenancy` | `crates/private`, `crates/multitenancy` | in progress | suites re-run: 79 and 9 passed; hand-back not yet reviewed |
+| `accounts` (keystore, ABI, bind runtime, external signer, pluggable, usbwallet, scwallet) | `crates/accounts` | yes except the `abigen` generators and the simulated backend; gaps listed below | 131 tests re-run by the lead: Go-dumped ABI vectors + 3,000 random cases, keystore of a real Go node read and written both ways, hardware wallets against scripted transcripts only (never on real devices) |
+| `private` (Tessera, Constellation, qlight proxy), `multitenancy` | `crates/private`, `crates/multitenancy` | yes, gaps listed below | 79 and 9 tests re-run by the lead: requests compared with the Go client against a mock transaction manager, TLS against a Go server, 8,000 random URL/token cases against Go |
 | `permission`, `extension`, `plugin`, `qlight` | matching crates | no | no |
 | `mobile`, `cmd/puppeth`, `cmd/faucet` | — | no | no |
 
@@ -57,9 +57,12 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 - Not ported: `Block.String()`, `Bloom.Big`, `common/compiler` (solc wrapper), blake2b hash constructors, `signature_nocgo.go`, ECIES on P-256/384/521, the HTTP/TLS client helpers of `common/http`, `fdlimit` on Windows.
 - EVM and state: only the JSON trace logger is byte-compared with Go; the struct/markdown loggers are not. Go's internal debug log lines are not emitted. The journal merges repeated writes to one storage slot (no Go counterpart; covered by the fixtures and 1,000 random snapshot/revert cases). Keccak-256 uses assembly kernels on x86_64/aarch64.
 - RPC: a `null` list argument is answered as `[]` (Go: `null`); error text for a wrongly typed field inside a struct argument is not Go's; plain floats can format differently unless the Go-format wrapper type is used; TLS, CORS, virtual hosts and gzip are covered by unit vectors only.
+- p2p: `p2p/simulations` and metered connections not ported; discovery uses real timers instead of an injectable clock; the DNS resolver is a minimal one (no search list); TLS and DNS error texts differ; a few inputs that make Go panic return an error instead; UPnP/NAT-PMP never ran against a real gateway.
+- Accounts: `bind.Bind` code generators and the simulated backend not ported; about 20 Go ABI tests have no Rust counterpart yet; some paths return an error where Go panics; smart-card pairing file is rewritten sorted and truncated (Go leaves stale bytes).
+- Private transaction client: one HTTP connection per request; the end-to-end path through the EVM is not tested yet; checked against a mock transaction manager, not real Tessera.
 - Trie: metrics and parallel hashing omitted; the sync bloom filter uses a different (in-memory only) hash scheme.
 - LevelDB: the store is vendored C++ LevelDB 1.22 patched to stay goleveldb-compatible; `Stat` supports a subset of properties. The Go/Rust lock exclusion is proven on macOS only; the Linux path is written but has never been compiled or run.
-- Go data compatibility so far is proven on data written by small Go programs and `geth init`, not on a data directory from a long-running node, and the freezer was exercised with small thresholds, not the production 90,000-block one.
+- Go data compatibility: `acceptance/compat` holds 11 data directories built with the Go binary (clique with 10,122 frozen blocks, QBFT, IBFT, raft, private transactions, multiple private states, archive, kill -9 cases, keystore + transaction journal) and a check that a candidate node must pass on each. No Rust node exists yet to run it; so far only crate-level tests read these directories (state, genesis, keystore).
 
 Footprint criterion: **not met yet.** There is no runnable node. Measurements so far were taken
 by the porting agents on a heavily loaded machine (load average 25 to 90), so they are raw
