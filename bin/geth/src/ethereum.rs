@@ -616,7 +616,10 @@ impl Ethereum {
                 clique.authorize(eb, sign);
             }
             // If mining is started, we can disable the transaction rejection mechanism
-            // introduced to speed sync times (there is no handler yet that rejects them).
+            // introduced to speed sync times.
+            if let Some(h) = &self.handler {
+                h.set_accept_txs();
+            }
             self.miner.start(eb);
         }
         Ok(())
