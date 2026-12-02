@@ -79,3 +79,283 @@ fn test_header_insertion() {
     // And B becomes even longer
     test_insert(&hc, &db, &chain_b[107..128], WriteStatus::CanonStatTy, None);
 }
+
+const TEST_KEY: &str = "b71c71a67e1177ad4e901695e1b4b9ee17ae16c6668d313eac2f96dbcda3f291";
+
+/// Port of `core/state_processor_test.go`.
+mod state_processor_tests {
+    use super::*;
+    use crate::block_validator::calc_gas_limit;
+    use crate::blockchain::BlockChain;
+    use crate::chain_makers::FakeChainReader;
+    use quorum_common::{Address, Hash, U256};
+    use quorum_params::TEST_CHAIN_CONFIG;
+    use quorum_types::{Block, Receipt, Transaction};
+    use quorum_vm::Config as VmConfig;
+
+    /// GenerateBadBlock constructs a "block" which contains the transactions. The transactions
+    /// are not expected to be valid, and no proper post-state can be made. But from the
+    /// perspective of the blockchain, the block is sufficiently valid to be considered for
+    /// import:
+    /// - valid pow (fake), ancestry, difficulty, gaslimit etc
+    pub fn generate_bad_block(parent: &Block, engine: &Arc<dyn Engine>, txs: &[Arc<Transaction>]) -> Block {
+        let reader = FakeChainReader { config: Arc::new(TEST_CHAIN_CONFIG.clone()) };
+        let difficulty = engine.calc_difficulty(
+            &reader,
+            parent.time() + 10,
+            &Header { number: parent.number(), time: parent.time(), difficulty: parent.difficulty(), uncle_hash: parent.uncle_hash(), ..Default::default() },
+        );
+        let mut header = Header {
+            parent_hash: parent.hash(),
+            coinbase: parent.coinbase(),
+            difficulty,
+            gas_limit: calc_gas_limit(parent, parent.gas_limit(), parent.gas_limit(), parent.gas_limit()),
+            number: parent.number() + U256::from(1u64),
+            time: parent.time() + 10,
+            uncle_hash: quorum_types::EMPTY_UNCLE_HASH,
+            ..Default::default()
+        };
+        let mut receipts = Vec::new();
+
+        // The post-state result doesn't need to be correct (this is a bad block), but we do need
+        // something there. Preferably something unique. So let's use a combo of blocknum +
+        // txhash
+        let mut data = header.number.to_be_bytes_trimmed_vec();
+        let mut cumulative_gas = 0u64;
+        for tx in txs {
+            data.extend_from_slice(&tx.hash().0);
+            let mut receipt = Receipt::new(&[], false, cumulative_gas + tx.gas());
+            receipt.tx_hash = tx.hash();
+            receipt.gas_used = tx.gas();
+            receipts.push(receipt);
+            cumulative_gas += tx.gas();
+        }
+        header.root = quorum_common::keccak256(&data);
+        // Assemble and return the final block for sealing
+        Block::new(&header, txs, &[], &receipts, &mut quorum_trie::StackTrie::new(None))
+    }
+
+    /// TestStateProcessorErrors tests the output from the 'core' errors as defined in
+    /// core/error.go. These errors are generated when the blockchain imports bad blocks, meaning
+    /// blocks which have valid headers but contain invalid transactions
+    #[test]
+    fn test_state_processor_errors() {
+        let signer = quorum_types::HomesteadSigner;
+        let test_key = quorum_crypto::hex_to_ecdsa(TEST_KEY).unwrap();
+        let db = new_memory_database();
+        let gspec = Genesis { config: Some(TEST_CHAIN_CONFIG.clone()), ..Default::default() };
+        let genesis = gspec.must_commit(&db);
+        let engine: Arc<dyn Engine> = Ethash::new_faker();
+        let blockchain = BlockChain::new(db.clone(), None, Arc::new(gspec.config.clone().unwrap()), engine.clone(), VmConfig::default(), None, None, None).unwrap();
+
+        let make_tx = |nonce: u64, to: Address, amount: u64, gas_limit: u64, gas_price: Option<u64>, data: Vec<u8>| -> Arc<Transaction> {
+            let tx = Transaction::new_transaction(nonce, to, U256::from(amount), gas_limit, U256::from(gas_price.unwrap_or(0)), data);
+            Arc::new(quorum_types::sign_tx(&tx, &signer, &test_key).unwrap())
+        };
+        let zero = Address::default();
+        let gas = quorum_params::TX_GAS;
+        let cases: Vec<(Vec<Arc<Transaction>>, &str)> = vec![
+            (
+                vec![make_tx(0, zero, 0, gas, None, vec![]), make_tx(0, zero, 0, gas, None, vec![])],
+                "could not apply tx 1 [0x36bfa6d14f1cd35a1be8cc2322982a595fabc0e799f09c1de3bad7bd5b1f7626]: nonce too low: address 0x71562b71999873DB5b286dF957af199Ec94617F7, tx: 0 state: 1",
+            ),
+            (
+                vec![make_tx(100, zero, 0, gas, None, vec![])],
+                "could not apply tx 0 [0x51cd272d41ef6011d8138e18bf4043797aca9b713c7d39a97563f9bbe6bdbe6f]: nonce too high: address 0x71562b71999873DB5b286dF957af199Ec94617F7, tx: 100 state: 0",
+            ),
+            (
+                vec![make_tx(0, zero, 0, 2100000000, None, vec![])],
+                "could not apply tx 0 [0xa6111e2753b0495c90a4e5b709db7fadc4c3c7dc83ca5e80c2c8aedc53e6fa2c]: gas limit reached",
+            ),
+            (vec![make_tx(0, zero, 0, 21001, None, vec![])], "invalid gas used (remote: 0 local: 21000)"),
+            (
+                vec![make_tx(0, zero, 1, gas, None, vec![])],
+                "could not apply tx 0 [0x3094b17498940d92b13baccf356ce8bfd6f221e926abc903d642fa1466c5b50e]: insufficient funds for transfer: address 0x71562b71999873DB5b286dF957af199Ec94617F7",
+            ),
+            (
+                vec![make_tx(0, zero, 0, gas, Some(0xffffff), vec![])],
+                "could not apply tx 0 [0xaa3f7d86802b1f364576d9071bf231e31d61b392d306831ac9cf706ff5371ce0]: insufficient funds for gas * price + value: address 0x71562b71999873DB5b286dF957af199Ec94617F7 have 0 want 352321515000",
+            ),
+            (
+                vec![
+                    make_tx(0, zero, 0, gas, None, vec![]),
+                    make_tx(1, zero, 0, gas, None, vec![]),
+                    make_tx(2, zero, 0, gas, None, vec![]),
+                    make_tx(3, zero, 0, gas - 1000, Some(0), vec![]),
+                ],
+                "could not apply tx 3 [0x836fab5882205362680e49b311a20646de03b630920f18ec6ee3b111a2cf6835]: intrinsic gas too low: have 20000, want 21000",
+            ),
+            // The last 'core' error is ErrGasUintOverflow: "gas uint64 overflow", but in order
+            // to trigger that one, we'd have to allocate a _huge_ chunk of data, such that the
+            // multiplication len(data) +gas_per_byte overflows uint64. Not testable at the
+            // moment
+        ];
+        let mut failures = Vec::new();
+        for (i, (txs, want)) in cases.iter().enumerate() {
+            let block = generate_bad_block(&genesis, &engine, txs);
+            let (_, r) = blockchain.insert_chain(&[Arc::new(block)]);
+            let err = r.expect_err("block imported without errors");
+            if err.to_string() != *want {
+                failures.push(format!("test {i}:\nhave \"{err}\"\nwant \"{want}\"\n"));
+            }
+        }
+        blockchain.stop();
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        let _: Option<Hash> = None;
+    }
+}
+
+/// Port of `core/block_validator_test.go`.
+mod block_validator_tests {
+    use super::*;
+    use crate::blockchain::BlockChain;
+    use crate::chain_makers::generate_chain;
+    use quorum_consensus::{ChainHeaderReader, Signal};
+    use quorum_params::TEST_CHAIN_CONFIG;
+    use quorum_vm::Config as VmConfig;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError};
+    use std::time::Duration;
+
+    fn setup(n: usize) -> (Arc<dyn Database>, Vec<Arc<quorum_types::Block>>) {
+        let testdb = new_memory_database();
+        let gspec = Genesis { config: Some(TEST_CHAIN_CONFIG.clone()), ..Default::default() };
+        let genesis = Arc::new(gspec.must_commit(&testdb));
+        let engine: Arc<dyn Engine> = Ethash::new_faker();
+        let (blocks, _) = generate_chain(Some(Arc::new(TEST_CHAIN_CONFIG.clone())), &genesis, &engine, &testdb, n, None);
+        (testdb, blocks)
+    }
+
+    fn new_chain(db: &Arc<dyn Database>, engine: Arc<dyn Engine>) -> Arc<BlockChain> {
+        BlockChain::new(db.clone(), None, Arc::new(TEST_CHAIN_CONFIG.clone()), engine, VmConfig::default(), None, None, None).unwrap()
+    }
+
+    /// Tests that simple header verification works, for both good and bad blocks.
+    #[test]
+    fn test_header_verification() {
+        // Create a simple chain to verify
+        let (testdb, blocks) = setup(8);
+        let headers: Vec<Arc<Header>> = blocks.iter().map(|b| Arc::new(b.header())).collect();
+        // Run the header checker for blocks one-by-one, checking for both valid and invalid
+        // nonces
+        let chain = new_chain(&testdb, Ethash::new_faker());
+        let reader: Arc<dyn ChainHeaderReader> = chain.clone();
+
+        for i in 0..blocks.len() {
+            for (j, valid) in [true, false].into_iter().enumerate() {
+                let engine: Arc<dyn Engine> = if valid { Ethash::new_faker() } else { Ethash::new_fake_failer(headers[i].number.as_limbs()[0]) };
+                let (_abort, results): (Signal, Receiver<Result<(), quorum_consensus::Error>>) = engine.verify_headers(reader.clone(), vec![headers[i].clone()], vec![true]);
+                // Wait for the verification result
+                match results.recv_timeout(Duration::from_secs(1)) {
+                    Ok(result) => assert_eq!(result.is_ok(), valid, "test {i}.{j}: validity mismatch: have {result:?}, want {valid}"),
+                    Err(_) => panic!("test {i}.{j}: verification timeout"),
+                }
+                // Make sure no more data is returned
+                match results.recv_timeout(Duration::from_millis(25)) {
+                    Ok(result) => panic!("test {i}.{j}: unexpected result returned: {result:?}"),
+                    Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => {}
+                }
+            }
+            let _ = chain.insert_chain(&blocks[i..i + 1]);
+        }
+        chain.stop();
+    }
+
+    fn test_header_concurrent_verification(_threads: usize) {
+        // Create a simple chain to verify
+        let (testdb, blocks) = setup(8);
+        let headers: Vec<Arc<Header>> = blocks.iter().map(|b| Arc::new(b.header())).collect();
+        let seals = vec![true; blocks.len()];
+
+        // Run the header checker for the entire block chain at once both for a valid and also an
+        // invalid chain (enough if one arbitrary block is invalid).
+        for (i, valid) in [true, false].into_iter().enumerate() {
+            let engine: Arc<dyn Engine> = if valid { Ethash::new_faker() } else { Ethash::new_fake_failer(headers.len() as u64 - 1) };
+            let chain = new_chain(&testdb, engine.clone());
+            let reader: Arc<dyn ChainHeaderReader> = chain.clone();
+            let (_abort, results) = engine.verify_headers(reader, headers.clone(), seals.clone());
+            chain.stop();
+            // Wait for all the verification results
+            let mut checks = Vec::new();
+            for j in 0..blocks.len() {
+                match results.recv_timeout(Duration::from_secs(1)) {
+                    Ok(r) => checks.push(r),
+                    Err(_) => panic!("test {i}.{j}: verification timeout"),
+                }
+            }
+            // Check nonce check validity
+            for j in 0..blocks.len() {
+                let want = valid || (j < blocks.len() - 2); // We chose the last-but-one nonce in the chain to fail
+                assert_eq!(checks[j].is_ok(), want, "test {i}.{j}: validity mismatch: have {:?}, want {want}", checks[j]);
+                if !want {
+                    // A few blocks after the first error may pass verification due to
+                    // concurrent workers. We don't care about those in this test, just that the
+                    // correct block errors out.
+                    break;
+                }
+            }
+            // Make sure no more data is returned
+            if let Ok(result) = results.recv_timeout(Duration::from_millis(25)) {
+                panic!("test {i}: unexpected result returned: {result:?}");
+            }
+        }
+    }
+
+    /// Tests that concurrent header verification works, for both good and bad blocks.
+    #[test]
+    fn test_header_concurrent_verification2() {
+        test_header_concurrent_verification(2)
+    }
+    #[test]
+    fn test_header_concurrent_verification8() {
+        test_header_concurrent_verification(8)
+    }
+    #[test]
+    fn test_header_concurrent_verification32() {
+        test_header_concurrent_verification(32)
+    }
+
+    fn test_header_concurrent_abortion(threads: usize) {
+        // Create a simple chain to verify
+        let (testdb, blocks) = setup(1024);
+        let headers: Vec<Arc<Header>> = blocks.iter().map(|b| Arc::new(b.header())).collect();
+        let seals = vec![true; blocks.len()];
+
+        // Start the verifications and immediately abort
+        let engine: Arc<dyn Engine> = Ethash::new_fake_delayer(Duration::from_millis(1));
+        let chain = new_chain(&testdb, engine.clone());
+        let reader: Arc<dyn ChainHeaderReader> = chain.clone();
+
+        let (abort, results) = engine.verify_headers(reader, headers, seals);
+        abort.close();
+
+        // Deplete the results channel
+        let mut verified = 0;
+        loop {
+            match results.recv_timeout(Duration::from_millis(50)) {
+                Ok(result) => {
+                    assert!(result.is_ok(), "header {verified}: validation failed: {result:?}");
+                    verified += 1;
+                }
+                Err(_) => break,
+            }
+        }
+        // Check that abortion was honored by not processing too many POWs
+        assert!(verified <= 2 * threads, "verification count too large: have {verified}, want below {}", 2 * threads);
+        chain.stop();
+    }
+
+    /// Tests that aborting a header validation indeed prevents further checks from being run, as
+    /// well as checks that no left-over goroutines are leaked.
+    #[test]
+    fn test_header_concurrent_abortion2() {
+        test_header_concurrent_abortion(2)
+    }
+    #[test]
+    fn test_header_concurrent_abortion8() {
+        test_header_concurrent_abortion(8)
+    }
+    #[test]
+    fn test_header_concurrent_abortion32() {
+        test_header_concurrent_abortion(32)
+    }
+}
