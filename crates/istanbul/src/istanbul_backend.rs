@@ -128,8 +128,9 @@ impl IstanbulBackend {
             private_key: key,
             address,
             core: Mutex::new(None),
-            ibft_core_factory: RwLock::new(None),
-            qbft_core_factory: RwLock::new(None),
+            // Go links the cores statically (`ibftcore.New` / `qbftcore.New`)
+            ibft_core_factory: RwLock::new(Some(Arc::new(|b, c| crate::ibft_core::new(b, c) as Arc<dyn Core>))),
+            qbft_core_factory: RwLock::new(Some(Arc::new(|b, c| crate::qbft_core::new(b, c) as Arc<dyn Core>))),
             istanbul_event_mux: EventMux::new(),
             db,
             chain: RwLock::new(None),
@@ -163,7 +164,7 @@ impl IstanbulBackend {
         *self.has_bad_block.write().unwrap() = Some(hb);
     }
 
-    /// Installs the constructors of the IBFT and QBFT cores (Go links them statically).
+    /// Replaces the constructors of the IBFT and QBFT cores (tests; the defaults are the real cores).
     pub fn set_core_factories(&self, ibft: CoreFactory, qbft: CoreFactory) {
         *self.ibft_core_factory.write().unwrap() = Some(ibft);
         *self.qbft_core_factory.write().unwrap() = Some(qbft);
