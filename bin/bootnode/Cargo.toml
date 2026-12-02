@@ -1,0 +1,21 @@
+[package]
+name = "quorum-bootnode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "bootnode"
+path = "src/main.rs"
+
+[dependencies]
+quorum-common.workspace = true
+quorum-crypto = { path = "../../crates/crypto" }
+quorum-log = { path = "../../crates/log" }
+quorum-p2p = { path = "../../crates/p2p" }
+hex.workspace = true
+libc = "0.2"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "sync", "macros"] }
+
+[dev-dependencies]
+quorum-crypto = { path = "../../crates/crypto" }

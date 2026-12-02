@@ -35,6 +35,7 @@ members = [
     "crates/trie",
     "crates/types",
     "crates/vm",
+    "bin/bootnode",
     "bin/evm",
     "bin/geth",
     "bin/rlpdump",
