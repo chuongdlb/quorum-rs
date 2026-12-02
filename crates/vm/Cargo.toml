@@ -16,5 +16,8 @@ num-integer = "0.1"
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
+sha2 = "0.10"
+ripemd = "0.1"
 
 [dev-dependencies]
+flate2 = "1"
