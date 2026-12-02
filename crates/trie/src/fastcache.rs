@@ -109,16 +109,86 @@ impl Hasher for IdHasher {
 
 type IdMap = HashMap<u64, u64, BuildHasherDefault<IdHasher>>;
 
+/// Backing store of a chunk: 64KB of lazily committed memory.
+///
+/// Go's fastcache takes its chunks from anonymous `mmap`ed blocks of 1024 chunks (`getChunk`), so
+/// a chunk only costs the pages that were written. A zeroed heap allocation of 64KB would touch
+/// the whole chunk at once, and the 512 buckets of a cache would hold 32MB resident as soon as
+/// every bucket had seen one entry; chunks are therefore carved out of `mmap`ed blocks here too,
+/// and returned to a free list (like Go's `putChunk`) when dropped.
+struct ChunkBuf(std::ptr::NonNull<[u8; CHUNK_SIZE]>);
+
+// The buffer is exclusively owned by one `Chunk`.
+unsafe impl Send for ChunkBuf {}
+unsafe impl Sync for ChunkBuf {}
+
+/// Chunks per `mmap`ed block (Go `chunksPerAlloc`).
+const CHUNKS_PER_ALLOC: usize = 1024;
+
+struct FreeChunks(Vec<usize>);
+
+static FREE_CHUNKS: std::sync::Mutex<FreeChunks> = std::sync::Mutex::new(FreeChunks(Vec::new()));
+
+impl ChunkBuf {
+    fn new() -> ChunkBuf {
+        let mut free = FREE_CHUNKS.lock().unwrap();
+        if free.0.is_empty() {
+            let size = CHUNK_SIZE * CHUNKS_PER_ALLOC;
+            let p = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    size,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_ANON | libc::MAP_PRIVATE,
+                    -1,
+                    0,
+                )
+            };
+            if p == libc::MAP_FAILED {
+                // no address space for a block: a single zeroed chunk from the heap, never recycled
+                drop(free);
+                let b: Box<[u8; CHUNK_SIZE]> = vec![0u8; CHUNK_SIZE].into_boxed_slice().try_into().unwrap();
+                return ChunkBuf(std::ptr::NonNull::new(Box::into_raw(b)).unwrap());
+            }
+            let base = p as usize;
+            // handed out in address order
+            free.0.extend((0..CHUNKS_PER_ALLOC).rev().map(|i| base + i * CHUNK_SIZE));
+        }
+        let addr = free.0.pop().unwrap();
+        ChunkBuf(std::ptr::NonNull::new(addr as *mut [u8; CHUNK_SIZE]).unwrap())
+    }
+}
+
+impl Drop for ChunkBuf {
+    fn drop(&mut self) {
+        // Chunks live in `mmap`ed blocks that are never unmapped (the free list owns them).
+        FREE_CHUNKS.lock().unwrap().0.push(self.0.as_ptr() as usize);
+    }
+}
+
+impl std::ops::Deref for ChunkBuf {
+    type Target = [u8; CHUNK_SIZE];
+    fn deref(&self) -> &[u8; CHUNK_SIZE] {
+        unsafe { self.0.as_ref() }
+    }
+}
+
+impl std::ops::DerefMut for ChunkBuf {
+    fn deref_mut(&mut self) -> &mut [u8; CHUNK_SIZE] {
+        unsafe { self.0.as_mut() }
+    }
+}
+
 /// A 64KB chunk. Go keeps it as a slice whose capacity is the chunk size and whose length is the
 /// number of bytes written; reads slice up to the capacity, hence the separate `len`.
 struct Chunk {
-    data: Box<[u8; CHUNK_SIZE]>,
+    data: ChunkBuf,
     len: usize,
 }
 
 impl Chunk {
     fn new() -> Chunk {
-        Chunk { data: vec![0u8; CHUNK_SIZE].into_boxed_slice().try_into().unwrap(), len: 0 }
+        Chunk { data: ChunkBuf::new(), len: 0 }
     }
 }
 

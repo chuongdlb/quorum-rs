@@ -4,8 +4,8 @@
 //! order, `get` of a missing key fails with `"not found"` and any use after `close`
 //! fails with `"database closed"`.
 
-use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
+use std::collections::BTreeMap;
+use std::ops::Bound;
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::batch::{Batch, Batcher};
@@ -16,36 +16,10 @@ use crate::iterator::{DbIterator, Iteratee};
 const ERR_CLOSED: &str = "database closed";
 const ERR_NOT_FOUND: &str = "not found";
 
-/// A fast non-cryptographic hasher (keys are mostly 32 byte hashes): a Go map is a hash map as
-/// well, and iteration sorts the keys at iterator creation like Go's `memorydb`.
-#[derive(Default)]
-pub(crate) struct KeyHasher(u64);
-
-impl Hasher for KeyHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        let mut h = self.0 ^ 0x9e3779b97f4a7c15;
-        let mut chunks = bytes.chunks_exact(8);
-        for c in &mut chunks {
-            h = (h ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(0xff51afd7ed558ccd);
-            h ^= h >> 32;
-        }
-        let rem = chunks.remainder();
-        if !rem.is_empty() {
-            let mut b = [0u8; 8];
-            b[..rem.len()].copy_from_slice(rem);
-            h = (h ^ u64::from_le_bytes(b) ^ ((rem.len() as u64) << 56)).wrapping_mul(0xff51afd7ed558ccd);
-            h ^= h >> 32;
-        }
-        self.0 = h.wrapping_mul(0xc4ceb9fe1a85ec53);
-    }
-    fn write_u8(&mut self, _: u8) {}
-    fn write_usize(&mut self, _: usize) {}
-}
-
-type Map = HashMap<Box<[u8]>, Arc<[u8]>, BuildHasherDefault<KeyHasher>>;
+/// The store is an ordered map: Go's `memorydb` keeps a hash map and sorts a copy of all keys at
+/// every iterator creation (O(N log N) per iterator); an ordered map yields the same iteration
+/// order with a range scan that only touches the keys of the requested prefix.
+type Map = BTreeMap<Box<[u8]>, Arc<[u8]>>;
 
 /// Go `memorydb.Database`. Cloning yields another handle to the same store.
 #[derive(Clone, Default)]
@@ -56,12 +30,12 @@ pub struct MemoryDb {
 impl MemoryDb {
     /// Go `memorydb.New`.
     pub fn new() -> MemoryDb {
-        MemoryDb { db: Arc::new(RwLock::new(Some(Map::default()))) }
+        MemoryDb { db: Arc::new(RwLock::new(Some(Map::new()))) }
     }
 
-    /// Go `memorydb.NewWithCap`.
-    pub fn with_cap(size: usize) -> MemoryDb {
-        MemoryDb { db: Arc::new(RwLock::new(Some(Map::with_capacity_and_hasher(size, Default::default())))) }
+    /// Go `memorydb.NewWithCap` (the capacity is only a hint in Go and unused here).
+    pub fn with_cap(_size: usize) -> MemoryDb {
+        MemoryDb::new()
     }
 
     /// Go `Database.Len`: the number of items stored (0 once closed).
@@ -145,13 +119,13 @@ impl Iteratee for MemoryDb {
         st.extend_from_slice(start);
         let mut items: Vec<(Vec<u8>, Arc<[u8]>)> = Vec::new();
         if let Some(m) = &*self.db.read().unwrap() {
-            for (k, v) in m.iter() {
-                if k.starts_with(prefix) && k[..] >= st[..] {
-                    items.push((k.to_vec(), v.clone()));
+            for (k, v) in m.range::<[u8], _>((Bound::Included(&st[..]), Bound::Unbounded)) {
+                if !k.starts_with(prefix) {
+                    break;
                 }
+                items.push((k.to_vec(), v.clone()));
             }
         }
-        items.sort_by(|a, b| a.0.cmp(&b.0));
         Box::new(MemIterator { items, pos: 0, inited: false })
     }
 }

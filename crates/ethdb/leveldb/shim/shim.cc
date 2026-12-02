@@ -67,10 +67,15 @@ static int fill_status(const leveldb::Status& s, char** msg) {
     *msg = nullptr;
     return 0;
   }
+  if (s.IsNotFound()) {
+    // The most frequent failure (state and snapshot lookups of absent keys): the caller maps
+    // code 1 to its own "not found" error and never reads the message.
+    *msg = nullptr;
+    return 1;
+  }
   std::string str = s.ToString();
   *msg = static_cast<char*>(malloc(str.size() + 1));
   memcpy(*msg, str.c_str(), str.size() + 1);
-  if (s.IsNotFound()) return 1;
   if (s.IsCorruption()) return 2;
   return 3;
 }

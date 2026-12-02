@@ -12,6 +12,7 @@ quorum-types = { path = "../types" }
 tiny-keccak.workspace = true
 hex.workspace = true
 snap = "1"
+libc = "0.2"
 hashbrown = { version = "0.15", default-features = false }
 
 [dev-dependencies]
