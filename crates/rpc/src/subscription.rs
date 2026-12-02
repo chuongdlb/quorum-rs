@@ -91,14 +91,13 @@ enum SubState {
 #[derive(Clone)]
 pub struct Subscription {
     pub id: String,
-    pub(crate) namespace: String,
     state: Arc<watch::Sender<SubState>>,
 }
 
 impl Subscription {
-    fn new(id: String, namespace: String) -> Subscription {
+    fn new(id: String) -> Subscription {
         let (tx, _rx) = watch::channel(SubState::Open);
-        Subscription { id, namespace, state: Arc::new(tx) }
+        Subscription { id, state: Arc::new(tx) }
     }
 
     /// Go `Err()`: resolves when the subscription ends. `None` means the client sent an
@@ -171,7 +170,7 @@ impl Notifier {
         } else if st.call_returned {
             panic!("can't create subscription after subscribe call has returned");
         }
-        let sub = Subscription::new((self.h.idgen)(), self.namespace.clone());
+        let sub = Subscription::new((self.h.idgen)());
         st.sub = Some(sub.clone());
         sub
     }

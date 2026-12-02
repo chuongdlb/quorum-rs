@@ -97,10 +97,6 @@ impl Context {
         }
     }
 
-    pub(crate) fn token(&self) -> &CancellationToken {
-        &self.token
-    }
-
     /// Go `WithCredentialsProvider(ctx, f)`.
     pub fn with_credentials_provider(&self, f: HttpCredentialsProviderFunc) -> Context {
         Context { credentials_provider: Some(f), ..self.clone() }

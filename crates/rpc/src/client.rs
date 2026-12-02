@@ -98,7 +98,6 @@ struct Shared {
 }
 
 pub struct ClientInner {
-    idgen: IdGen,
     pub(crate) is_http: bool,
     services: Arc<ServiceRegistry>,
     id_counter: AtomicU32,
@@ -154,10 +153,6 @@ impl Client {
         Arc::downgrade(&self.inner)
     }
 
-    pub(crate) fn inner(&self) -> &Arc<ClientInner> {
-        &self.inner
-    }
-
     /// Go `newClient`: dials with `connect` and enriches the client with the PSI provider of
     /// the init context.
     pub async fn new_client(initctx: &Context, connect: ReconnectFn) -> Result<Client, Error> {
@@ -185,7 +180,6 @@ impl Client {
             did_close: CancellationToken::new(),
         });
         let inner = Arc::new(ClientInner {
-            idgen: idgen.clone(),
             is_http,
             services: services.clone(),
             id_counter: AtomicU32::new(0),
