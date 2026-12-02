@@ -368,8 +368,11 @@ the mock PTM restarted on the archived store for private datadirs.
 | E | Go oracle, block production on the same copy | ≥ 5 more blocks (roll-back keeps working) |
 
 The RPC script covers: `eth_blockNumber`; for heights {0, 1, 2, H/4, H/2, 3H/4, H−1, H} (+
-freezer heights on D1): block by number (full txs) and by hash, header, tx count; up to 10 txs
-per block by hash and their receipts; `eth_getLogs` by address, by topic, unfiltered;
+freezer heights F/2, F−1, F, F+1 on D1, + up to 6 evenly spaced heights that carry transactions
+when H ≤ 5,000, found by an unrecorded scan): block by number (full txs) and by hash, header,
+tx count; up to 10 txs per block by hash and their receipts; `eth_getLogs` by address, by
+topic, unfiltered (over the whole chain when H ≤ 5,000; on D1 over [F−300, F+300] and the
+newest 1,000 blocks); raft datadirs wait (unrecorded) until a leader is elected;
 balance/nonce of 7 accounts, code, storage and `eth_call` of the fixed contracts, and
 `eth_getProof` (account + storage) at `latest`, H/2 and 1 — on full-gcmode datadirs the old
 heights must give the same "missing trie node" error as Go, on archive they must succeed;
@@ -510,5 +513,12 @@ for how that is handled.
 - C-COMPAT has no permissioned-network datadir (`permission-config.json`, permission contracts),
   no multitenancy datadir, and no legacy-encoding datadir from an older Go release (only
   24.4.1-written data); PORTING rule 10 names legacy encodings, so those rows remain open.
+- The `no-ptm` control fails at node start (Go refuses to start with privacy enhancements and
+  no PTM); no mutant yet demonstrates that a node which starts but serves *wrong* private state
+  is caught at the answer level. The guard is the private answers themselves (non-error
+  results with counter = 3 in the expected files, compared verbatim).
+- C-COMPAT checks one datadir per scenario, built once; Go's build-time nondeterminism
+  (timestamps, which txs share a block) is frozen into the archive, so it does not affect the
+  comparison, but a candidate bug that depends on block shape could be missed.
 - Raft C-COMPAT rows for the candidate need the 0.0.0.0 rafthttp bind (Go behaviour) to be
   approved, or a loopback-patched candidate equivalent to `gobin-raftlo`.

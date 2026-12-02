@@ -38,12 +38,26 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DBVERSION_KEY = "0x" + b"DatabaseVersion".hex()
 
 
+_CONNS = {}
+
+
 def call(port, method, params, path="/"):
-    c = http.client.HTTPConnection("127.0.0.1", port, timeout=300)
-    c.request("POST", path, json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
-              {"Content-Type": "application/json"})
-    r = json.loads(c.getresponse().read())
-    c.close()
+    # one keep-alive connection per port: a fresh connection per call (thousands in the busy-height
+    # scan) exhausts the ephemeral ports with TIME_WAIT sockets when several checks run at once
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+    for attempt in range(2):
+        c = _CONNS.get(port)
+        if c is None:
+            c = _CONNS[port] = http.client.HTTPConnection("127.0.0.1", port, timeout=300)
+        try:
+            c.request("POST", path, body, {"Content-Type": "application/json"})
+            r = json.loads(c.getresponse().read())
+            break
+        except (http.client.HTTPException, OSError):
+            c.close()
+            _CONNS.pop(port, None)
+            if attempt == 1:
+                raise
     return r.get("error") if "error" in r else {"result": r.get("result")}
 
 
@@ -98,9 +112,20 @@ def rpc_script(port, spec, lo=0):
     counter, heavy = k["counter"], k["heavy"]
     s0 = k["senders"][0]["address"]
     slot_s0 = "0x" + s0[2:].lower().rjust(64, "0")
-    q("eth_getLogs", [{"fromBlock": hex(max(lo, 0)), "toBlock": hex(H), "address": counter}])
-    q("eth_getLogs", [{"fromBlock": hex(max(lo, H // 2)), "toBlock": hex(H), "topics": [[slot_s0]]}])
-    q("eth_getLogs", [{"fromBlock": hex(max(lo, 0)), "toBlock": hex(H)}])
+    if H <= 5000:
+        q("eth_getLogs", [{"fromBlock": hex(max(lo, 0)), "toBlock": hex(H), "address": counter}])
+        q("eth_getLogs", [{"fromBlock": hex(max(lo, H // 2)), "toBlock": hex(H), "topics": [[slot_s0]]}])
+        q("eth_getLogs", [{"fromBlock": hex(max(lo, 0)), "toBlock": hex(H)}])
+    else:
+        # long chains (D1): full-range answers would be tens of MB; query a window across the
+        # ancient/LevelDB boundary and the newest 1,000 blocks instead
+        fz = spec.get("invariants", {}).get("frozen_items") or H // 2
+        for a_, b_ in ((max(lo, fz - 300), fz + 300), (max(lo, H - 1000), H)):
+            if a_ > b_:
+                continue
+            q("eth_getLogs", [{"fromBlock": hex(a_), "toBlock": hex(b_), "address": counter}])
+            q("eth_getLogs", [{"fromBlock": hex(a_), "toBlock": hex(b_), "topics": [[slot_s0]]}])
+            q("eth_getLogs", [{"fromBlock": hex(a_), "toBlock": hex(b_)}])
     accts = [s["address"] for s in k["senders"][:3]] + [counter, heavy, k["nodes"][0]["address"], k["nodes"][1]["address"]]
     for tag in ["latest", hex(H // 2), "0x1"]:
         for a in accts:

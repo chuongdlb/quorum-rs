@@ -18,6 +18,7 @@ pub mod peer;
 pub mod permission;
 pub mod peer_error;
 pub mod protocol;
+pub mod qlight_transport;
 pub mod rlpx;
 pub mod server;
 pub mod transport;

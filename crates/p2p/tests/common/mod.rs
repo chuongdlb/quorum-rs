@@ -350,3 +350,58 @@ impl Drop for Discv5Peer {
         let _ = self.child.wait();
     }
 }
+
+pub const QLIGHTPEER: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/foundation/oracle/bin/qlightpeer";
+
+/// A Go p2p server using the qlight transports (`oracle/qlightpeer`). Prints JSON lines.
+pub struct QlightPeer {
+    child: Child,
+    pub pid: u32,
+    pub enode: String,
+    rd: BufReader<std::process::ChildStdout>,
+}
+
+impl QlightPeer {
+    pub fn gencert(dir: &std::path::Path) {
+        let path = std::env::var("QUORUM_QLIGHTPEER").unwrap_or_else(|_| QLIGHTPEER.to_string());
+        let st = Command::new(path).args(["gencert", dir.to_str().unwrap()]).status().expect("qlightpeer gencert");
+        assert!(st.success());
+    }
+
+    /// `args` after the binary name, e.g. `["serve", dir, "tls"]`.
+    pub fn start(args: &[&str]) -> QlightPeer {
+        let path = std::env::var("QUORUM_QLIGHTPEER").unwrap_or_else(|_| QLIGHTPEER.to_string());
+        let mut child = Command::new(path).args(args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("cannot start qlightpeer");
+        let pid = child.id();
+        let mut rd = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        rd.read_line(&mut line).expect("qlightpeer stdout");
+        let v: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("qlightpeer first line {line:?}: {e}"));
+        QlightPeer { child, pid, enode: v["enode"].as_str().unwrap().to_string(), rd }
+    }
+
+    pub fn next_json(&mut self) -> Option<Value> {
+        let mut line = String::new();
+        if self.rd.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        serde_json::from_str(&line).ok()
+    }
+
+    /// Reads lines until one has `"event" == name`.
+    pub fn wait_event(&mut self, name: &str) -> Option<Value> {
+        while let Some(v) = self.next_json() {
+            if v["event"] == name {
+                return Some(v);
+            }
+        }
+        None
+    }
+}
+
+impl Drop for QlightPeer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

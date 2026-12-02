@@ -1,0 +1,57 @@
+{
+ "api": "admin,eth,net,web3,txpool,debug,personal,clique",
+ "built_with": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+ "desc": "clique, 100,000 imported blocks + live sealing, ancients populated",
+ "engine": "clique",
+ "facts": {
+  "head": 100150,
+  "stop_exit": 0
+ },
+ "flags": [
+  "--immutabilitythreshold",
+  "90000"
+ ],
+ "genesis": "genesis-clique.json",
+ "id": "D1-clique-freezer",
+ "invariants": {
+  "db_inspect": [
+   "|    DATABASE     |      CATEGORY      |    SIZE    |  ITEMS  |",
+   "| Key-Value store | Headers            | 55.62 MiB  |   90030 |",
+   "| Key-Value store | Bodies             | 41.96 MiB  |   90030 |",
+   "| Key-Value store | Receipt lists      | 14.69 MiB  |   90030 |",
+   "| Key-Value store | Difficulties       | 3.93 MiB   |   90053 |",
+   "| Key-Value store | Block number->hash | 3.61 MiB   |   90048 |",
+   "| Key-Value store | Block hash->number | 3.92 MiB   |  100151 |",
+   "| Key-Value store | Transaction index  | 13.48 MiB  |  400003 |",
+   "| Key-Value store | Bloombit index     | 2.89 MiB   |   49177 |",
+   "| Key-Value store | Contract codes     | 129.00 B   |       2 |",
+   "| Key-Value store | Trie nodes         | 152.46 MiB | 1396581 |",
+   "| Key-Value store | Trie preimages     | 71.59 MiB  | 1022260 |",
+   "| Key-Value store | Account snapshot   | 5.06 MiB   |  129998 |",
+   "| Key-Value store | Storage snapshot   | 71.24 MiB  |  869168 |",
+   "| Key-Value store | Clique snapshots   | 26.54 KiB  |      98 |",
+   "| Key-Value store | Singleton metadata | 1.42 MiB   |       8 |",
+   "| Key-Value store | Shutdown metadata  | 19.00 B    |       1 |",
+   "| Ancient store   | Headers            | 3.25 MiB   |   10122 |",
+   "| Ancient store   | Bodies             | 4.06 MiB   |   10122 |",
+   "| Ancient store   | Receipt lists      | 983.81 KiB |   10122 |",
+   "| Ancient store   | Difficulties       | 88.78 KiB  |   10122 |",
+   "| Ancient store   | Block number->hash | 375.63 KiB |   10122 |",
+   "| Light client    | CHT trie nodes     | 0.00 B     |       0 |",
+   "| Light client    | Bloom trie nodes   | 0.00 B     |       0 |",
+   "|                         TOTAL        | 481.54 MIB |         |"
+  ],
+  "files": [
+   "LOCK",
+   "chaindata",
+   "lightchaindata",
+   "nodekey",
+   "nodes",
+   "transactions.rlp",
+   "triecache"
+  ],
+  "frozen_items": 10122,
+  "keystore_files": 2,
+  "oracle_head": 100150
+ }
+}

@@ -1,4 +1,5 @@
 # sha256 of the Go-produced datadir archives in scratch/auditor/datadirs (make_datadirs.py)
+7a8bf1efe2c49dbc93a2d6b625bdb0cb47ae7e007a197fd0111069ed60d33198  D1-clique-freezer.tar.gz
 3a68737d336c5b6866ed24324b1616bf9bb1d46c061e39deaa5f9066431a45f6  D10-keystore-txjournal.tar.gz
 859b9e649ca193965ddca33720a66b4a1cfe71c53f993c85ff584af078f11c19  D2-qbft-full-snap.tar.gz
 fcc9b29469fa556b87823889b613c2b23ee503d24917da82491ec0201f7188b9  D3-ibft.tar.gz

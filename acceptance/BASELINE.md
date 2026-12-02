@@ -84,3 +84,58 @@ session (CRITERIA 3.3), never against this table.
 - Raw per-run records (rusage of every process, load averages, top processes, functional
   records) are in `baseline-go.json`; the run logs are in `scratch/auditor/baseline.log` and
   `scratch/auditor/baseline-rerun.log`.
+
+## Backward compatibility: Go-produced datadirs and Go-side expected answers
+
+Built by `compat/make_datadirs.py` with the oracle (raft: `gobin-raftlo`), archived under
+`scratch/auditor/datadirs/<id>.tar.gz` (sha256 in `compat/ARCHIVES.sha256`, build facts and
+anti-vacuity invariants in `compat/specs/<id>.json`). The Go answers to the fixed RPC script
+(CRITERIA §2.2 phase A) are committed as `compat/expected/<id>.json`, recorded by
+`compat/check.py --record-expected` with the oracle as candidate. Every recording passed the
+`expected_problems()` rules, and every datadir was then run again end to end with the oracle
+as candidate (`compat/run_all.py`, results below); phase A reproduced the committed file
+byte-for-byte (oracle determinism).
+
+| Datadir | extra flags | head Go reopens at | frozen blocks | recorded answers | of which errors (all "missing trie node"-class pruned-state reads or by-design errors, see the per-method tally in the file) |
+|---|---|---:|---:|---:|---:|
+| D1-clique-freezer | `--immutabilitythreshold 90000` | 100,150 | 10,122 | 223 | 41 |
+| D2-qbft-full-snap | | 163 | 0 | 195 | 20 |
+| D3-ibft | | 163 | 0 | 195 | 20 |
+| D4-raft | | 449 | 0 | 191 | 41 |
+| D5-private-pe | | 201 | 0 | 262 | 21 |
+| D6-mps | | 213 | 0 | 345 | 26 |
+| D7-qbft-archive | `--gcmode archive` | 163 | 0 | 203 | 0 |
+| D8-qbft-nosnap | `--snapshot=false` | 163 | 0 | 195 | 20 |
+| D9-qbft-unclean | `--snapshot=false` | 154 (killed at 165) | 0 | 191 | 20 |
+| D9b-qbft-unclean-snap | | 2 (killed at 166; clean head before was 153) | 0 | 86 | 0 |
+| D10-keystore-txjournal | | 3,000 (+3 pending, 1 queued) | 0 | 216 | 41 |
+
+Go oracle as candidate, all phases, with the final harness (`compat/run_all.py`, summary in
+`compat/controls/go-oracle-as-candidate.summary.json`; raft with `gobin-raftlo` on both sides):
+
+| Datadir | pass | A_equals_committed | head | B_answers_equal | B2_answers_equal | C_extended | D_answers_equal | D_reexec_same | E_extended |
+|---|---|---|---|---|---|---|---|---|---|
+| D1-clique-freezer | True | True | 100150 | True | True | True | True | True | True |
+| D10-keystore-txjournal | True | True | 3000 | True | True | True | True | True | True |
+| D2-qbft-full-snap | True | True | 163 | True | True | True | True | True | True |
+| D3-ibft | True | True | 163 | True | True | True | True | True | True |
+| D4-raft | True | True | 449 | True | True | True | True | True | True |
+| D5-private-pe | True | True | 201 | True | True | True | True | True | True |
+| D6-mps | True | True | 213 | True | True | True | True | True | True |
+| D7-qbft-archive | True | True | 163 | True | True | True | True | True | True |
+| D8-qbft-nosnap | True | True | 163 | True | True | True | True | True | True |
+| D9-qbft-unclean | True | True | 154 | True | True | True | True | True | True |
+| D9b-qbft-unclean-snap | True | True | 2 | True | True | True | True | True | True |
+
+Notes:
+- Quorum's default `--immutabilitythreshold` is 3,162,240 (`cmd/utils/flags.go`), so a
+  Quorum datadir of ordinary size has an *empty* freezer; D1 uses the operator flag. A first
+  D1 build without it produced 0 frozen blocks, and its invariant rejected it.
+- D9b documents a real Go 24.4.1 behaviour: after `kill -9` with the snapshot on, Go rewinds
+  to the snapshot disk layer (block 2 here), discarding ~150 blocks that were cleanly
+  persisted. A candidate must reproduce that exact head.
+- D5/D6 private state is checked against the mock PTM store shipped in each archive; D6 RPCs
+  name a PSI (`?PSI=PS1|PS2`), because an MPS node has no default `private` PSI.
+- Full-gcmode datadirs answer "missing trie node" for state at H/2 and block 1 when it is
+  not the genesis state; these errors are part of the expected answers and must be
+  reproduced verbatim. Historic-state values are checked on D7.
