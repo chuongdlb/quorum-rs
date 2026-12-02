@@ -53,6 +53,7 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 
 ### Known differences from Go in the crates marked "yes"
 
+- **Start of sealing (deliberate, node level):** a Rust IBFT/QBFT validator that has static peers waits up to 1 s for its first eth peer to be registered before it starts sealing, so that its first PRE-PREPARE can reach a peer; a lone validator or one without static peers starts at once. Go starts sealing at once, and on a network that runs QBFT from block 1 under a steady transaction stream a first PRE-PREPARE that reached nobody stalls the network until the stream pauses (2 of 8 starts in our Go-only control; before this change a mixed network with a Rust first proposer stalled far more often because the Rust node starts about 2 ms faster). Consensus rules and every message sent are unchanged; only the moment sealing starts differs. Commit 469b510, harness `bin/geth/tests/w4_start_race.py`; independent confirmation by the auditor pending.
 - Fixed after the first independent audit (`acceptance/AUDIT-1.md`): a list whose last element lacked fields was decoded as a shorter list where Go rejects it; 295,299 inputs now give the same accept/reject decision as Go except 25 declared cases with integers above 256 bits.
 - Go `*big.Int` fields (header, transaction, receipt, chain config) are 256-bit here; larger values fail at decode instead of later. A nil big integer is zero.
 - Go's nil-versus-empty slice distinction is lost (a nil log list serialises as `[]`, Go prints `null`).
