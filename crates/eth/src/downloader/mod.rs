@@ -4,6 +4,7 @@
 //! full sync and fast sync (pivot, receipts, `statesync.go`). Not ported yet: the snap syncer
 //! and the downloader's `api.go`; a snap sync request fails with an explicit error.
 
+pub mod api;
 pub mod downloader;
 pub mod error;
 pub mod metrics;

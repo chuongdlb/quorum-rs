@@ -2055,10 +2055,12 @@ dependencies = [
  "quorum-private",
  "quorum-qlight",
  "quorum-rlp",
+ "quorum-rpc",
  "quorum-snapshot",
  "quorum-state",
  "quorum-trie",
  "quorum-types",
+ "serde",
  "serde_json",
  "tokio",
 ]
