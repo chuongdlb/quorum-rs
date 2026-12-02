@@ -130,3 +130,28 @@ Exclusion with real nodes (`profile/cifs/cifs-excl.sh`, output in `profile/cifs/
 Limit: with real binaries the refusal comes from the node's datadir lock, which both implementations take before opening LevelDB, so these 8 cases do not reach the LevelDB or freezer lock. Those two locks rest on the EVM agent's probe matrix (12 + 24 cases) and the mutant above, which I reproduced.
 
 Verdict: the storage blocker is fixed at ae9fc0a. On the owner's mount options the Rust node opens its database, and two nodes cannot use one datadir, in either direction or across mounts. Recovery after a crash is immediate.
+
+## E. Proposer order (byte vs EIP-55 string): audit of the two agents' evidence, 2026-12-03
+
+The condition (Lead, from the Go source): a set built by startQBFT at genesis is byte-sorted. A set loaded from a stored snapshot is sorted by the checksummed string. A network that has never restarted rotates in byte order; once every node has restarted, it rotates in string order. Production (read by the Lead): byte order `0x37 0x41 0xae 0xBF`, string order `0x37 0x41 0xBF 0xae`; the live rotation over 4,000 blocks is the string order.
+
+**Storage agent's order differential** (`crates/istanbul/tests/empty_block/order.py`, results in `scratch/storage/eb/order/matrix.jsonl`). Each case: a datadir is written by Go or Rust (init plus import of blocks 0..h of a Go chain where a fifth validator is voted in at block 150, epoch 500), then started twice by Go or Rust. The case records the validator order and proposer of the first `start new round`, and the stored `istanbul-snapshot` bytes read with Go's `db get`. My own summary of the 44 lines: the Rust restarter equals the Go restarter on every field in 22 of 22 (writer, height) pairs, at heights 0, 5, 400, 1023, 1024, 1025, 1500, 2047, 2048, 2049 and 2100. At height 0 both start in byte order and restart in string order; from height 5 on, both start in string order. The mutant matrix (`matrix-mutF.jsonl`) has a Rust restarter in byte order at height 5, where Go is in string order, so the differential detects the defect. Limit: a node started on imported data is not a live network. The live behaviour comes from the next item and from stage 1.
+
+**EVM agent's CIFS swap in the production order state** (`acceptance/cifs`, 9e3e9f4). Checked:
+- v1's datadir is the CIFS volume `evmcifs-a` (`docker volume inspect`: `type=cifs`, production options, no `nobrl`).
+- Phase 0 restarts all five nodes, and the checker finds strict string rotation over 91 blocks.
+- The phases run Go→Go, Go→Rust (c2d8513) and Rust→Go, around block 2950–3360, so above the 1024 and 2048 checkpoints: this covers the Lead's item (d).
+- Go→Rust: strict string rotation over 108 blocks, v1 sealed 22 blocks, 0 digest/justification/non-proposer lines on the five nodes.
+
+Notes on the checker (`phase.py`):
+- It checks strict consecutive rotation and ignores rounds. So the Go→Go and Rust→Go phases read "rotation=string order: False" only because one block at the restart boundary came after a round change (3055 and 3269, 10 s, by v2).
+- With a 5-validator set, strict rotation over 108 blocks implies every v1 turn was sealed at round 0.
+- n = 1 per phase; 5 validators (quorum 4) instead of production's 4 + 1 follower (quorum 3); periods 1 s / 1 s, not 10 / 60.
+
+Verdict: both are sound for what they claim. Rust takes the same proposer order as Go on every start path, and as a swapped validator in a string-order network it seals its turns at round 0. The production-shaped rehearsal (4 + 1, 10 / 60, below 1024) is stage 1 (STATUS).
+
+**My never-restarted control (stage 1, c2d8513, owner's profile).** The fresh network rotated purely in byte order: 28 blocks, no round changes. After a Go→Go restart of validator-1 (cBAd, byte position 3, string position 4), validator-1 lost all 4 of its turns. Each was round-changed: under the byte order of the other three validators the turn was cBAd's, while cBAd itself expected F1A3. That gave 4 of 12 blocks after a round change, max round 2, and "invalid PREPARE message digest" on nodes 1, 3 and 4, with no wedge. This is Go's own defect and the baseline. The same control with Rust is pending the image at 9a39c8f (the c2d8513 run stopped at the repeated-flag refusal, F-1 below).
+
+## F. Findings this round
+
+**F-1, the Rust geth refused a repeated flag** (found 2026-12-03, fixed in f5eb7df and f375cd9). clap rejected `--allow-insecure-unlock` given twice (`cannot be used multiple times`) and exited before opening anything; Go accepts repeats and the last one wins. The same held for every flag (`--nodiscover`, `--mine`, `--verbosity 3 --verbosity 4`). The chart in Quorum-Infras renders the flag twice when `account.unlock` is set (lines 279 and 297), so a helm-rendered validator would have crash-looped. The live StatefulSets (Lead, 2026-12-03) carry 31 flags with none repeated and no `--unlock` or `--password`, so production's own line would not have hit it. Stage 1 therefore uses the live line for its verdict (`LINE=live`, the default) and the chart line as a second variant (`LINE=chart`).

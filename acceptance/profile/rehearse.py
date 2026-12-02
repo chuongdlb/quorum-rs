@@ -76,6 +76,7 @@ CONTROL_MIN = float(os.environ.get("CONTROL_MIN", "8"))   # history of each neve
 SETTLE_MIN = float(os.environ.get("SETTLE_MIN", "8"))     # after restart-all, before the swaps
 OBSERVE_MIN = float(os.environ.get("OBSERVE_MIN", "6"))   # after each swap
 MIXED_MIN = float(os.environ.get("MIXED_MIN", "10"))
+MIN_HEAD = int(os.environ.get("MIN_HEAD", "0"))           # e.g. 1100: restart-all and swaps above block 1024
 NET = f"{PREFIX}-net"
 API = "admin,db,eth,debug,miner,net,shh,txpool,personal,web3,quorum,istanbul"
 os.makedirs(WORK, exist_ok=True)
@@ -216,6 +217,20 @@ geth \
 """
 
 
+# LINE=live (default): the start line of the five LIVE StatefulSets (read by the Lead 2026-12-03,
+# flag names): 31 flags, none repeated, `--txpool.lifetime 0h10m0s`, no --unlock / --password; node 2
+# also runs `geth removedb` on every start (its restore of a backup before that is not modelled).
+# LINE=chart: the chart's rendering with the unlock block, which repeats --allow-insecure-unlock
+# (what a future helm upgrade would render).
+LINE = os.environ.get("LINE", "live")
+if LINE == "live":
+    START = START.replace("--unlock $UNLOCK_ADDR --allow-insecure-unlock --password /keys/accountPassword \\\n", "")
+    START = START.replace("--emitcheckpoints \\\n", "--emitcheckpoints --txpool.lifetime 0h10m0s \\\n")
+    assert "--unlock" not in START and "--txpool.lifetime 0h10m0s" in START, START
+REMOVEDB_ALWAYS = {1} if LINE == "live" else set()
+DEDUP = False
+
+
 class Node:
     def __init__(self, i, inp, ports):
         # object names as in the owner's cluster: StatefulSet/service goquorum-node-validator-N
@@ -232,7 +247,7 @@ class Node:
         # the chart's init container, as root, before every start
         sh(["docker", "run", "--rm", "--platform", "linux/amd64", "--user", "0", "-v", f"{self.vol}:/data/quorum", HELPER,
             "sh", "-c", "chown -R 1000:1000 /data/quorum" + AZURE_PERMS])
-        script = START.replace("API", API).replace("REMOVEDB", "geth removedb --datadir /data/quorum;" if removedb else "")
+        script = START.replace("API", API).replace("REMOVEDB", "geth removedb --datadir /data/quorum;" if (removedb or self.i in REMOVEDB_ALWAYS) else "")
         sh(["docker", "run", "-d", "--platform", "linux/amd64", "--name", self.ctr, "--hostname", self.name,
             "--network", NET, "--network-alias", self.name, "--ip", self.ip,
             # The chart's per-node Service is ClusterIP, so its name resolves whether or not the pod
@@ -469,6 +484,7 @@ class Rehearsal:
         self.watch = None
         self.stream = None
         self.phase = ""
+        self.res["line"] = LINE
         by, st = val_orders()
         self.res["validator_orders"] = {"byte": by, "string": st, "differ": by != st,
                                         "checksummed": [addrorder.checksum(addr(i)) for i in VALIDATORS]}
@@ -634,6 +650,10 @@ class Rehearsal:
         t_start = time.time()
         n.start(impl, removedb=removedb)
         up = wait(lambda: n.head() is not None, 180)
+        if not up:
+            tail = n.logs().strip().splitlines()[-12:]
+            self.check(f"swap:{label}", False, {"label": label, "node": n.name, "impl": impl, "rpc_up": False, "log_tail": tail})
+            raise RuntimeError(f"{n.name} ({impl}) did not start: {tail[-3:]}")
         target = max(m.head() or 0 for m in self.others(n))
         caught = wait(lambda: (n.head() or 0) >= target, 300)
         t_caught = time.time()
@@ -814,8 +834,12 @@ def stage1(r, then_rolling=False):
     # production state: started, then every node restarted once; the rotation must be the string order
     r.phase = "production-state"
     r.network_up()
-    log(f"history {HISTORY_MIN} min with the light stream")
+    log(f"history {HISTORY_MIN} min with the light stream" + (f", then on to block {MIN_HEAD}" if MIN_HEAD else ""))
     time.sleep(HISTORY_MIN * 60)
+    if MIN_HEAD:
+        # (d) beyond the first stored checkpoint snapshot (multiples of 1024): a restart then loads
+        # that snapshot instead of the block-0 one
+        wait(lambda: min(r.heads()) >= MIN_HEAD, 6 * 3600, step=10)
     r.stream.find_contract(r.nodes[0])
     h = min(r.heads())
     r.check("history-built", h and h > 0, {"head": h, "txs_sent": r.stream.sent, "tx_errors": r.stream.errors, "contract": r.stream.contract})
