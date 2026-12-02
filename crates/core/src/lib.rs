@@ -35,15 +35,8 @@ pub mod tx_list;
 pub mod tx_noncer;
 pub mod tx_pool;
 
-// Ports of the Go `core/*_test.go` files (one module per worker, see PORTING.md).
-#[cfg(test)]
-mod blockchain_tests; // blockchain_test.go, blockchain_snapshot_test.go, bench_test.go
-#[cfg(test)]
-mod blockchain_sethead_tests; // blockchain_sethead_test.go
-#[cfg(test)]
-mod blockchain_repair_tests; // blockchain_repair_test.go
-#[cfg(test)]
-mod tx_pool_tests; // tx_pool_test.go, tx_list_test.go
+// Ports of the Go `core/*_test.go` files: blockchain_*_tests live in blockchain.rs and
+// tx_pool_tests in tx_pool.rs (they need the private fields), the rest here.
 #[cfg(test)]
 mod misc_tests; // headerchain, block_validator, state_processor, dao, genesis, chain_makers, rlp, upgrade_db, state_transition tests
 #[cfg(test)]

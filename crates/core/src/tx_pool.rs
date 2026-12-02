@@ -1661,3 +1661,7 @@ pub(crate) fn num_slots(tx: &quorum_types::Transaction) -> usize {
 pub fn get_chain_head_channle_size() -> usize {
     CHAIN_HEAD_CHAN_SIZE
 }
+
+#[cfg(test)]
+#[path = "tx_pool_tests.rs"]
+mod tx_pool_tests;

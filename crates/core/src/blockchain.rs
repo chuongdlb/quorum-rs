@@ -499,7 +499,7 @@ impl BlockChain {
         // Check the current state of the block hashes and make sure that we do not have any of
         // the bad blocks in our chain
         for hash in crate::blocks::bad_hashes() {
-            if let Some(header) = bc.get_header_by_hash(hash) {
+            if let Some(header) = bc.get_header_by_hash(&hash) {
                 // get the canonical block corresponding to the offending header's number
                 let header_by_number = bc.get_header_by_number(header.number.as_limbs()[0]);
                 // make sure the headerByNumber (if present) is in our current canonical chain
@@ -3224,3 +3224,14 @@ impl<'a> InsertIterator<'a> {
         self.index.max(0) as usize
     }
 }
+
+// Ports of the Go tests (they use the private fields of the chain).
+#[cfg(test)]
+#[path = "blockchain_tests.rs"]
+mod blockchain_tests;
+#[cfg(test)]
+#[path = "blockchain_sethead_tests.rs"]
+mod blockchain_sethead_tests;
+#[cfg(test)]
+#[path = "blockchain_repair_tests.rs"]
+mod blockchain_repair_tests;
