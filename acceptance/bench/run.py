@@ -44,9 +44,13 @@ def check_manifest(gen):
             continue
         h, rel = line.split(None, 1)
         rel = rel.strip()
-        base = INPUTS if rel.startswith("inputs/") else gen
         path = os.path.join(INPUTS, rel[len("inputs/"):]) if rel.startswith("inputs/") else os.path.join(gen, rel)
-        if not os.path.exists(path) or sha256_file(path) != h:
+        if rel.endswith("/"):
+            got = subprocess.run([sys.executable, os.path.join(ROOT, "gen_w1_mutated.py"), "--hash-only", path],
+                                 stdout=subprocess.PIPE).stdout.decode().strip()
+            if got != h:
+                bad.append(rel)
+        elif not os.path.exists(path) or sha256_file(path) != h:
             bad.append(rel)
     if bad:
         raise SystemExit(f"input manifest mismatch: {bad} (regenerate with gen_inputs.sh)")
@@ -68,7 +72,8 @@ def w1(bindir, workdir, args):
         files = files[:args.file_limit]
     procs, per_file = [], {}
     for i, rel in enumerate(files):
-        path = os.path.join(FIXTURES, "GeneralStateTests", rel)
+        # mutated copies (expected root = ff..ff) so the output carries every computed root; see gen_w1_mutated.py
+        path = os.path.join(args.gen, "w1-mutated", rel)
         t = Timed(f"f{i:03d}", [evm, "statetest", path], workdir)
         r = t.wait(timeout=1800)
         try:

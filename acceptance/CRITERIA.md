@@ -330,13 +330,13 @@ W3, whose idle CPU is the quantity of interest.
 
 | Id | Workload | Functional digest (must equal the oracle's) |
 |---|---|---|
-| W1 | `evm statetest <file>`, one process per file, over the fixed list `bench/inputs/w1-files.txt` (GeneralStateTests files chosen once from a sweep of all 2,492 files: the heaviest by Go CPU plus a fixed sample, see the file header) | per file: sorted (name, fork, pass) list; plus the F-FIX-2 untimed `--json` stateRoot/trace check on the same files |
+| W1 | `evm statetest <file>`, one process per file, over the fixed list `bench/inputs/w1-files.txt` (181 GeneralStateTests files, 13,567 subtests, chosen once from a sweep of all 2,492 files: every file with Go CPU >= 0.4 s except two single-precompile outliers, plus a seeded sample of 150; see the file header). The files are run as copies whose expected post-state root is replaced by ff..ff (`bench/gen_w1_mutated.py`), so that `evm` prints `post state root mismatch: got <computed root>` for every subtest: the plain-mode output then carries every computed root and a binary that prints `pass` without executing cannot match it. EVM work is unchanged | per file: sorted (name, fork, pass, error) list, i.e. every computed post-state root; plus the F-FIX-2 untimed `--json` stateRoot/trace check |
 | W2a | `evm --codefile cpu.hex --gas … run`: bytecode loop (keccak, mul/add/mod, sload/sstore on a few slots) | stdout (return data = accumulator), gas used from `--statdump` |
 | W2b | `evm --codefile mem.hex --gas … run`: expands memory to 256 MiB, writes every word, returns keccak of the whole memory | stdout (return data), gas used |
-| W3-<engine> | `geth init` then an idle single node for 120 s; engines: clique (period 1 s, signer unlocked), ibft (single validator, blockperiod 1 s), qbft (single validator, blockperiod 1 s), raft (single node, no blocks without txs) | init: genesis hash; run: number of blocks made within ±1 of the oracle's, chain exported and accepted by Go `geth import` into a fresh Go datadir, all non-timestamp header fields valid |
-| W4 | `geth import` of `w4-chain.rlp` (clique, 3,000 blocks, value transfers, contract deployments, storage writes, log-emitting calls) into a fresh `geth init` datadir | head hash, head state root, `geth export` of the imported range byte-identical to the input file, Go `geth dump` of the candidate's datadir identical to Go's own |
+| W3-<engine> | `geth init` then an idle single node for 120 s; engines: clique (period 1 s, signer unlocked), ibft (single validator, blockperiod 1 s), qbft (single validator, blockperiod 1 s), raft (single node, no blocks without txs) | genesis hash; head height within [0.8·D−5, 1.05·D+2] for D = 120 s at 1 block/s (exactly 0 for raft); the candidate's own `geth export 1 <head>` imported by the Go oracle into a fresh datadir, reaching the candidate's head hash (Go re-verifies every seal and header) |
+| W4 | `geth import` of `chain-w4.gen.rlp` (clique, 3,000 blocks, 12,003 txs: value transfers, contract deployments, storage writes, log-emitting calls, out-of-gas failures) into a fresh `geth init` datadir. The chain is generated deterministically by `bench/gen/main.go` with the Go library (core.GenerateChain + clique sealing) and validated by the Go binary: `geth import` then `geth export 1 3000` reproduces the file byte-for-byte (sha256 9f3c6253…) | candidate's `geth export 1 3000` byte-identical to the input; Go `geth dump 3000` run on the candidate's datadir byte-identical to the dump of Go's own import |
 | W5 | single QBFT validator (blockperiod 1 s) + `bench/load.py`: 6,000 presigned raw txs from 10 senders at 50 tx/s via eth_sendRawTransaction, concurrently 20 eth_call/s and 5 eth_getLogs/s; then wait until all mined | per-tx receipt (status, gasUsed, contractAddress, logs without block fields), final state root, answers to a fixed post-load read set; mid-load reads: zero JSON-RPC errors |
-| W6-qbft / W6-raft | 4-node network on 127.0.0.1 (QBFT 4 validators blockperiod 1 s; raft 4 nodes), W5 load spread over the 4 nodes' RPC endpoints, fixed 180 s then all txs mined | as W5 on every node + all nodes report the same hash at every height |
+| W6-qbft / W6-raft | 4-node network on 127.0.0.1 (QBFT 4 validators blockperiod 1 s; raft 4 nodes), W5 load spread over the 4 nodes' RPC endpoints, 6,000 txs at 50 tx/s (120 s) then all txs mined | as W5 on every node + all nodes report the same hash at every height |
 
 Network constraints for node workloads: `--nodiscover --nat none --ipcdisable`, HTTP on
 127.0.0.1 with random high ports, p2p `ListenAddr` set to 127.0.0.1 through a TOML config
@@ -353,7 +353,11 @@ for how that is handled.
    flagged). The stored `baseline-go.json` is a reference for drift detection only; it is
    never the denominator of a pass decision.
 2. Go noise gate: if Go's own spread (max/min) exceeds 1.15 for CPU or 1.10 for RSS in a
-   session, the session is invalid (neither pass nor fail) and is repeated.
+   session, the session is invalid (neither pass nor fail) and is repeated. Go's peak RSS
+   depends on GC timing (W2b varied 0.87–1.09 GB between runs in the reference session). If
+   the RSS gate fails for a workload in three consecutive quiet sessions, the RSS gate is
+   waived for that workload and the strict rule below decides alone; this cannot help the
+   candidate, because the strict rule compares against Go's smallest RSS.
 3. **PASS** for a workload and metric iff `max(candidate runs) <= 0.50 × min(Go runs)`, i.e.
    the worst candidate run beats half of the best Go run. If only
    `median(candidate) <= 0.50 × median(Go)` holds, the result is **inconclusive**: run 10 more

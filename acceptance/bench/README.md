@@ -34,7 +34,8 @@ The Rust binaries must be named like the Go ones (`geth`, `evm`) in their direct
 
 ## Workload definitions (summary; normative text is CRITERIA.md 2.2)
 
-* **W1** `evm statetest <file>` per file of `inputs/w1-files.txt` (181 files, 13,567 subtests).
+* **W1** `evm statetest <file>` per file of `inputs/w1-files.txt` (181 files, 13,567 subtests), run on
+  copies whose expected post-state root is set to ff..ff (`gen_w1_mutated.py`) so the output carries every computed root.
   Digest: per-file sorted (name, fork, pass, error).
 * **W2a/W2b** `evm --codefile <prog> --gas <G> --statdump run`. Digest: return data + gas used.
 * **W3-<engine>** init, then idle node for 120 s (clique/ibft/qbft make ~1 block/s, raft makes none).

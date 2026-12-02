@@ -11,13 +11,14 @@ OV=$(mktemp -d)/ov.json
 echo "{\"Replace\":{\"$GO_SRC/cmd/zzauditorgen/main.go\":\"$HERE/gen/main.go\"}}" > "$OV"
 (cd "$GO_SRC" && go run -overlay "$OV" ./cmd/zzauditorgen -out "$OUT" -w4blocks 3000 -w5txs 600)
 python3 "$HERE/gen_programs.py" "$HERE/inputs"
+python3 "$HERE/gen_w1_mutated.py" "$OUT/w1-mutated" >/dev/null
 # verify
 cd "$HERE"
 fail=0
 while read -r h rel; do
   case "$h" in \#*|"") continue;; esac
   if [[ $rel == inputs/* ]]; then p="$HERE/$rel"; else p="$OUT/$rel"; fi
-  got=$(shasum -a 256 "$p" | cut -d' ' -f1)
+  if [[ $rel == */ ]]; then got=$(python3 "$HERE/gen_w1_mutated.py" --hash-only "$p"); else got=$(shasum -a 256 "$p" | cut -d' ' -f1); fi
   if [[ $got != "$h" ]]; then echo "MISMATCH $rel"; fail=1; fi
 done < "$HERE/inputs/MANIFEST.sha256"
 [[ $fail == 0 ]] && echo "inputs OK: $OUT"
