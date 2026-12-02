@@ -257,7 +257,8 @@ def w6(bindir, workdir, args, engine):
         detail["all_mined"] = all(loadlib.wait_mined(p, txs, timeout=600) for p in ports)
         per_node = []
         for n in nodes:
-            fd, info = loadlib.functional_digest(n.http_port, txs, k)
+            fd, info = loadlib.functional_digest(n.http_port, txs, k, root_deterministic=(engine != "raft"))
+            info["state_root"] = n.rpc().call("eth_getBlockByNumber", "latest", False)["stateRoot"]
             per_node.append((fd, info))
         detail["functional"] = per_node[0][0]
         detail["functional_same_on_all_nodes"] = all(digest(x[0]) == digest(per_node[0][0]) for x in per_node)

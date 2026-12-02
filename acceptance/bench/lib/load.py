@@ -120,7 +120,7 @@ def wait_mined(port, txs, timeout=600):
     return not pending
 
 
-def functional_digest(port, txs, keys):
+def functional_digest(port, txs, keys, root_deterministic=True):
     """Digest of everything that must not depend on timing: per-tx receipts without block
     fields, final state root, contract reads, and all COUNTER logs without block fields."""
     rpc = RPC(port, timeout=120)
@@ -154,11 +154,21 @@ def functional_digest(port, txs, keys):
     logs = rpc.call("eth_getLogs", {"fromBlock": "0x0", "toBlock": "latest", "address": counter})
     # block number/hash, tx index and log index depend on block packing; drop them
     norm_logs = sorted((l["transactionHash"], l["address"], tuple(l["topics"]), l["data"]) for l in logs)
+    if not root_deterministic:
+        # storage roots of the two fixed contracts replace the state root (trie-level check that
+        # does not depend on block packing); with a deterministic root they are implied by it
+        for name in ("counter", "heavy"):
+            reads["storageHash:" + name] = rpc.call("eth_getProof", keys[name], [], "latest")["storageHash"]
+        # raft credits an ethash block reward to the minter for every block
+        # (raft/minter.go:344), so the state root depends on how txs were packed into blocks.
+        last_root = head_root = "excluded: raft block rewards depend on block count"
+    else:
+        head_root = head["stateRoot"]
     detail = {
         "missing_receipts": missing,
         "receipts_digest": digest(receipts),
         "state_root_after_last_tx": last_root,
-        "head_state_root": head["stateRoot"],
+        "head_state_root": head_root,
         "reads": reads,
         "counter_logs_digest": digest(norm_logs),
         "counter_logs": len(norm_logs),
