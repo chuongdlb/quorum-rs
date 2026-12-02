@@ -11,6 +11,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const GETH: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/geth";
@@ -35,11 +36,26 @@ pub fn geth_path() -> String {
     p
 }
 
+tokio::task_local! {
+    /// The scratch directories created by the running test body (removed when it ends).
+    static DIRS: std::cell::RefCell<Vec<PathBuf>>;
+}
+
+struct RemoveDirs(Vec<PathBuf>);
+impl Drop for RemoveDirs {
+    fn drop(&mut self) {
+        for d in &self.0 {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+}
+
 pub fn short_dir(tag: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let d = PathBuf::from(format!("/tmp/qrs-eth-{}-{}-{}", std::process::id(), tag, n));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
+    let _ = DIRS.try_with(|v| v.borrow_mut().push(d.clone()));
     d
 }
 
@@ -94,7 +110,6 @@ impl Geth {
         cmd.env("PRIVATE_CONFIG", "ignore")
             .args(["--datadir", datadir.to_str().unwrap(), "--nodiscover", "--nat", "none", "--maxpeers", "10", "--verbosity", "4"])
             .args(["--port", &port.to_string(), "--ipcpath", ipc.to_str().unwrap()])
-            .args(["--http.port", "0", "--authrpc.port", "0"])
             .args(extra)
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
@@ -103,13 +118,15 @@ impl Geth {
         watch_register(pid, "geth");
         let mut rd = BufReader::new(child.stderr.take().unwrap());
         let mut line = String::new();
+        let mut seen = String::new();
         loop {
             line.clear();
             if rd.read_line(&mut line).expect("geth stderr") == 0 {
                 let _ = child.wait();
                 watch_unregister(pid);
-                panic!("geth exited before opening IPC");
+                panic!("geth exited before opening IPC; output:\n{seen}");
             }
+            seen.push_str(&line);
             if line.contains("IPC endpoint opened") {
                 break;
             }
@@ -177,5 +194,29 @@ impl Drop for Geth {
         let _ = self.child.kill();
         let _ = self.child.wait();
         watch_unregister(self.pid);
+    }
+}
+
+/// Runs a live-interop test body on its own runtime. A failing body must not hang the test
+/// binary: after the body ends (or panics) the runtime is shut down with a timeout, abandoning
+/// blocking tasks of an un-stopped p2p server, and the panic is then propagated.
+pub fn run_test<F: std::future::Future<Output = ()>>(f: F) {
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let body = DIRS.scope(std::cell::RefCell::new(vec![]), async move {
+        // the guard removes the scratch directories (after the Go nodes of the body were dropped)
+        struct Guard;
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let dirs: Vec<PathBuf> = DIRS.with(|v| v.borrow().clone());
+                drop(RemoveDirs(dirs));
+            }
+        }
+        let _g = Guard;
+        f.await
+    });
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(body)));
+    rt.shutdown_timeout(Duration::from_secs(2));
+    if let Err(e) = r {
+        std::panic::resume_unwind(e);
     }
 }
