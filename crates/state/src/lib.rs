@@ -29,7 +29,7 @@ pub use iterator::NodeIterator;
 pub use statedb::{StateDb, EMPTY_ROOT};
 pub use quorum_snapshot as snapshot;
 pub(crate) use snapstate::SnapState;
-pub use sync::new_state_sync;
+pub use sync::{new_state_sync, StateSync};
 
 #[cfg(test)]
 mod tests;
