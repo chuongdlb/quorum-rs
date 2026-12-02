@@ -3,7 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use quorum_common::{keccak256, Hash};
+use quorum_common::Hash;
+use crate::keccak::keccak256;
 use quorum_ethdb::memorydb::MemoryDb;
 use quorum_ethdb::{KeyValueReader, KeyValueWriter};
 
@@ -64,7 +65,7 @@ impl Trie {
                     nodes.push(Node::Short(n));
                 }
                 Node::Full(n) => {
-                    tn = n.children[key[0] as usize].clone();
+                    tn = n.child(key[0] as usize);
                     key = &key[1..];
                     nodes.push(Node::Full(n));
                 }
@@ -122,7 +123,7 @@ fn get<'k>(mut tn: Option<Node>, mut key: &'k [u8], skip_resolved: bool) -> (&'k
                 }
             }
             Some(Node::Full(n)) => {
-                tn = n.children[key[0] as usize].clone();
+                tn = n.child(key[0] as usize);
                 key = &key[1..];
                 if !skip_resolved {
                     return (key, tn);
@@ -219,22 +220,28 @@ fn walk(
     resolve: &dyn Fn(&Hash) -> Result<Node, ProofError>,
 ) -> Result<End, ProofError> {
     // (keyrest, child) = get(parent, key, false)
-    let (slot, used): (&mut Option<Node>, usize) = match parent {
+    match parent {
         Node::Short(arc) => {
             if key.len() < arc.key.len() || arc.key[..] != key[..arc.key.len()] {
                 return Ok(End::NilChild);
             }
             let n = Arc::make_mut(arc);
             let used = n.key.len();
-            (&mut n.val, used)
+            walk_slot(&mut n.val, &key[used..], resolve)
         }
         Node::Full(arc) => {
             let n = Arc::make_mut(arc);
-            (&mut n.children[key[0] as usize], 1)
+            n.with_slot(key[0] as usize, |slot| walk_slot(slot, &key[1..], resolve))
         }
         other => panic!("invalid node: {:?}", other),
-    };
-    let keyrest = &key[used..];
+    }
+}
+
+fn walk_slot(
+    slot: &mut Option<Node>,
+    keyrest: &[u8],
+    resolve: &dyn Fn(&Hash) -> Result<Node, ProofError>,
+) -> Result<End, ProofError> {
     match slot {
         None => Ok(End::NilChild),
         // Already resolved
@@ -366,16 +373,16 @@ fn find_fork(
             // If the node pointed by left proof or right proof is nil, stop here and the
             // forkpoint is the fullnode.
             let (li, ri) = (left[pos] as usize, right[pos] as usize);
-            if rn.children[li].is_none() || rn.children[ri].is_none() || li != ri {
+            if !rn.is_some(li) || !rn.is_some(ri) || li != ri {
                 // unset all internal nodes in the forkpoint
                 for i in (li + 1)..ri {
-                    rn.children[i] = None;
+                    rn.set(i, None);
                 }
-                unset(&mut rn.children[li], &left[pos..], 1, false);
-                unset(&mut rn.children[ri], &right[pos..], 1, true);
+                rn.with_slot(li, |s| unset(s, &left[pos..], 1, false));
+                rn.with_slot(ri, |s| unset(s, &right[pos..], 1, true));
                 return Ok(false);
             }
-            find_fork(&mut rn.children[li], left, right, pos + 1, true)
+            rn.with_slot(li, |s| find_fork(s, left, right, pos + 1, true))
         }
         other => panic!("invalid node: {:?}", other),
     }
@@ -401,15 +408,15 @@ fn unset(slot: &mut Option<Node>, key: &[u8], pos: usize, remove_left: bool) {
             let cld = Arc::make_mut(arc);
             if remove_left {
                 for i in 0..key[pos] as usize {
-                    cld.children[i] = None;
+                    cld.set(i, None);
                 }
             } else {
                 for i in (key[pos] as usize + 1)..16 {
-                    cld.children[i] = None;
+                    cld.set(i, None);
                 }
             }
             cld.flags = NodeFlag::new_dirty();
-            unset(&mut cld.children[key[pos] as usize], key, pos + 1, remove_left);
+            cld.with_slot(key[pos] as usize, |s| unset(s, key, pos + 1, remove_left));
         }
         Some(Node::Short(arc)) => {
             let klen = arc.key.len();
@@ -458,11 +465,11 @@ fn has_right_element(node: Option<&Node>, key: &[u8]) -> bool {
         match n {
             Node::Full(rn) => {
                 for i in (key[pos] as usize + 1)..16 {
-                    if rn.children[i].is_some() {
+                    if rn.is_some(i) {
                         return true;
                     }
                 }
-                node = rn.children[key[pos] as usize].clone();
+                node = rn.child(key[pos] as usize);
                 pos += 1;
             }
             Node::Short(rn) => {

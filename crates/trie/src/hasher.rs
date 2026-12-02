@@ -6,7 +6,8 @@
 //! are identical. Hashing is sequential (the parallel mode of Go only changes timing).
 
 
-use quorum_common::{keccak256, Hash};
+use quorum_common::Hash;
+use crate::keccak::keccak256;
 
 use crate::encoding::hex_to_compact_into;
 use crate::node::{FullNode, Node, ShortNode};
@@ -158,9 +159,9 @@ impl Hasher {
 
     fn encode_full(&mut self, n: &FullNode, buf: &mut Vec<u8>) -> usize {
         for i in 0..16 {
-            self.push_child(buf, n.children[i].as_ref());
+            self.push_child(buf, n.get(i));
         }
-        match &n.children[16] {
+        match n.get(16) {
             None => buf.push(0x80),
             Some(Node::Value(v)) => push_string(buf, v),
             Some(Node::Hash(h)) => push_hash(buf, h),

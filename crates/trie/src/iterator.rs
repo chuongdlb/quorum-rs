@@ -368,8 +368,8 @@ impl NodeIter {
 /// Go `findChild`.
 fn find_child(n: &FullNode, index: isize, path: &[u8], ancestor: Hash) -> Option<(State, Vec<u8>, usize)> {
     let mut i = index.max(0) as usize;
-    while i < n.children.len() {
-        if let Some(child) = &n.children[i] {
+    while i < 17 {
+        if let Some(child) = n.get(i) {
             let hash = child.cache().0.unwrap_or(Hash::ZERO);
             let state = State { hash, node: Some(child.clone()), parent: ancestor, index: -1, pathlen: path.len() };
             let mut child_path = Vec::with_capacity(path.len() + 1);

@@ -11,7 +11,9 @@ use quorum_common::Hash;
 use crate::database::Database;
 use crate::encoding::hex_to_compact_into;
 use crate::hasher::{finish_list, push_hash, push_string, Embedded, HashRef, Hasher};
-use crate::node::Node;
+use std::sync::Arc;
+
+use crate::node::{FullNode, Node, ShortNode};
 use crate::trie::LeafCallback;
 
 /// Go `committer`.
@@ -30,7 +32,11 @@ impl<'a, 'b> Committer<'a, 'b> {
 
     /// Go `committer.Commit`: collapses the root node down into a hash node and inserts it
     /// (and all dirty nodes below it) into the database.
-    pub fn commit(&mut self, n: &Node, db: &Database) -> Hash {
+    ///
+    /// The nodes of `n` that nobody else references are consumed: they are released as soon as
+    /// they have been written to the database, which keeps the peak memory of a commit close to
+    /// the size of the trie instead of trie plus database.
+    pub fn commit(&mut self, n: &mut Node, db: &Database) -> Hash {
         match self.commit_node(n, db).0 {
             HashRef::Hash(h) => h,
             HashRef::Embedded(_) => panic!("root node is not hashed"),
@@ -39,7 +45,7 @@ impl<'a, 'b> Committer<'a, 'b> {
 
     /// Go `committer.commit`: returns the reference a parent embeds for the node together with
     /// Go's size estimate of the (collapsed) node.
-    fn commit_node(&mut self, n: &Node, db: &Database) -> (HashRef, usize) {
+    fn commit_node(&mut self, n: &mut Node, db: &Database) -> (HashRef, usize) {
         // if this path is clean, use available cached data
         let (hash, dirty) = n.cache();
         if let Some(h) = hash {
@@ -49,7 +55,13 @@ impl<'a, 'b> Committer<'a, 'b> {
         }
         // Commit children, then parent, and remove the dirty flag.
         match n {
-            Node::Short(s) => {
+            Node::Short(arc) => {
+                // an unshared node hands its child over; a shared one lends a reference
+                let mut child = match Arc::get_mut(arc) {
+                    Some(sm) if matches!(sm.val, Some(Node::Full(_))) => sm.val.take(),
+                    _ => None,
+                };
+                let s: &ShortNode = &*arc;
                 let mut buf = self.hasher.take();
                 let mut compact = Vec::with_capacity(s.key.len() / 2 + 1);
                 hex_to_compact_into(&s.key, &mut compact);
@@ -57,8 +69,14 @@ impl<'a, 'b> Committer<'a, 'b> {
                 let val_size = match &s.val {
                     // If the child is fullnode, recursively commit. Otherwise it can only be
                     // hashNode or valueNode.
+                    Some(Node::Full(_)) | None if child.is_some() => {
+                        let (r, size) = self.commit_node(child.as_mut().unwrap(), db);
+                        push_ref(&mut buf, &r);
+                        size
+                    }
                     Some(c @ Node::Full(_)) => {
-                        let (r, size) = self.commit_node(c, db);
+                        let mut c = c.clone();
+                        let (r, size) = self.commit_node(&mut c, db);
                         push_ref(&mut buf, &r);
                         size
                     }
@@ -86,18 +104,24 @@ impl<'a, 'b> Committer<'a, 'b> {
                 };
                 let size = 3 + compact.len() + val_size;
                 let start = finish_list(&mut buf);
-                let out = self.store(n, hash, &buf[start..], size, db);
+                let out = self.store(&*n, hash, &buf[start..], size, db);
                 self.hasher.give(buf);
                 // A parent only sees the hash node (Go `estimateSize(hashNode)`) of a stored
                 // child; an embedded child is estimated recursively.
                 let reported = if matches!(out, HashRef::Hash(_)) { HASH_NODE_SIZE } else { size };
                 (out, reported)
             }
-            Node::Full(f) => {
+            Node::Full(arc) => {
+                // an unshared node hands its children over, a shared one lends references
+                let mut kids = match Arc::get_mut(arc) {
+                    Some(fm) => fm.take_children(),
+                    None => arc.clone_children(),
+                };
+                let f: &FullNode = &*arc;
                 let mut buf = self.hasher.take();
                 let mut size = 3;
-                for child in f.children.iter().take(16) {
-                    match child {
+                for i in 0..16 {
+                    match kids[i].as_mut() {
                         None => {
                             buf.push(0x80);
                             size += 1;
@@ -118,18 +142,20 @@ impl<'a, 'b> Committer<'a, 'b> {
                             let (r, s) = self.commit_node(c, db);
                             push_ref(&mut buf, &r);
                             size += s;
+                            // release the committed subtree right away
+                            kids[i] = None;
                         }
                     }
                 }
                 // For the 17th child, it's possible the type is valuenode.
-                match &f.children[16] {
+                match f.get(16) {
                     None => buf.push(0x80),
                     Some(Node::Value(v)) => push_string(&mut buf, v),
                     Some(Node::Hash(h)) => push_hash(&mut buf, h),
                     Some(_) => panic!("invalid 17th child of a full node"),
                 }
                 let start = finish_list(&mut buf);
-                let out = self.store(n, hash, &buf[start..], size, db);
+                let out = self.store(&*n, hash, &buf[start..], size, db);
                 self.hasher.give(buf);
                 // A parent only sees the hash node (Go `estimateSize(hashNode)`) of a stored
                 // child; an embedded child is estimated recursively.
@@ -164,7 +190,7 @@ impl<'a, 'b> Committer<'a, 'b> {
                 Node::Full(f) => {
                     // For children in range [0, 15], it's impossible to contain valuenode.
                     // Only check the 17th child.
-                    if let Some(Node::Value(v)) = &f.children[16] {
+                    if let Some(Node::Value(v)) = f.get(16) {
                         let _ = cb(&[], &[], v, hash);
                     }
                 }

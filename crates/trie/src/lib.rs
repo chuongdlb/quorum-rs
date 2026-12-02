@@ -2,10 +2,12 @@
 
 mod committer;
 mod database;
+mod dirties;
 mod encoding;
 mod errors;
 mod fastcache;
 mod hasher;
+mod keccak;
 mod iterator;
 mod node;
 mod proof;

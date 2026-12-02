@@ -4,8 +4,8 @@
 //! order, `get` of a missing key fails with `"not found"` and any use after `close`
 //! fails with `"database closed"`.
 
-use std::collections::BTreeMap;
-use std::ops::Bound;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::batch::{Batch, Batcher};
@@ -16,7 +16,36 @@ use crate::iterator::{DbIterator, Iteratee};
 const ERR_CLOSED: &str = "database closed";
 const ERR_NOT_FOUND: &str = "not found";
 
-type Map = BTreeMap<Vec<u8>, Arc<[u8]>>;
+/// A fast non-cryptographic hasher (keys are mostly 32 byte hashes): a Go map is a hash map as
+/// well, and iteration sorts the keys at iterator creation like Go's `memorydb`.
+#[derive(Default)]
+pub(crate) struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = self.0 ^ 0x9e3779b97f4a7c15;
+        let mut chunks = bytes.chunks_exact(8);
+        for c in &mut chunks {
+            h = (h ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(0xff51afd7ed558ccd);
+            h ^= h >> 32;
+        }
+        let rem = chunks.remainder();
+        if !rem.is_empty() {
+            let mut b = [0u8; 8];
+            b[..rem.len()].copy_from_slice(rem);
+            h = (h ^ u64::from_le_bytes(b) ^ ((rem.len() as u64) << 56)).wrapping_mul(0xff51afd7ed558ccd);
+            h ^= h >> 32;
+        }
+        self.0 = h.wrapping_mul(0xc4ceb9fe1a85ec53);
+    }
+    fn write_u8(&mut self, _: u8) {}
+    fn write_usize(&mut self, _: usize) {}
+}
+
+type Map = HashMap<Box<[u8]>, Arc<[u8]>, BuildHasherDefault<KeyHasher>>;
 
 /// Go `memorydb.Database`. Cloning yields another handle to the same store.
 #[derive(Clone, Default)]
@@ -27,12 +56,12 @@ pub struct MemoryDb {
 impl MemoryDb {
     /// Go `memorydb.New`.
     pub fn new() -> MemoryDb {
-        MemoryDb { db: Arc::new(RwLock::new(Some(Map::new()))) }
+        MemoryDb { db: Arc::new(RwLock::new(Some(Map::default()))) }
     }
 
-    /// Go `memorydb.NewWithCap` (the capacity hint is meaningless for a B-tree).
-    pub fn with_cap(_size: usize) -> MemoryDb {
-        MemoryDb::new()
+    /// Go `memorydb.NewWithCap`.
+    pub fn with_cap(size: usize) -> MemoryDb {
+        MemoryDb { db: Arc::new(RwLock::new(Some(Map::with_capacity_and_hasher(size, Default::default())))) }
     }
 
     /// Go `Database.Len`: the number of items stored (0 once closed).
@@ -66,7 +95,7 @@ impl KeyValueWriter for MemoryDb {
         match &mut *self.db.write().unwrap() {
             None => Err(Error::Closed(ERR_CLOSED)),
             Some(m) => {
-                m.insert(key.to_vec(), Arc::from(value));
+                m.insert(key.into(), Arc::from(value));
                 Ok(())
             }
         }
@@ -114,17 +143,15 @@ impl Iteratee for MemoryDb {
         let mut st = Vec::with_capacity(prefix.len() + start.len());
         st.extend_from_slice(prefix);
         st.extend_from_slice(start);
-        let mut items = Vec::new();
+        let mut items: Vec<(Vec<u8>, Arc<[u8]>)> = Vec::new();
         if let Some(m) = &*self.db.read().unwrap() {
-            for (k, v) in m.range::<[u8], _>((Bound::Included(&st[..]), Bound::Unbounded)) {
-                if !k.starts_with(prefix) {
-                    // keys are sorted: once past the prefix range nothing more matches
-                    // (keys >= st within the prefix are contiguous)
-                    break;
+            for (k, v) in m.iter() {
+                if k.starts_with(prefix) && k[..] >= st[..] {
+                    items.push((k.to_vec(), v.clone()));
                 }
-                items.push((k.clone(), v.clone()));
             }
         }
+        items.sort_by(|a, b| a.0.cmp(&b.0));
         Box::new(MemIterator { items, pos: 0, inited: false })
     }
 }
@@ -204,9 +231,9 @@ impl Batch for MemBatch {
         let m = guard.as_mut().ok_or(Error::Closed(ERR_CLOSED))?;
         for (k, v, del) in &b.writes {
             if *del {
-                m.remove(k);
+                m.remove(&k[..]);
             } else {
-                m.insert(k.clone(), Arc::from(&v[..]));
+                m.insert(k[..].into(), Arc::from(&v[..]));
             }
         }
         Ok(())

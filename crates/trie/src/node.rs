@@ -42,12 +42,143 @@ impl NodeFlag {
     }
 }
 
-/// Go `fullNode`.
+/// Go `fullNode`: 17 child slots (16 nibbles plus the value slot). Only the occupied slots are
+/// stored: a bitmap of the occupied indices and the children in index order. Almost every full
+/// node of a state trie has far fewer than 17 children, so this is several times smaller than
+/// an array of 17 optional nodes.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FullNode {
-    /// Actual trie node data to encode/decode
-    pub children: [Option<Node>; 17],
+    mask: u32,
+    kids: Vec<Node>,
     pub flags: NodeFlag,
+}
+
+impl FullNode {
+    pub fn new(flags: NodeFlag) -> FullNode {
+        FullNode { mask: 0, kids: Vec::new(), flags }
+    }
+
+    #[inline]
+    fn pos(&self, i: usize) -> usize {
+        (self.mask & ((1u32 << i) - 1)).count_ones() as usize
+    }
+
+    /// The child in slot `i`.
+    #[inline]
+    pub fn get(&self, i: usize) -> Option<&Node> {
+        if self.mask & (1 << i) == 0 {
+            None
+        } else {
+            Some(&self.kids[self.pos(i)])
+        }
+    }
+
+    /// The child in slot `i` (cloned: a reference count increment).
+    #[inline]
+    pub fn child(&self, i: usize) -> Option<Node> {
+        self.get(i).cloned()
+    }
+
+    #[inline]
+    pub fn is_some(&self, i: usize) -> bool {
+        self.mask & (1 << i) != 0
+    }
+
+    /// Sets slot `i`.
+    pub fn set(&mut self, i: usize, n: Option<Node>) {
+        let has = self.mask & (1 << i) != 0;
+        match (has, n) {
+            (true, Some(n)) => {
+                let p = self.pos(i);
+                self.kids[p] = n;
+            }
+            (true, None) => {
+                let p = self.pos(i);
+                self.kids.remove(p);
+                self.mask &= !(1 << i);
+            }
+            (false, Some(n)) => {
+                let p = self.pos(i);
+                self.kids.reserve_exact(1);
+                self.kids.insert(p, n);
+                self.mask |= 1 << i;
+            }
+            (false, None) => {}
+        }
+    }
+
+    /// Removes and returns the child in slot `i`.
+    pub fn take(&mut self, i: usize) -> Option<Node> {
+        if self.mask & (1 << i) == 0 {
+            return None;
+        }
+        let p = self.pos(i);
+        self.mask &= !(1 << i);
+        Some(self.kids.remove(p))
+    }
+
+    /// Mutable access to an occupied slot.
+    #[inline]
+    pub fn get_mut(&mut self, i: usize) -> Option<&mut Node> {
+        if self.mask & (1 << i) == 0 {
+            None
+        } else {
+            let p = self.pos(i);
+            Some(&mut self.kids[p])
+        }
+    }
+
+    /// Runs `f` on the (possibly empty) slot `i` and stores the result back.
+    pub fn with_slot<R>(&mut self, i: usize, f: impl FnOnce(&mut Option<Node>) -> R) -> R {
+        let mut slot = self.take(i);
+        let r = f(&mut slot);
+        self.set(i, slot);
+        r
+    }
+
+    /// Moves the children in slots 0..16 out of the node (slot 16 stays).
+    pub fn take_children(&mut self) -> [Option<Node>; 16] {
+        let mut out: [Option<Node>; 16] = Default::default();
+        let mut m = self.mask & 0xffff;
+        let mut kids = std::mem::take(&mut self.kids);
+        let has16 = self.mask & (1 << 16) != 0;
+        let last = if has16 { kids.pop() } else { None };
+        for (i, k) in (0..16).filter(|i| m & (1 << i) != 0).zip(kids) {
+            out[i] = Some(k);
+        }
+        m = 0;
+        if let Some(l) = last {
+            self.kids.push(l);
+            m = 1 << 16;
+        }
+        self.mask = m;
+        out
+    }
+
+    /// Clones the children in slots 0..16.
+    pub fn clone_children(&self) -> [Option<Node>; 16] {
+        let mut out: [Option<Node>; 16] = Default::default();
+        for (i, k) in self.iter() {
+            if i < 16 {
+                out[i] = Some(k.clone());
+            }
+        }
+        out
+    }
+
+    /// Occupied slots in index order.
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &Node)> + '_ {
+        let mut m = self.mask;
+        let mut k = self.kids.iter();
+        std::iter::from_fn(move || {
+            if m == 0 {
+                return None;
+            }
+            let i = m.trailing_zeros() as usize;
+            m &= m - 1;
+            Some((i, k.next().unwrap()))
+        })
+    }
 }
 
 /// Go `shortNode`.
@@ -110,8 +241,8 @@ impl Node {
 impl FullNode {
     pub fn fstring(&self, ind: &str) -> String {
         let mut resp = format!("[\n{}  ", ind);
-        for (i, node) in self.children.iter().enumerate() {
-            match node {
+        for i in 0..17 {
+            match self.get(i) {
                 None => resp += &format!("{}: <nil> ", INDICES[i]),
                 Some(n) => resp += &format!("{}: {}", INDICES[i], n.fstring(&format!("{}  ", ind))),
             }
@@ -199,15 +330,18 @@ fn decode_short(hash: Option<&Hash>, elems: &[u8]) -> Result<Node, DecodeError> 
 }
 
 fn decode_full(hash: Option<&Hash>, mut elems: &[u8]) -> Result<Node, DecodeError> {
-    let mut n = FullNode { children: Default::default(), flags: NodeFlag::clean(hash.copied()) };
+    let mut n = FullNode::new(NodeFlag::clean(hash.copied()));
     for i in 0..16 {
         let (cld, rest) = decode_ref(elems).map_err(|e| e.wrap(format!("[{}]", i)))?;
-        n.children[i] = cld;
+        if cld.is_some() {
+            n.kids.push(cld.unwrap());
+            n.mask |= 1 << i;
+        }
         elems = rest;
     }
     let (val, _) = split_string(elems).map_err(|e| DecodeError::plain(e.to_string()))?;
     if !val.is_empty() {
-        n.children[16] = Some(Node::new_value(val));
+        n.set(16, Some(Node::new_value(val)));
     }
     Ok(Node::Full(Arc::new(n)))
 }

@@ -11,7 +11,24 @@ quorum-ethdb = { path = "../ethdb" }
 tiny-keccak.workspace = true
 hex.workspace = true
 snap = "1"
+hashbrown = { version = "0.15", default-features = false }
 
 [dev-dependencies]
 serde_json.workspace = true
 hex.workspace = true
+
+[dependencies.mimalloc]
+version = "0.1"
+optional = true
+default-features = false
+
+[target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
+keccak-asm = { version = "0.1", optional = true }
+
+[features]
+default = ["asm-keccak"]
+# Keccak-256 through assembly kernels (measured faster than tiny-keccak, see src/keccak.rs)
+asm-keccak = ["dep:keccak-asm"]
+mimalloc = ["dep:mimalloc"]
+# counting global allocator in examples/trie_bench.rs (live/peak heap per phase)
+count-alloc = []

@@ -394,7 +394,7 @@ impl TrieSync {
             }
             Node::Full(node) => {
                 for i in 0..17 {
-                    if let Some(c) = &node.children[i] {
+                    if let Some(c) = node.get(i) {
                         let mut path = req.path.clone();
                         path.push(i as u8);
                         children.push(Child { path, node: Some(c.clone()) });

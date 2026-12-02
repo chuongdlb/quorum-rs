@@ -20,6 +20,7 @@ use quorum_ethdb::rawdb;
 use quorum_ethdb::{Batch, KeyValueStore, KeyValueWriter, IDEAL_BATCH_SIZE};
 use quorum_rlp::{count_values, split, split_list, split_string, Kind};
 
+use crate::dirties::{Dirties, NIL};
 use crate::fastcache::FastCache;
 use crate::node::{must_decode_node, Node};
 
@@ -76,17 +77,17 @@ pub struct Config {
 /// database write layer.
 pub(crate) struct CachedNode {
     /// RLP of the collapsed trie node
-    blob: Box<[u8]>,
+    pub(crate) blob: Box<[u8]>,
     /// Byte size of the useful cached data (Go `uint16`, estimated)
     size: u16,
     /// Number of live nodes referencing this one
     parents: u32,
     /// External children referenced by this node
     children: Option<Box<HashMapH<u16>>>,
-    /// Previous node in the flush-list
-    flush_prev: Hash,
+    /// Previous node in the flush-list (slot number, `NIL` for none)
+    flush_prev: u32,
     /// Next node in the flush-list
-    flush_next: Hash,
+    flush_next: u32,
 }
 
 impl CachedNode {
@@ -148,14 +149,22 @@ fn gather_ref(b: &[u8], f: &mut dyn FnMut(Hash)) {
     }
 }
 
+impl Inner {
+    /// Gives memory of the dirty node table back after most of its nodes were flushed (Go maps
+    /// never shrink, but a Go process also does not keep a table of a million empty slots).
+    fn shrink(&mut self) {
+        self.dirties.shrink();
+    }
+}
+
 /// Mutable state of the database, protected by `Database::inner` (Go `db.lock`).
 pub(crate) struct Inner {
     /// Data and references relationships of dirty trie nodes (zero hash is the meta root)
-    pub(crate) dirties: HashMapH<CachedNode>,
-    /// Oldest tracked node, flush-list head
-    oldest: Hash,
+    pub(crate) dirties: Dirties,
+    /// Oldest tracked node, flush-list head (slot number)
+    oldest: u32,
     /// Newest tracked node, flush-list tail
-    newest: Hash,
+    newest: u32,
     /// Preimages of nodes from the secure trie
     preimages: Option<HashMap<Hash, Vec<u8>>>,
 
@@ -219,7 +228,7 @@ impl Database {
                 });
             }
         }
-        let mut dirties: HashMapH<CachedNode> = HashMapH::default();
+        let mut dirties = Dirties::new();
         dirties.insert(
             Hash::ZERO,
             CachedNode {
@@ -227,8 +236,8 @@ impl Database {
                 size: 0,
                 parents: 0,
                 children: Some(Box::new(HashMapH::default())),
-                flush_prev: Hash::ZERO,
-                flush_next: Hash::ZERO,
+                flush_prev: NIL,
+                flush_next: NIL,
             },
         );
         let preimages = if config.map_or(true, |c| c.preimages) { Some(HashMap::new()) } else { None };
@@ -237,8 +246,8 @@ impl Database {
             cleans,
             inner: RwLock::new(Inner {
                 dirties,
-                oldest: Hash::ZERO,
-                newest: Hash::ZERO,
+                oldest: NIL,
+                newest: NIL,
                 preimages,
                 gctime: Duration::ZERO,
                 gcnodes: 0,
@@ -273,7 +282,7 @@ impl Database {
             parents: 0,
             children: None,
             flush_prev: g.newest,
-            flush_next: Hash::ZERO,
+            flush_next: NIL,
         };
         let mut kids: Vec<Hash> = Vec::new();
         gather_children(&entry.blob, &mut |h| kids.push(h));
@@ -283,15 +292,15 @@ impl Database {
             }
         }
         let esize = entry.size;
-        g.dirties.insert(hash, entry);
+        let idx = g.dirties.insert_idx(hash, entry);
         // Update the flush-list endpoints
-        if g.oldest == Hash::ZERO {
-            g.oldest = hash;
-            g.newest = hash;
+        if g.oldest == NIL {
+            g.oldest = idx;
+            g.newest = idx;
         } else {
             let newest = g.newest;
-            g.dirties.get_mut(&newest).unwrap().flush_next = hash;
-            g.newest = hash;
+            g.dirties.at_mut(newest).flush_next = idx;
+            g.newest = idx;
         }
         g.dirties_size += (HASH_LENGTH + esize as usize) as f64;
     }
@@ -470,7 +479,8 @@ impl Database {
             }
         }
         // If the child does not exist, it's a previously committed node.
-        let Some(node) = g.dirties.get_mut(&child) else { return };
+        let Some(cidx) = g.dirties.idx(&child) else { return };
+        let node = g.dirties.at_mut(cidx);
         // If there are no more references to the child, delete it and cascade
         if node.parents > 0 {
             // This is a special cornercase where a node loaded from disk (i.e. not in the
@@ -480,28 +490,40 @@ impl Database {
             node.parents -= 1;
         }
         if node.parents == 0 {
-            let (flush_prev, flush_next) = (node.flush_prev, node.flush_next);
-            // Remove the node from the flush-list
-            if child == g.oldest {
-                g.oldest = flush_next;
-                g.dirties.get_mut(&flush_next).unwrap().flush_prev = Hash::ZERO;
-            } else if child == g.newest {
-                g.newest = flush_prev;
-                g.dirties.get_mut(&flush_prev).unwrap().flush_next = Hash::ZERO;
-            } else {
-                g.dirties.get_mut(&flush_prev).unwrap().flush_next = flush_next;
-                g.dirties.get_mut(&flush_next).unwrap().flush_prev = flush_prev;
-            }
+            Self::unlink(g, cidx);
             // Dereference all children and delete the node
-            let kids = g.dirties[&child].children_list();
+            let kids = g.dirties.at(cidx).children_list();
             for hash in kids {
                 Self::dereference_inner(g, hash, child);
             }
-            let node = g.dirties.remove(&child).unwrap();
+            let node = g.dirties.remove_at(cidx);
             g.dirties_size -= (HASH_LENGTH + node.size as usize) as f64;
             if node.children.is_some() {
                 g.children_size -= CACHED_NODE_CHILDREN_SIZE as f64;
             }
+        }
+    }
+
+    /// Removes a node from the flush-list (the corresponding code of Go `dereference` and
+    /// `cleaner.Put`).
+    fn unlink(g: &mut Inner, idx: u32) {
+        let (flush_prev, flush_next) = {
+            let n = g.dirties.at(idx);
+            (n.flush_prev, n.flush_next)
+        };
+        if idx == g.oldest {
+            g.oldest = flush_next;
+            if flush_next != NIL {
+                g.dirties.at_mut(flush_next).flush_prev = NIL;
+            }
+        } else if idx == g.newest {
+            g.newest = flush_prev;
+            if flush_prev != NIL {
+                g.dirties.at_mut(flush_prev).flush_next = NIL;
+            }
+        } else {
+            g.dirties.at_mut(flush_prev).flush_next = flush_next;
+            g.dirties.at_mut(flush_next).flush_prev = flush_prev;
         }
     }
 
@@ -550,10 +572,10 @@ impl Database {
         {
             let g = self.inner.read().unwrap();
             oldest = g.oldest;
-            while size > limit && oldest != Hash::ZERO {
+            while size > limit && oldest != NIL {
                 // Fetch the oldest referenced node and push into the batch
-                let node = &g.dirties[&oldest];
-                rawdb::write_trie_node(&*batch, &oldest, &node.blob);
+                let node = g.dirties.at(oldest);
+                rawdb::write_trie_node(&*batch, &g.dirties.hash_at(oldest), &node.blob);
 
                 // If we exceeded the ideal batch size, commit and reset
                 if batch.value_size() >= IDEAL_BATCH_SIZE {
@@ -592,7 +614,7 @@ impl Database {
             }
         }
         while g.oldest != oldest {
-            let node = g.dirties.remove(&g.oldest).expect("flush list node missing");
+            let node = g.dirties.remove_at(g.oldest);
             g.oldest = node.flush_next;
 
             g.dirties_size -= (HASH_LENGTH + node.size as usize) as f64;
@@ -600,13 +622,14 @@ impl Database {
                 g.children_size -= (CACHED_NODE_CHILDREN_SIZE + ch.len() * (HASH_LENGTH + 2)) as f64;
             }
         }
-        if g.oldest != Hash::ZERO {
+        if g.oldest != NIL {
             let o = g.oldest;
-            g.dirties.get_mut(&o).unwrap().flush_prev = Hash::ZERO;
+            g.dirties.at_mut(o).flush_prev = NIL;
         }
         g.flushnodes += (nodes - g.dirties.len()) as u64;
         g.flushsize += storage - g.dirties_size;
         g.flushtime += start.elapsed();
+        g.shrink();
         Ok(())
     }
 
@@ -658,6 +681,7 @@ impl Database {
         self.replay_cleaner(&mut g, &*batch);
         batch.reset();
 
+        g.shrink();
         // Reset the storage counters and bumped metrics
         if g.preimages.is_some() {
             g.preimages = Some(HashMap::new());
@@ -687,18 +711,22 @@ impl Database {
         callback: &mut Option<&mut dyn FnMut(Hash)>,
     ) -> Result<(), quorum_ethdb::Error> {
         // If the node does not exist, it's a previously committed node
-        let (kids, blob) = {
+        let kids = {
             let g = self.inner.read().unwrap();
             match g.dirties.get(&hash) {
                 None => return Ok(()),
-                Some(n) => (n.children_list(), n.blob.clone()),
+                Some(n) => n.children_list(),
             }
         };
         for child in kids {
             self.commit_inner(child, batch, callback)?;
         }
         // If we've reached an optimal batch size, commit and start over
-        rawdb::write_trie_node(batch, &hash, &blob);
+        {
+            let g = self.inner.read().unwrap();
+            let Some(n) = g.dirties.get(&hash) else { return Ok(()) };
+            rawdb::write_trie_node(batch, &hash, &n.blob);
+        }
         if let Some(cb) = callback.as_mut() {
             cb(hash);
         }
@@ -788,21 +816,11 @@ impl KeyValueWriter for Cleaner<'_> {
         let mut guard = self.inner.borrow_mut();
         let g: &mut Inner = &mut guard;
         // If the node does not exist, we're done on this path
-        let Some(node) = g.dirties.get(&hash) else { return Ok(()) };
-        let (flush_prev, flush_next) = (node.flush_prev, node.flush_next);
+        let Some(idx) = g.dirties.idx(&hash) else { return Ok(()) };
         // Node still exists, remove it from the flush-list
-        if hash == g.oldest {
-            g.oldest = flush_next;
-            g.dirties.get_mut(&flush_next).unwrap().flush_prev = Hash::ZERO;
-        } else if hash == g.newest {
-            g.newest = flush_prev;
-            g.dirties.get_mut(&flush_prev).unwrap().flush_next = Hash::ZERO;
-        } else {
-            g.dirties.get_mut(&flush_prev).unwrap().flush_next = flush_next;
-            g.dirties.get_mut(&flush_next).unwrap().flush_prev = flush_prev;
-        }
+        Database::unlink(g, idx);
         // Remove the node from the dirty cache
-        let node = g.dirties.remove(&hash).unwrap();
+        let node = g.dirties.remove_at(idx);
         g.dirties_size -= (HASH_LENGTH + node.size as usize) as f64;
         if let Some(ch) = &node.children {
             // (sic) Go subtracts the children bytes from dirtiesSize here, not childrenSize.

@@ -1,6 +1,47 @@
 //! CPU / RSS comparison workload mirroring `tests/oracle/bench/main.go`.
 //! usage: bench <n>
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
+
+/// Counts live heap bytes and the peak (reported with BENCH_PHASES=1).
+struct Counting;
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
+static ALLOCS: AtomicUsize = AtomicUsize::new(0);
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let p = System.alloc(l);
+        if !p.is_null() {
+            let live = LIVE.fetch_add(l.size(), Relaxed) + l.size();
+            PEAK.fetch_max(live, Relaxed);
+            ALLOCS.fetch_add(1, Relaxed);
+        }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        LIVE.fetch_sub(l.size(), Relaxed);
+        System.dealloc(p, l)
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        let q = System.realloc(p, l, new);
+        if !q.is_null() {
+            if new >= l.size() {
+                let live = LIVE.fetch_add(new - l.size(), Relaxed) + new - l.size();
+                PEAK.fetch_max(live, Relaxed);
+            } else {
+                LIVE.fetch_sub(l.size() - new, Relaxed);
+            }
+            ALLOCS.fetch_add(1, Relaxed);
+        }
+        q
+    }
+}
+#[cfg_attr(feature = "count-alloc", global_allocator)]
+static A: Counting = Counting;
+#[cfg(all(feature = "mimalloc", not(feature = "count-alloc")))]
+#[global_allocator]
+static M: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use quorum_common::{keccak256, Hash};
 use quorum_ethdb::memorydb::MemoryDb;
@@ -24,7 +65,7 @@ fn value(i: u64) -> Vec<u8> {
 fn lap(t: &mut std::time::Instant, what: &str) {
     if std::env::var("BENCH_PHASES").is_ok() {
         let rss = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-        eprintln!("{what:>10}: {:?}  rss={rss}KB", t.elapsed());
+        eprintln!("{what:>10}: {:?}  rss={rss}KB  live={}MB peak={}MB allocs={}", t.elapsed(), LIVE.load(Relaxed) >> 20, PEAK.load(Relaxed) >> 20, ALLOCS.load(Relaxed));
     }
     *t = std::time::Instant::now();
 }

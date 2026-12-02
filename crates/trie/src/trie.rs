@@ -163,10 +163,10 @@ impl Trie {
             }
             Some(Node::Full(n)) => {
                 let idx = key[pos] as usize;
-                let (value, newnode, did_resolve) = self.try_get_inner(&n.children[idx], key, pos + 1)?;
+                let (value, newnode, did_resolve) = self.try_get_inner(&n.child(idx), key, pos + 1)?;
                 if did_resolve {
                     let mut c = (**n).clone();
-                    c.children[idx] = newnode;
+                    c.set(idx, newnode);
                     return Ok((value, Some(Node::Full(Arc::new(c))), true));
                 }
                 Ok((value, orig.clone(), false))
@@ -239,10 +239,10 @@ impl Trie {
             }
             Some(Node::Full(n)) => {
                 let idx = path[pos] as usize;
-                let (item, newnode, resolved) = self.try_get_node_inner(&n.children[idx], path, pos + 1)?;
+                let (item, newnode, resolved) = self.try_get_node_inner(&n.child(idx), path, pos + 1)?;
                 if resolved > 0 {
                     let mut c = (**n).clone();
-                    c.children[idx] = newnode;
+                    c.set(idx, newnode);
                     return Ok((item, Some(Node::Full(Arc::new(c))), resolved));
                 }
                 Ok((item, orig.clone(), resolved))
@@ -271,8 +271,10 @@ impl Trie {
         self.unhashed += 1;
         let k = keybytes_to_hex(key);
         if !value.is_empty() {
-            let (_, n) = self.insert(&self.root, &mut Vec::new(), &k, &Some(Node::new_value(value)))?;
-            self.root = n;
+            let mut root = self.root.take();
+            let r = self.insert(&mut root, &mut Vec::new(), &k, &Some(Node::new_value(value)));
+            self.root = root;
+            r?;
         } else {
             let (_, n) = self.delete(&self.root, &mut Vec::new(), &k)?;
             self.root = n;
@@ -280,19 +282,22 @@ impl Trie {
         Ok(())
     }
 
-    fn insert(
-        &self,
-        n: &Option<Node>,
-        prefix: &mut Vec<u8>,
-        key: &[u8],
-        value: &Option<Node>,
-    ) -> Res<(bool, Option<Node>)> {
+    /// Go `insert`, in place: inserts `value` under `key` into the subtrie `n` and returns whether
+    /// the subtrie changed. Go builds a new node for every node on the path (its nodes are
+    /// shared with committed tries and iterators). Nodes nobody else references are modified in
+    /// place here, which yields the same trie and cached state (a modified node loses its
+    /// cached hash and is marked dirty) without the copy; shared nodes are copied as in Go. On
+    /// error the trie is unchanged.
+    fn insert(&self, n: &mut Option<Node>, prefix: &mut Vec<u8>, key: &[u8], value: &Option<Node>) -> Res<bool> {
         if key.is_empty() {
             if let Some(Node::Value(v)) = n {
                 let Some(Node::Value(nv)) = value else { panic!("interface conversion: node is not valueNode") };
-                return Ok((v[..] != nv[..], value.clone()));
+                if v[..] == nv[..] {
+                    return Ok(false);
+                }
             }
-            return Ok((true, value.clone()));
+            *n = value.clone();
+            return Ok(true);
         }
         match n {
             Some(Node::Short(sn)) => {
@@ -301,78 +306,89 @@ impl Trie {
                 if matchlen == sn.key.len() {
                     let plen = prefix.len();
                     prefix.extend_from_slice(&key[..matchlen]);
-                    let r = self.insert(&sn.val, prefix, &key[matchlen..], value);
+                    let r = if let Some(sm) = Arc::get_mut(sn) {
+                        let r = self.insert(&mut sm.val, prefix, &key[matchlen..], value);
+                        if let Ok(true) = r {
+                            sm.flags = NodeFlag::new_dirty();
+                        }
+                        r
+                    } else {
+                        let mut val = sn.val.clone();
+                        let r = self.insert(&mut val, prefix, &key[matchlen..], value);
+                        if let Ok(true) = r {
+                            *sn = Arc::new(ShortNode { key: sn.key.clone(), val, flags: NodeFlag::new_dirty() });
+                        }
+                        r
+                    };
                     prefix.truncate(plen);
-                    let (dirty, nn) = r?;
-                    if !dirty {
-                        return Ok((false, n.clone()));
-                    }
-                    return Ok((
-                        true,
-                        Some(Node::Short(Arc::new(ShortNode {
-                            key: sn.key.clone(),
-                            val: nn,
-                            flags: NodeFlag::new_dirty(),
-                        }))),
-                    ));
+                    return r;
                 }
                 // Otherwise branch out at the index where they differ.
-                let mut branch = FullNode { children: Default::default(), flags: NodeFlag::new_dirty() };
+                let mut branch = FullNode::new(NodeFlag::new_dirty());
                 let plen = prefix.len();
                 prefix.extend_from_slice(&sn.key[..matchlen + 1]);
-                let r = self.insert(&None, prefix, &sn.key[matchlen + 1..], &sn.val);
+                let mut c = None;
+                let r = self.insert(&mut c, prefix, &sn.key[matchlen + 1..], &sn.val);
                 prefix.truncate(plen);
-                branch.children[sn.key[matchlen] as usize] = r?.1;
+                r?;
+                branch.set(sn.key[matchlen] as usize, c);
                 prefix.extend_from_slice(&key[..matchlen + 1]);
-                let r = self.insert(&None, prefix, &key[matchlen + 1..], value);
+                let mut c = None;
+                let r = self.insert(&mut c, prefix, &key[matchlen + 1..], value);
                 prefix.truncate(plen);
-                branch.children[key[matchlen] as usize] = r?.1;
+                r?;
+                branch.set(key[matchlen] as usize, c);
                 let branch = Node::Full(Arc::new(branch));
                 // Replace this shortNode with the branch if it occurs at index 0.
                 if matchlen == 0 {
-                    return Ok((true, Some(branch)));
-                }
-                // Otherwise, replace it with a short node leading up to the branch.
-                Ok((
-                    true,
-                    Some(Node::Short(Arc::new(ShortNode {
+                    *n = Some(branch);
+                } else {
+                    // Otherwise, replace it with a short node leading up to the branch.
+                    *n = Some(Node::Short(Arc::new(ShortNode {
                         key: key[..matchlen].to_vec(),
                         val: Some(branch),
                         flags: NodeFlag::new_dirty(),
-                    }))),
-                ))
+                    })));
+                }
+                Ok(true)
             }
             Some(Node::Full(fnode)) => {
                 let idx = key[0] as usize;
                 prefix.push(key[0]);
-                let r = self.insert(&fnode.children[idx], prefix, &key[1..], value);
+                let r = if let Some(fm) = Arc::get_mut(fnode) {
+                    let r = fm.with_slot(idx, |slot| self.insert(slot, prefix, &key[1..], value));
+                    if let Ok(true) = r {
+                        fm.flags = NodeFlag::new_dirty();
+                    }
+                    r
+                } else {
+                    let mut child = fnode.child(idx);
+                    let r = self.insert(&mut child, prefix, &key[1..], value);
+                    if let Ok(true) = r {
+                        let mut c = (**fnode).clone();
+                        c.flags = NodeFlag::new_dirty();
+                        c.set(idx, child);
+                        *fnode = Arc::new(c);
+                    }
+                    r
+                };
                 prefix.pop();
-                let (dirty, nn) = r?;
-                if !dirty {
-                    return Ok((false, n.clone()));
-                }
-                let mut c = (**fnode).clone();
-                c.flags = NodeFlag::new_dirty();
-                c.children[idx] = nn;
-                Ok((true, Some(Node::Full(Arc::new(c)))))
+                r
             }
-            None => Ok((
-                true,
-                Some(Node::Short(Arc::new(ShortNode {
+            None => {
+                *n = Some(Node::Short(Arc::new(ShortNode {
                     key: key.to_vec(),
                     val: value.clone(),
                     flags: NodeFlag::new_dirty(),
-                }))),
-            )),
+                })));
+                Ok(true)
+            }
             Some(Node::Hash(h)) => {
                 // We've hit a part of the trie that isn't loaded yet. Load the node and insert
                 // into it. This leaves all child nodes on the path to the value in the trie.
-                let rn = Some(self.resolve_hash(h, prefix)?);
-                let (dirty, nn) = self.insert(&rn, prefix, key, value)?;
-                if !dirty {
-                    return Ok((false, rn));
-                }
-                Ok((true, nn))
+                let rn = self.resolve_hash(h, prefix)?;
+                *n = Some(rn);
+                self.insert(n, prefix, key, value)
             }
             Some(other) => panic!("{}: invalid node: {:?}", node_type(other), other),
         }
@@ -442,7 +458,7 @@ impl Trie {
             Some(Node::Full(fnode)) => {
                 let idx = key[0] as usize;
                 prefix.push(key[0]);
-                let r = self.delete(&fnode.children[idx], prefix, &key[1..]);
+                let r = self.delete(&fnode.child(idx), prefix, &key[1..]);
                 prefix.pop();
                 let (dirty, nn) = r?;
                 if !dirty {
@@ -450,7 +466,7 @@ impl Trie {
                 }
                 let mut c = (**fnode).clone();
                 c.flags = NodeFlag::new_dirty();
-                c.children[idx] = nn;
+                c.set(idx, nn);
 
                 // Check how many non-nil entries are left after deleting and reduce the full
                 // node to a short node if only one entry is left. Since n must've contained at
@@ -460,14 +476,12 @@ impl Trie {
                 // When the loop is done, pos contains the index of the single value that is
                 // left in n or -2 if n contains at least two values.
                 let mut pos: i32 = -1;
-                for (i, cld) in c.children.iter().enumerate() {
-                    if cld.is_some() {
-                        if pos == -1 {
-                            pos = i as i32;
-                        } else {
-                            pos = -2;
-                            break;
-                        }
+                for (i, _) in c.iter() {
+                    if pos == -1 {
+                        pos = i as i32;
+                    } else {
+                        pos = -2;
+                        break;
                     }
                 }
                 if pos >= 0 {
@@ -477,7 +491,7 @@ impl Trie {
                         // gets the missing nibble tacked to the front. This avoids creating an
                         // invalid shortNode{..., shortNode{...}}. Since the entry might not be
                         // loaded yet, resolve it just for this check.
-                        let cnode = self.resolve(&c.children[pos], prefix)?;
+                        let cnode = self.resolve(&c.child(pos), prefix)?;
                         if let Some(Node::Short(cn)) = cnode {
                             let mut k = Vec::with_capacity(1 + cn.key.len());
                             k.push(pos as u8);
@@ -497,7 +511,7 @@ impl Trie {
                         true,
                         Some(Node::Short(Arc::new(ShortNode {
                             key: vec![pos as u8],
-                            val: c.children[pos].clone(),
+                            val: c.child(pos),
                             flags: NodeFlag::new_dirty(),
                         }))),
                     ));
@@ -548,19 +562,21 @@ impl Trie {
     /// external (for account tries) references.
     pub fn commit(&mut self, onleaf: Option<&mut LeafCallback<'_>>) -> Hash {
         let Some(db) = self.db.clone() else { panic!("commit called on trie with nil database") };
-        let Some(root) = self.root.clone() else {
+        if self.root.is_none() {
             return EMPTY_ROOT;
-        };
+        }
         // Derive the hash for all dirty nodes first. We hold the assumption in the following
         // procedure that all nodes are hashed.
         let root_hash = self.hash();
         // Do a quick check if we really need to commit, before we spin up goroutines. This can
         // happen e.g. if we load a trie for reading storage values, but don't write to it.
-        if !root.cache().1 {
+        if !self.root.as_ref().unwrap().cache().1 {
             return root_hash;
         }
         let mut h = Committer::new(onleaf);
-        let new_root = h.commit(&root, &db);
+        let mut root = self.root.take().unwrap();
+        let new_root = h.commit(&mut root, &db);
+        drop(root);
         self.root = Some(Node::Hash(new_root));
         root_hash
     }

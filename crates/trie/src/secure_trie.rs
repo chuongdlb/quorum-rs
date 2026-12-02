@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use quorum_common::{keccak256, Hash};
+use quorum_common::Hash;
+use crate::keccak::keccak256;
 
 use crate::database::Database;
 use crate::errors::MissingNodeError;

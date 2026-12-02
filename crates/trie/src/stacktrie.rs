@@ -3,7 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use quorum_common::{keccak256, Hash, EMPTY_ROOT_HASH};
+use quorum_common::{Hash, EMPTY_ROOT_HASH};
+use crate::keccak::keccak256;
 use quorum_ethdb::KeyValueWriter;
 
 use crate::encoding::{hex_to_compact, hex_to_compact_in_place, keybytes_to_hex};
