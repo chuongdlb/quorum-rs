@@ -1,6 +1,33 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "bin/*"]
+# Explicit list on purpose: the working tree is shared by several agents, and a half-created
+# crate directory must not break `cargo` for everyone. Add your crate here once it has a
+# manifest and a `src/lib.rs` or `src/main.rs`.
+members = [
+    "crates/accounts",
+    "crates/clique",
+    "crates/common",
+    "crates/consensus",
+    "crates/core",
+    "crates/crypto",
+    "crates/ethdb",
+    "crates/log",
+    "crates/multitenancy",
+    "crates/p2p",
+    "crates/params",
+    "crates/private",
+    "crates/rlp",
+    "crates/rlp-derive",
+    "crates/rpc",
+    "crates/snapshot",
+    "crates/state",
+    "crates/tests",
+    "crates/trie",
+    "crates/types",
+    "crates/vm",
+    "bin/evm",
+    "bin/rlpdump",
+]
 
 [workspace.package]
 version = "24.4.1"

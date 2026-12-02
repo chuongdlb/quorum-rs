@@ -31,10 +31,9 @@ export CARGO_TARGET_DIR=/Users/henry/source/quorum-rs/target-<your-agent-name>  
    agent's crate, use what is there; if it is missing, work on parts that do not need it and
    say so in your hand-back. Additive entries in the root `Cargo.toml`
    `[workspace.dependencies]` are allowed (re-read the file right before editing it).
-   The working tree is shared and `crates/*`, `bin/*` are workspace members by glob: a new
-   crate directory with a manifest but no `src/lib.rs` (or `src/main.rs`) breaks `cargo` for
-   every agent. Create the source file first, then the `Cargo.toml`, and never leave the
-   workspace unable to load its manifests.
+   The working tree is shared. Workspace members are listed explicitly in the root
+   `Cargo.toml`: add your new crate to `members` only once it has a manifest and a
+   `src/lib.rs` or `src/main.rs`, and never leave the workspace unable to load.
 3. Commit your own work often: `git add <your crate dirs> Cargo.toml Cargo.lock && git commit -m "..."`.
    Never `git add -A`, never reset/checkout/stash/rebase/amend, never touch other agents' files.
    If the index is locked, wait a few seconds and retry.
