@@ -8,7 +8,7 @@ use quorum_ethdb::memorydb::MemoryDb;
 use quorum_ethdb::{KeyValueReader, KeyValueWriter};
 
 use crate::database::Database;
-use crate::encoding::{keybytes_to_hex, prefix_len};
+use crate::encoding::keybytes_to_hex;
 use crate::errors::MissingNodeError;
 use crate::hasher::Hasher;
 use crate::node::{decode_node, Node, NodeFlag};
@@ -599,9 +599,4 @@ pub fn verify_range_proof(
         )));
     }
     Ok(has_right_element(root.as_ref(), &keys[keys.len() - 1]))
-}
-
-#[allow(dead_code)]
-fn _unused(a: &[u8], b: &[u8]) -> usize {
-    prefix_len(a, b)
 }

@@ -5,7 +5,6 @@
 //! The resulting bytes, hashes and the "cache the hash in the (copy-on-write) node" behaviour
 //! are identical. Hashing is sequential (the parallel mode of Go only changes timing).
 
-use std::sync::Arc;
 
 use quorum_common::{keccak256, Hash};
 
@@ -291,12 +290,3 @@ impl<'a> SmallVec<'a> {
     }
 }
 
-/// Convenience: embedded/hashed reference of a node used by callers that only need the hash.
-#[allow(dead_code)]
-pub(crate) fn node_arc_ptr_eq(a: &Option<Node>, b: &Option<Node>) -> bool {
-    match (a, b) {
-        (Some(Node::Full(x)), Some(Node::Full(y))) => Arc::ptr_eq(x, y),
-        (Some(Node::Short(x)), Some(Node::Short(y))) => Arc::ptr_eq(x, y),
-        _ => false,
-    }
-}

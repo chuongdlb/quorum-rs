@@ -20,7 +20,7 @@ use quorum_ethdb::rawdb;
 use quorum_ethdb::{Batch, KeyValueStore, KeyValueWriter, IDEAL_BATCH_SIZE};
 use quorum_rlp::{count_values, split, split_list, split_string, Kind};
 
-use crate::node::{decode_node, must_decode_node, Node};
+use crate::node::{must_decode_node, Node};
 
 /// Go `common.StorageSize` (float64).
 pub type StorageSize = f64;
@@ -855,10 +855,6 @@ impl Database {
         self.inner.write().unwrap().dirties.insert(hash, node);
     }
 
-    #[cfg(test)]
-    pub(crate) fn test_dirty_len(&self) -> usize {
-        self.inner.read().unwrap().dirties.len()
-    }
 }
 
 /// Go `cleaner`: a database batch replayer that takes a batch of write operations and cleans up
@@ -908,10 +904,4 @@ impl KeyValueWriter for Cleaner<'_> {
     fn delete(&self, _key: &[u8]) -> quorum_ethdb::Result<()> {
         panic!("not implemented")
     }
-}
-
-/// Decodes a node blob the way the database does (helper for sibling modules).
-#[allow(dead_code)]
-pub(crate) fn decode_blob(hash: &Hash, blob: &[u8]) -> Result<Node, crate::node::DecodeError> {
-    decode_node(Some(hash), blob)
 }
