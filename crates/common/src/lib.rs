@@ -7,7 +7,17 @@
 //! - [`keccak256`]
 //! - [`hexutil`] (Go `common/hexutil` string forms)
 
+pub mod base64;
+pub mod big;
+pub mod bytes;
+pub mod debug;
+pub mod fdlimit;
 pub mod hexutil;
+pub mod http;
+pub mod path;
+pub mod quorum;
+pub mod slice;
+pub mod test_utils;
 pub mod bitutil;
 pub mod duration;
 pub mod format;
@@ -16,10 +26,17 @@ pub mod mclock;
 pub mod prque;
 pub mod math;
 mod types;
+mod types_ext;
 
 pub use ruint;
 pub use ruint::aliases::U256;
 pub use types::{Address, Bytes, EncryptedPayloadHash, Hash, ScanError};
+pub use types_ext::{
+    base64_to_encrypted_payload_hash, base64_to_hash, bytes_to_encrypted_payload_hash, empty_encrypted_payload_hash,
+    empty_hash, format_terminal_string, is_hex_address, Base64Error, DecryptRequest, EncryptedPayloadHashes,
+    GraphqlInput, MixedcaseAddress, ScanSource, UnprefixedAddress, UnprefixedHash, ADDRESS_LENGTH,
+    ENCRYPTED_PAYLOAD_HASH_LENGTH, ERR_NOT_PRIVATE_CONTRACT, ERR_NO_ACCOUNT_EXTRA_DATA, HASH_LENGTH,
+};
 
 /// Keccak-256 of the concatenation of `parts` is `keccak256_concat`; this hashes one slice.
 pub fn keccak256(data: &[u8]) -> Hash {

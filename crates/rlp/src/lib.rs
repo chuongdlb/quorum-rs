@@ -44,7 +44,7 @@ pub use quorum_rlp_derive::{RlpDecodable, RlpEncodable};
 
 pub use num_bigint;
 
-use quorum_common::{Address, Bytes, EncryptedPayloadHash, Hash, U256};
+use quorum_common::{Address, Bytes, EncryptedPayloadHash, EncryptedPayloadHashes, Hash, U256};
 use std::borrow::Cow;
 
 /// Go `rlp.EmptyString`.
@@ -822,5 +822,27 @@ mod tests {
         assert_eq!(l.next::<u8>().unwrap(), 1);
         assert_eq!(l.finish(), Err(Error::ListTooManyElements));
         assert_eq!(decode::<[u8; 2]>(&h("83010203")).unwrap_err().to_string(), "rlp: input string too long for [2]uint8");
+    }
+}
+
+/// Go `EncryptedPayloadHashes.EncodeRLP`: the members as an RLP list (map iteration order).
+impl Encodable for EncryptedPayloadHashes {
+    fn rlp_append(&self, out: &mut Vec<u8>) {
+        encode_list(out, |o| {
+            for e in self.iter() {
+                e.rlp_append(o);
+            }
+        });
+    }
+}
+
+/// Go `EncryptedPayloadHashes.DecodeRLP`: decodes `[]EncryptedPayloadHash` into the set
+/// (duplicates collapse).
+impl Decodable for EncryptedPayloadHashes {
+    fn rlp_decode(buf: &mut &[u8]) -> Result<Self> {
+        Ok(decode_vec::<EncryptedPayloadHash>(buf)?.into_iter().collect())
+    }
+    fn rlp_type_name() -> Cow<'static, str> {
+        Cow::Borrowed("common.EncryptedPayloadHashes")
     }
 }

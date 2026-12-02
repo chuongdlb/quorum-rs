@@ -183,3 +183,23 @@ fn optional_fields() {
         "rlp: input list has too many elements for Opt"
     );
 }
+
+#[test]
+fn encrypted_payload_hashes_rlp() {
+    use quorum_common::{EncryptedPayloadHash, EncryptedPayloadHashes};
+    let a = EncryptedPayloadHash::from_slice(&[1]);
+    let b = EncryptedPayloadHash::from_slice(&[2, 3]);
+    let set: EncryptedPayloadHashes = [a, b].into_iter().collect();
+    let enc = encode(&set);
+    // list of two 64-byte strings: 2 * (0xb8 0x40 + 64) = 132 payload bytes
+    assert_eq!(enc[..3], [0xf8, 0x84, 0xb8]);
+    assert_eq!(enc.len(), 3 + 132 - 1);
+    let back: EncryptedPayloadHashes = decode(&enc).unwrap();
+    assert_eq!(back, set);
+    // duplicates collapse like Go's map
+    let mut dup = Vec::new();
+    quorum_rlp::encode_slice(&mut dup, &[a, a, b]);
+    let back: EncryptedPayloadHashes = decode(&dup).unwrap();
+    assert_eq!(back, set);
+    assert_eq!(encode(&EncryptedPayloadHashes::new()), [0xc0]);
+}
