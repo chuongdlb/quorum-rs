@@ -88,7 +88,10 @@ impl<'a, 'b> Committer<'a, 'b> {
                 let start = finish_list(&mut buf);
                 let out = self.store(n, hash, &buf[start..], size, db);
                 self.hasher.give(buf);
-                (out, size)
+                // A parent only sees the hash node (Go `estimateSize(hashNode)`) of a stored
+                // child; an embedded child is estimated recursively.
+                let reported = if matches!(out, HashRef::Hash(_)) { HASH_NODE_SIZE } else { size };
+                (out, reported)
             }
             Node::Full(f) => {
                 let mut buf = self.hasher.take();
@@ -128,7 +131,10 @@ impl<'a, 'b> Committer<'a, 'b> {
                 let start = finish_list(&mut buf);
                 let out = self.store(n, hash, &buf[start..], size, db);
                 self.hasher.give(buf);
-                (out, size)
+                // A parent only sees the hash node (Go `estimateSize(hashNode)`) of a stored
+                // child; an embedded child is estimated recursively.
+                let reported = if matches!(out, HashRef::Hash(_)) { HASH_NODE_SIZE } else { size };
+                (out, reported)
             }
             Node::Hash(h) => (HashRef::Hash(*h), HASH_NODE_SIZE),
             // nil, valuenode shouldn't be committed
