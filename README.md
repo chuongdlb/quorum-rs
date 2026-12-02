@@ -30,11 +30,12 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 | `ethdb`, `core/rawdb` | `crates/ethdb` | yes, gaps listed below | 77 tests incl. Go interop both ways: LevelDB files, freezer (byte-identical), crash repair, lock exclusion, legacy receipt/tx-lookup formats |
 | `trie` (+ clean-cache journal) | `crates/trie` | yes, gaps listed below | 100 tests: Go vectors, TrieTests fixtures, ~510 random Go-vs-Rust scripts, Go interop on LevelDB both ways |
 | `core/vm` | `crates/vm` | yes, gaps listed below | 87 tests: Go vectors, all precompile vectors, 1,321 programs byte-identical to Go `evm --json` traces |
-| `core/state` | `crates/state` | in progress | suite re-run: 40 passed, 11 ignored (state sync, waiting for a trie hook); hand-back not yet reviewed |
+| `core/state` | `crates/state` | yes, gaps listed below | 40 tests (11 state-sync tests ignored until a trie hook lands); all TestState fixtures without the snapshot layer; head state of a real Go QBFT data directory dumped identically, writes continued in both directions |
 | `core/state/snapshot`, `pruner` | `crates/snapshot` | in progress | not yet reviewed |
-| `core` (state transition, genesis so far; blockchain and tx pool not started) | `crates/core` | in progress | suite re-run: 40 passed; hand-back not yet reviewed |
-| `tests` (fixture runners), `cmd/evm` | `crates/tests`, `bin/evm` | in progress | not yet reviewed |
-| `consensus` (ethash, clique queued; IBFT, QBFT not started) | `crates/consensus` | no | no |
+| `core` (state transition, gas pool, genesis so far; block processing, blockchain, tx pool in progress) | `crates/core` | in progress | 40 tests incl. Go's private-transaction ApplyMessage cases; genesis hash and setup match on a real Go data directory |
+| `tests` (fixture runners), `cmd/evm` | `crates/tests`, `bin/evm` | yes except BlockchainTests and the snapshot variants | re-run by the lead: 89,294 fixture leaves, 53,829 pass, 0 fail; per-test outcomes equal to Go for RLP (55), VM (609), Transaction (93), Difficulty (17,882), state tests (35,164; the 35,164 snapshot variants are skipped, BlockchainTests not run); `evm` CLI 83/83 and `t8n` 129/129 cases identical to the Go binary |
+| `cmd/rlpdump` | `bin/rlpdump` | yes | 2,000+ live cases (stdout, stderr, exit code) identical to the Go binary; 537 recorded Go vectors |
+| `consensus` (interfaces, ethash in progress; clique, IBFT, QBFT queued) | `crates/consensus`, `crates/clique`, `crates/istanbul` | no | no |
 | `raft` | `crates/raft` | no | no |
 | `p2p` (discovery v4/v5, RLPx, server, dial; DNS discovery in progress) | `crates/p2p` | in progress | suite re-run: 122 unit tests pass; 1 Go-fixture test fails because the fixture ages (test defect, being fixed); hand-back not yet reviewed |
 | `eth`, `les`, `light` | `crates/eth` | no | no |
@@ -54,22 +55,24 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 - Some decode error texts differ where Go prints reflection type names (`ExtractIstanbulExtra`, `ExtractQBFTExtra`, TOML/JSON syntax errors).
 - RLP decoding into `String` is lossy for non-UTF-8 bytes (use byte types where it matters).
 - Not ported: `Block.String()`, `Bloom.Big`, `common/compiler` (solc wrapper), blake2b hash constructors, `signature_nocgo.go`, ECIES on P-256/384/521, the HTTP/TLS client helpers of `common/http`, `fdlimit` on Windows.
-- EVM: only the JSON trace logger is byte-compared with Go; the struct/markdown loggers are not. The private-transaction lookup is a hook until the `private` crate exists. `abi` is not ported.
+- EVM and state: only the JSON trace logger is byte-compared with Go; the struct/markdown loggers are not. Go's internal debug log lines are not emitted. The journal merges repeated writes to one storage slot (no Go counterpart; covered by the fixtures and 1,000 random snapshot/revert cases). Keccak-256 uses assembly kernels on x86_64/aarch64.
 - RPC: a `null` list argument is answered as `[]` (Go: `null`); error text for a wrongly typed field inside a struct argument is not Go's; plain floats can format differently unless the Go-format wrapper type is used; TLS, CORS, virtual hosts and gzip are covered by unit vectors only.
 - Trie: metrics and parallel hashing omitted; the sync bloom filter uses a different (in-memory only) hash scheme.
 - LevelDB: the store is vendored C++ LevelDB 1.22 patched to stay goleveldb-compatible; `Stat` supports a subset of properties. The Go/Rust lock exclusion is proven on macOS only; the Linux path is written but has never been compiled or run.
 - Go data compatibility so far is proven on data written by small Go programs and `geth init`, not on a data directory from a long-running node, and the freezer was exercised with small thresholds, not the production 90,000-block one.
 
-Footprint criterion: **not met yet.** There is no runnable node. Component measurements so far
-(agents' own runs on a loaded machine, to be redone with the acceptance harness):
+Footprint criterion: **not met yet.** There is no runnable node. Measurements so far were taken
+by the porting agents on a heavily loaded machine (load average 25 to 90), so they are raw
+medians of 5 runs, not verdicts; they must be redone on a quiet machine with the acceptance
+harness.
 
-| Component benchmark | CPU vs Go | Peak memory vs Go |
-|---|---|---|
-| EVM, CPU-heavy loop | 0.50–0.55 | under 0.01 |
-| EVM, memory-heavy program | 0.48 | 0.31 |
-| EVM, counter loop | 0.65–0.75 | 0.05 |
-| Trie, 300k leaves | 0.59 | 0.92 |
-| LevelDB store | 0.78–0.90 | under 0.5 |
+| Workload | CPU vs Go | Peak memory vs Go | Target 0.50 |
+|---|---|---|---|
+| `evm statetest`, 181 files (W1) | 0.33 | 0.27 summed over processes; largest single process about 1.1 | CPU met, memory not met for the largest process |
+| `evm run`, CPU loop (W2a) | 0.50 (worst case 0.64) | 0.01 | CPU not reliably met |
+| `evm run`, 256 MiB memory program (W2b) | 0.72 | 0.39 | CPU not met |
+| Trie, 300k leaves (component) | 0.59 before the latest optimisation round | 0.92 before the latest round | to be re-measured |
+| LevelDB store (component) | 0.78–0.90 | under 0.5 | CPU not met |
 
 ## Layout
 
