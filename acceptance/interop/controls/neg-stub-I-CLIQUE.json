@@ -1,0 +1,34 @@
+{
+ "checks": {
+  "harness-step": {
+   "detail": "n2B: exited with 0 before its RPC answered",
+   "pass": false
+  }
+ },
+ "control": null,
+ "date": "2026-12-02 14:44:46",
+ "duration_param": 120.0,
+ "events": [],
+ "extra": null,
+ "impls": {
+  "A": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "label": "A",
+   "name": "go",
+   "sha256": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  },
+  "B": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs/acceptance/bench/stub/geth",
+   "label": "B",
+   "name": "stub",
+   "sha256": "d647a25dc112ea586822e531d860932e67341f6a9454c59213cae3f682add062"
+  }
+ },
+ "min_sealed": 20,
+ "row": "I-CLIQUE",
+ "runtime_s": 1.8,
+ "verdict": "FAIL",
+ "workdir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/interop-runs/neg-stub-I-CLIQUE"
+}

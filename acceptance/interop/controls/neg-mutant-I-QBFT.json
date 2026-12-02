@@ -1,0 +1,74 @@
+{
+ "checks": {
+  "every-node-has-other-side-peer": {
+   "detail": {
+    "n0A": [
+     "n1A",
+     "n2B",
+     "n3B"
+    ],
+    "n1A": [
+     "n0A",
+     "n2B",
+     "n3B"
+    ],
+    "n2B": [
+     "n0A",
+     "n1A",
+     "n3B"
+    ],
+    "n3B": [
+     "n0A",
+     "n1A",
+     "n2B"
+    ]
+   },
+   "pass": true
+  },
+  "genesis-hash-equal": {
+   "detail": "0x8cffdce40e80b1c077fa53eedaeabfc8d0ed7cda2c1a8f3058e1253a5f77f864",
+   "pass": true
+  },
+  "harness-step": {
+   "detail": "n0A: 10 senders' last txs not mined after 900s; heads {'n0A': [0, '0x8cffdce40e80b1c0'], 'n1A': [0, '0x8cffdce40e80b1c0'], 'n2B': [1, '0x31eb4b5faedab514'], 'n3B': [1, '0x31eb4b5faedab514']}",
+   "pass": false
+  },
+  "load-sent-without-errors": {
+   "detail": [],
+   "pass": true
+  }
+ },
+ "control": null,
+ "date": "2026-12-02 15:37:52",
+ "duration_param": 120.0,
+ "events": [
+  {
+   "errors": 0,
+   "sent": 6000,
+   "t": 125.8,
+   "what": "load-sent"
+  }
+ ],
+ "extra": null,
+ "impls": {
+  "A": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "label": "A",
+   "name": "go",
+   "sha256": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  },
+  "B": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/gobin-extra/geth-mutant-addgas",
+   "label": "B",
+   "name": "mutant",
+   "sha256": "64acbcebfc481e90ffff6b8a51c90c427f20f9438689a78a6f84415d409a1b14"
+  }
+ },
+ "min_sealed": 20,
+ "row": "I-QBFT",
+ "runtime_s": 1027.2,
+ "verdict": "FAIL",
+ "workdir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/interop-runs/neg-mutant-I-QBFT"
+}

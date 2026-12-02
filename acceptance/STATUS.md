@@ -184,7 +184,11 @@ The rows stay `no` until a Rust `geth` passes `compat/check.py`.
 ## Interoperability: Go and Rust nodes in one network (CRITERIA §5, added 2026-12-02)
 
 No row can run yet: there is no Rust `geth`, no `eth`/istanbul/raft protocol crate, and the
-harness (`interop/run.py`, two-instance mock PTM, per-height digests) is not written.
+harness is written (`interop/run.py`, `interop/README.md`, CRITERIA §5.4). Go+Go controls:
+I-CLIQUE, I-QBFT, I-RAFT, I-SYNC-FULL (both directions), I-QLIGHT and I-GUARD pass full-length.
+I-IBFT, I-QBFT-CONTRACT, I-SYNC-SNAP, I-PRIV and I-MPS pass only 120 s smoke runs. Stub,
+mutant and guard negatives fail on the intended check (`interop/controls/README.md`). No
+candidate has been run: every row below stays "no".
 
 | Check | Ported | Evidence |
 |---|---|---|
