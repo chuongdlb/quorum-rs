@@ -447,16 +447,15 @@ pub fn set_eth_config(f: &Flags, cfg: &mut EthConfig) -> Result<(), String> {
     cfg.immutability_threshold = f.immutabilitythreshold.unwrap_or(3_162_240);
     cfg.emit_checkpoints = f.emitcheckpoints.unwrap_or(false);
     cfg.permissioned = f.permissioned.unwrap_or(false);
-    if f.raft == Some(true) {
-        cfg.raft_mode = true;
-        if let Some(v) = f.raftblocktime {
-            cfg.raft_block_time = Duration::from_millis(v);
-        }
-        if let Some(v) = f.raftport {
-            cfg.raft_port = v;
-        }
-        cfg.raft_join_existing = f.raftjoinexisting.is_some();
+    // Go `setRaft`: `cfg.RaftMode = ctx.GlobalBool(RaftModeFlag.Name)` (the flag overrides the config file)
+    cfg.raft_mode = f.raft.unwrap_or(false);
+    if let Some(v) = f.raftblocktime {
+        cfg.raft_block_time = Duration::from_millis(v);
     }
+    if let Some(v) = f.raftport {
+        cfg.raft_port = v;
+    }
+    cfg.raft_join_existing = f.raftjoinexisting.map_or(false, |v| v > 0);
     cfg.istanbul_request_timeout = f.istanbul_requesttimeout;
     cfg.istanbul_block_period = f.istanbul_blockperiod;
     Ok(())

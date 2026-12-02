@@ -278,6 +278,10 @@ pub fn geth(f: &Flags) -> i32 {
     let eth = Ethereum::new_with_network(&node, &cfg.eth, None).unwrap_or_else(|e| fatal(e));
     node.register_apis(eth.apis());
     node.register_lifecycle(eth.clone() as Arc<dyn Lifecycle>);
+    // Quorum: `if ctx.GlobalBool(utils.RaftModeFlag.Name) && !cfg.Eth.QuorumLightClient.Enabled()`
+    if f.raft.unwrap_or(false) {
+        register_raft_service(&node, f, &cfg, &eth);
+    }
     if let Err(e) = node.start() {
         fatal(format!("Error starting protocol stack: {e}"));
     }
@@ -314,6 +318,41 @@ pub fn geth(f: &Flags) -> i32 {
         }
     };
     code
+}
+
+/// Go `utils.RegisterRaftService`: the flags are read here (not by `quorum_raft`), as in Go.
+fn register_raft_service(node: &Arc<quorum_node::node::Node>, f: &Flags, cfg: &crate::config::GethConfig, eth: &Arc<Ethereum>) {
+    let handler = eth.handler.as_ref().unwrap_or_else(|| fatal("raft: the Ethereum service has no protocol manager"));
+    let join_existing_id = f.raftjoinexisting.unwrap_or(0);
+    let raft_log_dir = if f.raftlogdir.is_some() { cfg.node.raft_log_dir.clone() } else { cfg.node.data_dir.clone() };
+    let flags = quorum_raft::service::RaftFlags {
+        block_time_millis: f.raftblocktime.unwrap_or(50),
+        // Go: `joinExistingId > 0`, then `uint16(joinExistingId)`
+        join_existing_id: if join_existing_id > 0 { join_existing_id as u16 } else { 0 },
+        use_dns: f.raftdnsenable.unwrap_or(false),
+        raft_port: f.raftport.unwrap_or(50400),
+        raft_log_dir: std::path::PathBuf::from(raft_log_dir),
+    };
+    let rest = quorum_raft::service::RaftServiceConfig {
+        raft_id: 0,
+        raft_port: 0,
+        join_existing: false,
+        block_time: std::time::Duration::ZERO,
+        blockchain: eth.blockchain.clone(),
+        tx_pool: eth.tx_pool.clone(),
+        downloader: handler.downloader.clone(),
+        start_peers: Vec::new(),
+        raft_log_dir: std::path::PathBuf::new(),
+        use_dns: false,
+        // Go `etherbase, _ := e.Etherbase()`
+        etherbase: eth.etherbase().unwrap_or_default(),
+        calc_gas_limit: eth.calc_gas_limit(),
+        pending_logs: Some(eth.consensus_service_pending_logs_feed()),
+        on_sync_status: None,
+    };
+    if let Err(e) = quorum_raft::service::register_raft_service(node, &flags, node.config().static_nodes(), rest) {
+        fatal(e);
+    }
 }
 
 /// Go `quorumValidateEthService`: checks quorum features that depend on the ethereum service.
@@ -420,32 +459,21 @@ mod validate_tests {
 
 /// The flags (and config keys) that are parsed so that command lines and configs of the Go node
 /// are understood, but whose feature this node does not have. A node that is asked for such a
-/// feature must not start without it (a raft node that never mints, a node without permissioning
-/// that the operator thinks is permissioned): the first one found is fatal.
+/// feature must not start without it (a node without permissioning that the operator thinks is
+/// permissioned): the first one found is fatal.
 ///
-/// Fatal: `--raft`, `--raftblocktime`, `--raftjoinexisting`, `--raftport`, `--raftdnsenable`,
-/// `--raftlogdir` and `[Eth] RaftMode` (no raft service), a datadir (or raft log dir) that has
-/// `raft-wal`, `raft-snap` or `raft-state` (a raft node's datadir), `--permissioned` /
-/// `[Node] EnableNodePermission` (no permissioning service), `--exitwhensynced` (not
-/// implemented: it would run forever), and a `--syncmode` other than `full` on an empty chain
+/// Fatal: `--permissioned` / `[Node] EnableNodePermission` (no permissioning service),
+/// `--exitwhensynced` (not implemented: it would run forever), and a `--syncmode` other than `full` on an empty chain
 /// (`Ethereum::new_with_network`). The `--qlight.*` flags are not parsed at all (clap rejects them).
 pub fn refuse_unported_flags(f: &Flags, cfg: &crate::config::GethConfig) -> Result<(), String> {
-    let raft = f.raft.unwrap_or(false) || cfg.eth.raft_mode || f.raftblocktime.is_some() || f.raftjoinexisting.is_some() || f.raftport.is_some() || f.raftdnsenable.unwrap_or(false) || f.raftlogdir.is_some();
-    if raft {
-        return Err("raft consensus (--raft, --raftblocktime, --raftjoinexisting, --raftport, --raftdnsenable, --raftlogdir, [Eth] RaftMode) is not supported by this node yet: refusing to start without it".into());
-    }
-    let dirs = [Some(cfg.node.data_dir.clone()), Some(cfg.node.raft_log_dir.clone())];
-    for d in dirs.iter().flatten().filter(|d| !d.is_empty()) {
-        for marker in ["raft-wal", "raft-snap", "raft-state"] {
-            if std::path::Path::new(d).join(marker).exists() {
-                return Err(format!("{d}/{marker} is the datadir of a raft node and raft consensus is not supported by this node yet: refusing to start"));
-            }
-        }
-    }
     if f.permissioned.unwrap_or(false) || cfg.node.enable_node_permission || cfg.eth.permissioned {
         return Err("--permissioned / EnableNodePermission is not supported by this node yet (no permissioning service): refusing to start without it".into());
     }
     if f.exitwhensynced.unwrap_or(false) {
+        // Go `startNode`: raft mode does not support --exitwhensynced
+        if f.raft.unwrap_or(false) {
+            return Err("raft consensus does not support --exitwhensynced".into());
+        }
         return Err("--exitwhensynced is not supported by this node".into());
     }
     Ok(())

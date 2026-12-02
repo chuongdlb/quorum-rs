@@ -115,7 +115,8 @@ fn unknown_toml_keys_are_warned_about() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A node that is asked for a feature it does not have must not start (audit 3, H-2).
+/// A node that is asked for a feature it does not have must not start (audit 3, H-2). Raft is
+/// ported and no longer in the list.
 #[test]
 fn flags_of_missing_features_are_refused() {
     use quorum_geth::cmds::refuse_unported_flags;
@@ -126,30 +127,22 @@ fn flags_of_missing_features_are_refused() {
         set_eth_config(&cli.flags, &mut cfg.eth).unwrap();
         (cli, cfg)
     };
-    for args in [
-        vec!["--raft"],
-        vec!["--raftblocktime", "50"],
-        vec!["--raftjoinexisting", "2"],
-        vec!["--raftport", "50401"],
-        vec!["--raftdnsenable"],
-        vec!["--raftlogdir", "/x"],
-        vec!["--permissioned"],
-        vec!["--exitwhensynced"],
-    ] {
+    for args in [vec!["--permissioned"], vec!["--exitwhensynced"]] {
         let (cli, cfg) = cfg_of(&args);
         let e = refuse_unported_flags(&cli.flags, &cfg).expect_err(&format!("{args:?} must be refused"));
         assert!(e.contains("not supported"), "{args:?}: {e}");
     }
-    // a raft config key
-    let (cli, mut cfg) = cfg_of(&["--nodiscover"]);
-    assert!(refuse_unported_flags(&cli.flags, &cfg).is_ok());
-    cfg.eth.raft_mode = true;
-    assert!(refuse_unported_flags(&cli.flags, &cfg).is_err());
-    // the datadir of a raft node
+    // raft is ported: its flags and a raft node's datadir are no longer refused, only
+    // --exitwhensynced with --raft has Go's own message
+    for args in [vec!["--raft"], vec!["--raftblocktime", "50"], vec!["--raftjoinexisting", "2"], vec!["--raftport", "50401"], vec!["--raftdnsenable"], vec!["--raftlogdir", "/x"]] {
+        let (cli, cfg) = cfg_of(&args);
+        assert!(refuse_unported_flags(&cli.flags, &cfg).is_ok(), "{args:?}");
+    }
+    let (cli, cfg) = cfg_of(&["--raft", "--exitwhensynced"]);
+    assert_eq!(refuse_unported_flags(&cli.flags, &cfg).unwrap_err(), "raft consensus does not support --exitwhensynced");
     let d = std::env::temp_dir().join(format!("quorum-geth-raft-{}", std::process::id()));
     std::fs::create_dir_all(d.join("raft-wal")).unwrap();
     let (cli, cfg) = cfg_of(&["--datadir", d.to_str().unwrap()]);
-    let e = refuse_unported_flags(&cli.flags, &cfg).unwrap_err();
-    assert!(e.contains("raft-wal") && e.contains("datadir of a raft node"), "{e}");
+    assert!(refuse_unported_flags(&cli.flags, &cfg).is_ok());
     let _ = std::fs::remove_dir_all(&d);
 }
