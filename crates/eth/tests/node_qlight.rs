@@ -167,7 +167,7 @@ fn go_qlight_client_follows_rust_server() {
             let rs_key = quorum_crypto::generate_key();
             let rs_addr = quorum_crypto::pubkey_to_address(&rs_key.public_key());
             let (genesis_file, _root) = genesis(&rs_addr);
-            let rs = Arc::new(start_rust_qlight_server(&genesis_file, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(AllowAll), Arc::new(NoPrivateData), None).await);
+            let rs = Arc::new(start_rust_qlight_server(&genesis_file, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(AllowAll), Arc::new(|_| Arc::new(NoPrivateData) as Arc<dyn PrivateBlockDataResolver>), None).await);
 
             // one transaction per block, i is in block i + 1
             let send = {
@@ -369,7 +369,7 @@ fn client_without_psi_is_refused() {
             let rs_key = quorum_crypto::generate_key();
             let rs_addr = quorum_crypto::pubkey_to_address(&rs_key.public_key());
             let (genesis2, _r2) = genesis(&rs_addr);
-            let rsrv = start_rust_qlight_server(&genesis2, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(AllowAll), Arc::new(NoPrivateData), None).await;
+            let rsrv = start_rust_qlight_server(&genesis2, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(AllowAll), Arc::new(|_| Arc::new(NoPrivateData) as Arc<dyn PrivateBlockDataResolver>), None).await;
             rust_seal(&rsrv, 5).await;
             let qurl = rsrv.qserver.as_ref().unwrap().self_node().url_v4();
             let gc = Geth::start_fresh(&genesis2, &["--networkid", &NETWORK.to_string(), "--syncmode", "full", "--qlight.client", "--qlight.client.psi", "", "--qlight.client.serverNode", &qurl, "--qlight.client.serverNodeRPC", "http://127.0.0.1:1"]);
@@ -403,7 +403,7 @@ fn refused_token_is_disconnected_with_auth_error() {
             let rs_key = quorum_crypto::generate_key();
             let rs_addr = quorum_crypto::pubkey_to_address(&rs_key.public_key());
             let (genesis_file, _root) = genesis(&rs_addr);
-            let rs = start_rust_qlight_server(&genesis_file, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(DenyAll), Arc::new(NoPrivateData), None).await;
+            let rs = start_rust_qlight_server(&genesis_file, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(DenyAll), Arc::new(|_| Arc::new(NoPrivateData) as Arc<dyn PrivateBlockDataResolver>), None).await;
             rust_seal(&rs, 5).await;
             let qurl = rs.qserver.as_ref().unwrap().self_node().url_v4();
             let gc = Geth::start_fresh(&genesis_file, &["--networkid", &NETWORK.to_string(), "--syncmode", "full", "--qlight.client", "--qlight.client.psi", "private", "--qlight.client.serverNode", &qurl, "--qlight.client.serverNodeRPC", "http://127.0.0.1:1"]);

@@ -175,7 +175,7 @@ fn go_client(mutual: bool) {
             })
             .expect("tls config")
             .into_p2p();
-            let rs = Arc::new(start_rust_qlight_server(&genesis_file, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(AllowAll), Arc::new(NoPrivateData), Some(tls)).await);
+            let rs = Arc::new(start_rust_qlight_server(&genesis_file, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(AllowAll), Arc::new(|_| Arc::new(NoPrivateData) as Arc<dyn PrivateBlockDataResolver>), Some(tls)).await);
             for i in 0..20u64 {
                 let (tx, _) = workload_tx(i);
                 let before = rs.head();

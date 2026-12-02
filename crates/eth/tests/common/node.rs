@@ -58,12 +58,15 @@ impl quorum_miner::Backend for MinerBackend {
 }
 
 /// The qlight role of a node started by `start_node_with_db`.
+/// Makes the qlight server's private block data resolver from the node's chain.
+pub type ResolverFactory = Arc<dyn Fn(&Arc<BlockChain>) -> Arc<dyn quorum_qlight::PrivateBlockDataResolver> + Send + Sync>;
+
 pub enum QMode {
     None,
     /// qlight client of the given server (qlight enode URL), PSI and token
     Client { server_enode: String, psi: String, token: String, cache: Arc<dyn quorum_qlight::PrivateClientCache + Send + Sync>, validator: Option<Arc<dyn quorum_qlight::PrivateStateRootHashValidator>>, tls: Option<quorum_p2p::qlight_transport::QlightTlsConfig> },
     /// also a qlight server (second p2p server on its own port)
-    Server { auth: Arc<dyn quorum_qlight::AuthProvider>, resolver: Arc<dyn quorum_qlight::PrivateBlockDataResolver>, tls: Option<quorum_p2p::qlight_transport::QlightTlsConfig> },
+    Server { auth: Arc<dyn quorum_qlight::AuthProvider>, resolver: ResolverFactory, tls: Option<quorum_p2p::qlight_transport::QlightTlsConfig> },
 }
 
 pub struct RustNode {
@@ -122,7 +125,7 @@ pub async fn start_rust_qlight_client(genesis_file: &str, network: u64, name: &s
 
 /// A Rust clique signer that also serves qlight clients on a second p2p server (Go
 /// `--qlight.server`).
-pub async fn start_rust_qlight_server(genesis_file: &str, network: u64, name: &str, key: PrivateKey, auth: Arc<dyn quorum_qlight::AuthProvider>, resolver: Arc<dyn quorum_qlight::PrivateBlockDataResolver>, tls: Option<quorum_p2p::qlight_transport::QlightTlsConfig>) -> RustNode {
+pub async fn start_rust_qlight_server(genesis_file: &str, network: u64, name: &str, key: PrivateKey, auth: Arc<dyn quorum_qlight::AuthProvider>, resolver: ResolverFactory, tls: Option<quorum_p2p::qlight_transport::QlightTlsConfig>) -> RustNode {
     start_node_q(genesis_file, network, name, Some(key), false, true, SyncMode::FULL_SYNC, rawdb::new_memory_database(), QMode::Server { auth, resolver, tls }).await
 }
 
@@ -241,7 +244,7 @@ async fn start_node_q(genesis_file: &str, network: u64, name: &str, key: Option<
                     mined_blocks: None,
                     sync_status_hook: None,
                 },
-                quorum_eth::handler_qlight::QLightServerConfig { auth_provider: auth, private_block_data_resolver: resolver },
+                quorum_eth::handler_qlight::QLightServerConfig { auth_provider: auth, private_block_data_resolver: resolver(&chain) },
             )
             .expect("qlight server handler");
             qh.start_qlight_server(10).await;
