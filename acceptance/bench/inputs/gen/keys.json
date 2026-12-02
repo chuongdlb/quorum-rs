@@ -1,0 +1,65 @@
+{
+  "chainId": 2026,
+  "counter": "0x000000000000000000000000000000000000c0DE",
+  "heavy": "0x000000000000000000000000000000000000bEEF",
+  "nodes": [
+    {
+      "address": "0xcBAd4513dD85131C804fC2B0d494b29aA0073Ac4",
+      "pubkey": "bf6969319fa5183cbcd9aa98f527a0bda8e20d0f7cc09e56e718627a9a3485206f56cc0936ce7b170e1fcd1083bcfc153f9bc7b545d4accf6870bc3e42b3920c"
+    },
+    {
+      "address": "0x856428Ab8702445Ee2eACb81eD6e3c8b02C13C51",
+      "pubkey": "433916e6b38297b3a98fe531a8b24a587f76b93fc0bfa58fcae8c416aa8a0094809dd759e8390cd117bb35f293de6d4f239fd028e2c3753f6cc2c053474410c5"
+    },
+    {
+      "address": "0xA32DF58c7C5E24540C42a44755818C69564916E1",
+      "pubkey": "059f1aa7f73dae03d330e1b89f2b54810b69b589414e22b4a087b77d4d4da733056e572c3f9479acbac7aeb20880827037aa5ea7230822bcc787ba3704b6a8a0"
+    },
+    {
+      "address": "0xF1A36915D27fD41e2D9d7C0EB40D0DA5824DFB5a",
+      "pubkey": "a64e9b0ea1dd63865557ce2dca2920d179bfb962dacd92beedb85b6d33fdba7f4c6d312c99ae1a3f80ea25e05fc602d634ec92c4fc52f757c21423ec61c03f08"
+    }
+  ],
+  "senders": [
+    {
+      "address": "0x6D0DAd6F48f767ADd2Ae263534fCA1f1E47D5E89",
+      "key": "d2d978ce5b85e1e6be2500deff7620b35a95c09c91e29e4f716196fcafd67fc9"
+    },
+    {
+      "address": "0xcfe00a4A57462e035508F25Fc913dD9ec94aC036",
+      "key": "b4e2d7e15da84d19b933301bbe2eef6e551e9449054ac504c76ccb28a1041544"
+    },
+    {
+      "address": "0xBbC9500C78AcE77bD9Aa0F2597Ee85A136c66977",
+      "key": "a7c8c53d883ee015d0542287dd6d761bf82c4c4b2d0c1b58cf0324c588c2dd29"
+    },
+    {
+      "address": "0x23ce84a13069213C15C333E932E0F38D64fBCa79",
+      "key": "3c8a6ec200e00935918c9680dfa1f724df2b6d1a0d679de651824ed372a5bccb"
+    },
+    {
+      "address": "0x83128687469D200cc5A37b92fEc797Ea2e3f4eDc",
+      "key": "32ed29f1c95fae5da42eef985b8dde32de211ef5118c776062d6574f543494c1"
+    },
+    {
+      "address": "0x0c9Dc47767E2a4FC29F4BEB7b70365B77Be61CD6",
+      "key": "22553dedf945d62c3cc85b31703d45489b8135ad793ea0e53509e82aac01d03f"
+    },
+    {
+      "address": "0x4821535a49A82e871088aaa86B12726E2f243fC4",
+      "key": "224e86fc8c62a4ede82415a2c7320cb313428dd0214d7b6f045a9680af2c11b3"
+    },
+    {
+      "address": "0x159431455E305611921786F8f15B6970223D0633",
+      "key": "5c176da437e5e84e5a1e64ba51d30951409144b61bcb60f7700a856d027a1a1e"
+    },
+    {
+      "address": "0x9932A9f7c54c8f9BaBF42357896F2BBaF8e3d494",
+      "key": "c383e4f1523826361eadd44b750ae94856807f7c9b7299bf4dfc965ad3799617"
+    },
+    {
+      "address": "0x508d78879f02C9b7fAAE0bee99Ed0e669A10C2dA",
+      "key": "0c0c9196e1079948026e4106398e4735203c767cb48b73047638f9075aad5f50"
+    }
+  ]
+}

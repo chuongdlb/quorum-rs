@@ -1,0 +1,8 @@
+#!/bin/sh
+# Negative-control stub 2: prints a plausible constant answer ("all pass") for statetest and a
+# fixed hash for run. W1/W2 digests must still differ from the oracle's.
+case "$*" in
+  *statetest*) echo '[{"name":"x","pass":true,"fork":"Berlin"}]';;
+  *) echo 0x0000000000000000000000000000000000000000000000000000000000000000; echo "EVM gas used:    0" >&2;;
+esac
+exit 0

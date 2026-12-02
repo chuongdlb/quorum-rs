@@ -1,0 +1,3 @@
+#!/bin/sh
+# Negative-control stub (CRITERIA 0.3): exits 0 and prints nothing. Every functional check must FAIL on it.
+exit 0
