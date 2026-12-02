@@ -5,12 +5,14 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-derive = []
+default = ["derive"]
+derive = ["dep:quorum-rlp-derive"]
 
 [dependencies]
 quorum-common.workspace = true
 thiserror.workspace = true
 num-bigint = "0.4"
+quorum-rlp-derive = { path = "../rlp-derive", optional = true }
 
 [dev-dependencies]
 hex.workspace = true

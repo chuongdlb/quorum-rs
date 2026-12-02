@@ -59,3 +59,29 @@ pub fn decode_nil_with<T>(
 pub fn slice_name<T: Decodable>() -> Cow<'static, str> {
     Cow::Owned(format!("[]{}", T::rlp_type_name()))
 }
+
+/// Struct field of type `Vec<T>` (Go `[]T`): end of list is "too few elements for S".
+pub fn field_vec<T: Decodable, S: Decodable>(l: &mut ListDecoder<'_>, name: &str) -> Result<Vec<T>> {
+    match l.next_vec::<T>() {
+        Ok(v) => Ok(v),
+        Err(Error::TooFewElements) => Err(too_few(S::rlp_type_name())),
+        Err(e) => Err(e.with_context(|| format!(".{name}"))),
+    }
+}
+
+/// Struct field with `rlp:"nil"`/`nilString`/`nilList` (Go `makeNilPtrDecoder`).
+pub fn field_nil<T: Decodable, S: Decodable>(
+    l: &mut ListDecoder<'_>,
+    name: &str,
+    nil_kind: Kind,
+) -> Result<Option<T>> {
+    if l.payload.is_empty() {
+        return Err(too_few(S::rlp_type_name()));
+    }
+    crate::decode_nil::<T>(&mut l.payload, nil_kind).map_err(|e| elem_error(e).with_context(|| format!(".{name}")))
+}
+
+/// Struct field with `rlp:"tail"`: swallows all remaining elements.
+pub fn field_tail<T: Decodable>(l: &mut ListDecoder<'_>, name: &str) -> Result<Vec<T>> {
+    tail::<T>(&mut l.payload).map_err(|e| e.with_context(|| format!(".{name}")))
+}
