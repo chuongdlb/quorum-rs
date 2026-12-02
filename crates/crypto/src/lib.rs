@@ -29,14 +29,26 @@
 //! - [`validate_signature_values`]`(v: u8, r: &U256, s: &U256, homestead: bool) -> bool`
 //! - constants [`SIGNATURE_LENGTH`], [`RECOVERY_ID_OFFSET`], [`DIGEST_LENGTH`]
 //!
-//! Sub-packages (modules; each is added in its own commit, listed here so dependents can plan):
-//! - [`ecies`]: Go `crypto/ecies` (RLPx handshake encryption), wire compatible.
-//! - [`blake2b`]: [`blake2b::f`] is the EIP-152 `F` compression function (precompile 9).
-//! - [`bn256`]: [`bn256::g1_add`], [`bn256::g1_scalar_mul`], [`bn256::pairing_check`], with Go's
-//!   exact input validation (precompiles 6, 7, 8).
-//! - [`bls12381`]: operations for the EIP-2537 precompiles (0x0a..0x12) with Go's encoding
-//!   and validation.
-//! - [`signify`]: Go `crypto/signify`.
+//! Sub-packages (modules):
+//! - [`ecies`]: Go `crypto/ecies` (RLPx handshake encryption), wire compatible:
+//!   `ecies::PrivateKey::{generate, import_ecdsa, generate_shared, decrypt}`, `ecies::encrypt`,
+//!   `ecies::encrypt_with` (deterministic: caller supplies ephemeral key and IV), `ecies::concat_kdf`.
+//! - [`blake2b`]: [`blake2b::f`] is the EIP-152 `F` compression function;
+//!   [`blake2b::run_f_precompile`] is the complete body of Go's `blake2F.Run` (precompile 0x09).
+//! - [`bn256`]: [`bn256::run_add`], [`bn256::run_scalar_mul`], [`bn256::run_pairing`] are the
+//!   complete bodies of Go's `runBn256Add/ScalarMul/Pairing` (precompiles 6, 7, 8): raw EVM input in
+//!   (zero-padded like Go's `getData`), output bytes out, Go's exact validation and error text.
+//! - [`bls12381`]: one function per EIP-2537 precompile (0x0a..0x12) taking the raw EVM input and
+//!   returning the output bytes, with Go's exact validation and error text.
+//! - [`signify`]: Go `crypto/signify` (`sign_file`).
+//!
+//! Gas is not computed here; it belongs to the vm crate. The ecRecover precompile body is a
+//! few lines on top of [`validate_signature_values`] and [`ecrecover`] (see
+//! `tests/ecdsa.rs::ecrecover_precompile` for a version checked against the Go fixtures).
+//!
+//! Not ported (nothing outside `crypto/` imports them): the `blake2b` hash constructors
+//! (`New256/384/512`, `Sum*`, `blake2x`), `secp256k1.BitCurve` big-integer arithmetic
+//! (`S256()`), the non-cgo build (`signature_nocgo.go`), ECIES on P-256/384/521.
 
 mod ecdsa;
 pub mod blake2b;
