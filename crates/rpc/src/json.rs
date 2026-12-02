@@ -15,7 +15,7 @@ pub const NOTIFICATION_METHOD_SUFFIX: &str = "_subscription";
 // Walking validated JSON text
 // ---------------------------------------------------------------------------------------
 
-pub(crate) fn skip_ws(b: &[u8], mut i: usize) -> usize {
+pub fn skip_ws(b: &[u8], mut i: usize) -> usize {
     while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n') {
         i += 1;
     }
@@ -24,7 +24,7 @@ pub(crate) fn skip_ws(b: &[u8], mut i: usize) -> usize {
 
 /// Offset just past the value starting at `i` (which must be the first byte of a value in
 /// syntactically valid JSON).
-pub(crate) fn value_end(b: &[u8], i: usize) -> usize {
+pub fn value_end(b: &[u8], i: usize) -> usize {
     if i >= b.len() {
         return b.len();
     }
@@ -75,7 +75,7 @@ fn string_end(b: &[u8], i: usize) -> usize {
 }
 
 /// Splits the members of a JSON object: (raw key text including quotes, raw value text).
-pub(crate) fn object_members(b: &[u8]) -> Vec<(&[u8], &[u8])> {
+pub fn object_members(b: &[u8]) -> Vec<(&[u8], &[u8])> {
     let mut out = Vec::new();
     let mut i = skip_ws(b, 0);
     if i >= b.len() || b[i] != b'{' {
@@ -105,7 +105,7 @@ pub(crate) fn object_members(b: &[u8]) -> Vec<(&[u8], &[u8])> {
 }
 
 /// Splits the elements of a JSON array.
-pub(crate) fn array_elements(b: &[u8]) -> Vec<&[u8]> {
+pub fn array_elements(b: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     let mut i = skip_ws(b, 0);
     if i >= b.len() || b[i] != b'[' {
@@ -129,7 +129,7 @@ pub(crate) fn array_elements(b: &[u8]) -> Vec<&[u8]> {
 
 /// Decodes a JSON string literal (with quotes) like Go's `unquote`: invalid UTF-8 and lone
 /// surrogates become U+FFFD.
-pub(crate) fn unquote(raw: &[u8]) -> String {
+pub fn unquote(raw: &[u8]) -> String {
     if raw.len() < 2 {
         return String::new();
     }
@@ -635,7 +635,7 @@ pub fn decode_message_array(body: &[u8]) -> Result<Vec<Message>, Error> {
     }
 }
 
-pub(crate) fn kind_name(first: u8) -> &'static str {
+pub fn kind_name(first: u8) -> &'static str {
     match first {
         b'"' => "string",
         b't' | b'f' => "bool",
