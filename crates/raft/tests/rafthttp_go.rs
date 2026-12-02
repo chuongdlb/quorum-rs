@@ -725,7 +725,15 @@ fn random_msgapp_streams_match_go_encoder() {
         enc2.encode(&mut out2, m).unwrap();
     }
     let hb_free: Vec<u8> = out2;
-    assert_eq!(hex_enc(&hb_free), hex_enc(&out), "Rust encoder on the source messages");
+    // (Go's stream carries link heartbeats whenever it idles for a heartbeat interval, which
+    // depends on timing: compare against the stream without them; the encoder state is not
+    // touched by a heartbeat)
+    let mut enc3 = MsgAppV2Encoder::default();
+    let mut out_no_hb = Vec::new();
+    for m in got.iter().filter(|m| !is_link_heartbeat_message(m)) {
+        enc3.encode(&mut out_no_hb, m).unwrap();
+    }
+    assert_eq!(hex_enc(&hb_free), hex_enc(&out_no_hb), "Rust encoder on the source messages");
 }
 
 /// A newcomer (no peers) learns the Go node only from `X-PeerURLs` (Quorum's `setLocalAddress`
