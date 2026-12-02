@@ -68,6 +68,7 @@ fn simple(execute: fn(&mut u64, &mut crate::evm::Evm, &mut crate::interpreter::S
         writes: false,
         reverts: false,
         returns: false,
+        plain: false,
     }
 }
 

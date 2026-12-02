@@ -22,18 +22,18 @@ pub enum VmError {
     ReadOnlyValueTransfer,
     NoCompatibleInterpreter,
     /// `ErrStackUnderflow`.
-    StackUnderflow { stack_len: usize, required: usize },
+    StackUnderflow { stack_len: u32, required: u32 },
     /// `ErrStackOverflow`.
-    StackOverflow { stack_len: usize, limit: usize },
+    StackOverflow { stack_len: u32, limit: u32 },
     /// `ErrInvalidOpCode`.
     InvalidOpCode(OpCode),
     /// Any other error (Go `errors.New` / `fmt.Errorf`), compared by text.
-    Other(Cow<'static, str>),
+    Other(Box<Cow<'static, str>>),
 }
 
 impl VmError {
     pub fn other(s: impl Into<Cow<'static, str>>) -> VmError {
-        VmError::Other(s.into())
+        VmError::Other(Box::new(s.into()))
     }
 }
 

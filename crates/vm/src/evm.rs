@@ -144,8 +144,12 @@ pub struct Evm {
 
     // Interpreter state (Go `EVMInterpreter`).
     pub(crate) interp_read_only: bool, // Whether to throw on stateful modifications
+    pub(crate) op_ret: Vec<u8>,        // data produced by the operation that just executed
     pub(crate) return_data: Vec<u8>,   // Last CALL's return data for subsequent reuse
     pub(crate) jump_table: Arc<JumpTable>,
+    /// The caller supplied its own jump table (`Config.jump_table`): the interpreter must call the
+    /// functions it holds instead of its built-in inlined fast paths.
+    pub(crate) custom_jump_table: bool,
     pub jumpdests: JumpDests,
     stack_pool: Vec<Stack>,
 }
@@ -167,6 +171,7 @@ impl Evm {
             panic!("No supported ewasm interpreter yet.");
         }
         let mut vm_config = vm_config;
+        let custom_jump_table = vm_config.jump_table.as_ref().map_or(false, |jt| jt[crate::opcodes::OpCode::STOP.0 as usize].is_some());
         let jump_table = crate::interpreter::select_jump_table(&chain_rules, &mut vm_config);
         let mut evm = Evm {
             context: block_ctx,
@@ -190,8 +195,10 @@ impl Evm {
             inner_apply: None,
             inner_private_receipt: None,
             interp_read_only: false,
+            op_ret: Vec::new(),
             return_data: Vec::new(),
             jump_table,
+            custom_jump_table,
             jumpdests: Default::default(),
             stack_pool: Vec::new(),
         };

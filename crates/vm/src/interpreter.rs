@@ -7,7 +7,7 @@
 use crate::contract::Contract;
 use crate::errors::VmError;
 use crate::evm::Evm;
-use crate::jump_table::{instruction_set_for_rules, JumpTable};
+use crate::jump_table::{instruction_set_for_rules, ExecutionFunc, JumpTable, OpResult, Operation};
 use crate::logger::SharedTracer;
 use crate::memory::Memory;
 use crate::opcodes::OpCode;
@@ -75,7 +75,7 @@ pub(crate) fn select_jump_table(rules: &Rules, cfg: &mut Config) -> Arc<JumpTabl
             i += 1;
         }
     }
-    Arc::new(jt)
+    Arc::new(crate::jump_table::finalize(jt))
 }
 
 impl Evm {
@@ -105,7 +105,11 @@ impl Evm {
             // Don't bother with the execution if there's no code.
             (Vec::new(), None)
         } else {
-            self.run_loop(contract, input)
+            if self.vm_config.debug {
+                self.run_loop::<true>(contract, input)
+            } else {
+                self.run_loop::<false>(contract, input)
+            }
         };
 
         if reset_read_only {
@@ -115,20 +119,24 @@ impl Evm {
         result
     }
 
-    fn run_loop(&mut self, contract: &mut Contract, input: &[u8]) -> (Vec<u8>, Option<VmError>) {
+    fn run_loop<const DEBUG: bool>(&mut self, contract: &mut Contract, input: &[u8]) -> (Vec<u8>, Option<VmError>) {
         contract.input = input.to_vec();
         let stack = self.take_stack();
         let mut scope = ScopeContext { memory: Memory::new(), stack, contract };
-        let jt = Arc::clone(&self.jump_table);
-        let debug = self.vm_config.debug;
+        let jt_arc = Arc::clone(&self.jump_table);
+        let jt: &JumpTable = &jt_arc;
+        // The code never changes while the contract runs: hoist the slice out of the loop.
+        let code_arc = Arc::clone(&scope.contract.code);
+        let code: &[u8] = code_arc.as_slice();
+        let debug = DEBUG;
 
         // For optimisation reason we're using uint64 as the program counter.
         // It's theoretically possible to go above 2^64. The YP defines the PC
         // to be uint256. Practically much less so feasible.
         let mut pc: u64 = 0; // program counter
         let mut op = OpCode::STOP; // current opcode
+        // copies used by tracer (`cost`, `pcCopy`, `gasCopy`, `logged` of Go; only maintained when tracing)
         let mut cost: u64 = 0;
-        // copies used by tracer
         let mut pc_copy: u64 = 0; // needed for the deferred Tracer
         let mut gas_copy: u64 = 0; // for Tracer to log gas remaining before execution
         let mut logged = false; // deferred Tracer should ignore already logged steps
@@ -138,11 +146,18 @@ impl Evm {
         // explicit STOP, RETURN or SELFDESTRUCT is executed, an error occurred during
         // the execution of one of the operations or until the done flag is set by the
         // parent context.
-        let mut steps: u64 = 0;
+        // Both flags only change while a child frame runs and are restored before it returns, so
+        // they are constant for the lifetime of this loop.
+        let fast = !self.custom_jump_table;
+        let ro_any = self.quorum_read_only || self.interp_read_only;
+        let mut steps: u32 = 0;
         let (ret, err): (Vec<u8>, Option<VmError>) = 'run: loop {
             steps += 1;
-            if steps % 1000 == 0 && self.aborted() {
-                break (Vec::new(), None);
+            if steps == 1000 {
+                steps = 0;
+                if self.aborted() {
+                    break (Vec::new(), None);
+                }
             }
             if debug {
                 // Capture pre-execution values for tracing.
@@ -153,73 +168,34 @@ impl Evm {
 
             // Get the operation from the jump table and validate the stack to ensure there are
             // enough stack items available to perform the operation.
-            op = scope.contract.get_op(pc);
+            op = OpCode(if (pc as usize) < code.len() { code[pc as usize] } else { 0 });
             let operation = match &jt[op.0 as usize] {
                 Some(o) => o,
                 None => break (Vec::new(), Some(VmError::InvalidOpCode(op))),
             };
             // Validate stack
             let s_len = scope.stack.len();
-            if s_len < operation.min_stack {
-                break (Vec::new(), Some(VmError::StackUnderflow { stack_len: s_len, required: operation.min_stack }));
-            } else if s_len > operation.max_stack {
-                break (Vec::new(), Some(VmError::StackOverflow { stack_len: s_len, limit: operation.max_stack }));
+            if s_len < operation.min_stack || s_len > operation.max_stack {
+                break (Vec::new(), Some(stack_error(s_len, operation)));
             }
 
-            if self.quorum_read_only && operation.writes {
-                break (Vec::new(), Some(VmError::other("VM in read-only mode. Mutating opcode prohibited")));
-            }
-            // If the operation is valid, enforce write restrictions
-            if self.interp_read_only && read_only_rules {
-                // If the interpreter is operating in readonly mode, make sure no
-                // state-modifying operation is performed. The 3rd stack item
-                // for a call operation is the value. Transferring value from one
-                // account to the others means the state is modified and should also
-                // return with an error.
-                if operation.writes || (op == OpCode::CALL && !scope.stack.back(2).is_zero()) {
-                    break (Vec::new(), Some(VmError::WriteProtection));
+            if !operation.plain || ro_any {
+                // Read-only checks, static gas, memory sizing and dynamic gas (everything between
+                // stack validation and the trace call in the Go loop).
+                if let Err(e) = self.pre_execute_slow(&mut scope, operation, op, read_only_rules, &mut cost) {
+                    break (Vec::new(), Some(e));
                 }
-            }
-            // Static portion of gas
-            cost = operation.constant_gas; // For tracing
-            if !scope.contract.use_gas(operation.constant_gas) {
-                break (Vec::new(), Some(VmError::OutOfGas));
-            }
-
-            let mut memory_size: u64 = 0;
-            // calculate the new memory size and expand the memory to fit
-            // the operation
-            // Memory check needs to be done prior to evaluating the dynamic gas portion,
-            // to detect calculation overflows
-            if let Some(mem_fn) = operation.memory_size {
-                let (mem_size, overflow) = mem_fn(&scope.stack);
-                if overflow {
-                    break (Vec::new(), Some(VmError::GasUintOverflow));
+            } else {
+                // Static portion of gas
+                if debug {
+                    cost = operation.constant_gas; // For tracing
                 }
-                // memory is expanded in words of 32 bytes. Gas
-                // is also calculated in words.
-                let (m, overflow) = crate::common::to_word_size(mem_size).overflowing_mul(32);
-                if overflow {
-                    break (Vec::new(), Some(VmError::GasUintOverflow));
-                }
-                memory_size = m;
-            }
-            // Dynamic portion of gas
-            // consume the gas and return an error if not enough gas is available.
-            // cost is explicitly set so that the capture state defer method can get the proper cost
-            if let Some(dyn_fn) = operation.dynamic_gas {
-                let dynamic = dyn_fn(self, &mut scope, memory_size);
-                let (dynamic_cost, failed) = match dynamic {
-                    Ok(c) => (c, false),
-                    Err(_) => (0, true),
-                };
-                cost = cost.wrapping_add(dynamic_cost); // total cost, for debug tracing
-                if failed || !scope.contract.use_gas(dynamic_cost) {
+                if !scope.contract.use_gas(operation.constant_gas) {
+                    if !debug {
+                        cost = operation.constant_gas;
+                    }
                     break (Vec::new(), Some(VmError::OutOfGas));
                 }
-            }
-            if memory_size > 0 {
-                scope.memory.resize(memory_size);
             }
 
             if debug {
@@ -228,12 +204,18 @@ impl Evm {
             }
 
             // execute the operation
-            let res = match (operation.execute)(&mut pc, self, &mut scope) {
-                Ok(res) => res,
-                Err(e) => break 'run (Vec::new(), Some(e)),
-            };
+            if let Err(e) = dispatch(fast, op, operation.execute, &mut pc, self, &mut scope) {
+                break 'run (Vec::new(), Some(e));
+            }
+            if !(operation.returns || operation.reverts || operation.halts) {
+                if !operation.jumps {
+                    pc += 1;
+                }
+                continue;
+            }
             // if the operation clears the return data (e.g. it has returning data)
             // set the last return to the result of the operation.
+            let res = std::mem::take(&mut self.op_ret);
             let res = if operation.returns && !operation.reverts {
                 self.return_data = res;
                 Vec::new()
@@ -266,9 +248,124 @@ impl Evm {
         (ret, err)
     }
 
+    /// The part of the Go loop between the stack validation and the `CaptureState` call for
+    /// operations that are not plain: read-only enforcement, the static gas, the memory size
+    /// calculation / expansion and the dynamic gas. `cost` is what Go's `cost` variable holds when
+    /// the step fails or is traced.
+    #[inline(never)]
+    fn pre_execute_slow(
+        &mut self,
+        scope: &mut ScopeContext<'_>,
+        operation: &Operation,
+        op: OpCode,
+        read_only_rules: bool,
+        cost: &mut u64,
+    ) -> Result<(), VmError> {
+        if self.quorum_read_only && operation.writes {
+            return Err(VmError::other("VM in read-only mode. Mutating opcode prohibited"));
+        }
+        // If the operation is valid, enforce write restrictions
+        if self.interp_read_only && read_only_rules {
+            // If the interpreter is operating in readonly mode, make sure no
+            // state-modifying operation is performed. The 3rd stack item
+            // for a call operation is the value. Transferring value from one
+            // account to the others means the state is modified and should also
+            // return with an error.
+            if operation.writes || (op == OpCode::CALL && !scope.stack.back(2).is_zero()) {
+                return Err(VmError::WriteProtection);
+            }
+        }
+        // Static portion of gas
+        *cost = operation.constant_gas; // For tracing
+        if !scope.contract.use_gas(operation.constant_gas) {
+            return Err(VmError::OutOfGas);
+        }
+
+        let mut memory_size: u64 = 0;
+        // calculate the new memory size and expand the memory to fit
+        // the operation
+        // Memory check needs to be done prior to evaluating the dynamic gas portion,
+        // to detect calculation overflows
+        if let Some(mem_fn) = operation.memory_size {
+            let (mem_size, overflow) = mem_fn(&scope.stack);
+            if overflow {
+                return Err(VmError::GasUintOverflow);
+            }
+            // memory is expanded in words of 32 bytes. Gas
+            // is also calculated in words.
+            let (m, overflow) = crate::common::to_word_size(mem_size).overflowing_mul(32);
+            if overflow {
+                return Err(VmError::GasUintOverflow);
+            }
+            memory_size = m;
+        }
+        // Dynamic portion of gas
+        // consume the gas and return an error if not enough gas is available.
+        // cost is explicitly set so that the capture state defer method can get the proper cost
+        if let Some(dyn_fn) = operation.dynamic_gas {
+            let dynamic = dyn_fn(self, scope, memory_size);
+            let (dynamic_cost, failed) = match dynamic {
+                Ok(c) => (c, false),
+                Err(_) => (0, true),
+            };
+            *cost = cost.wrapping_add(dynamic_cost); // total cost, for debug tracing
+            if failed || !scope.contract.use_gas(dynamic_cost) {
+                return Err(VmError::OutOfGas);
+            }
+        }
+        if memory_size > 0 {
+            scope.memory.resize(memory_size);
+        }
+        Ok(())
+    }
+
     fn trace_state(&self, pc: u64, op: OpCode, gas: u64, cost: u64, scope: &ScopeContext<'_>, err: Option<&VmError>) {
         if let Some(t) = &self.vm_config.tracer {
             t.lock().unwrap().capture_state(self, pc, op, gas, cost, scope, &self.return_data, self.depth, err);
         }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn stack_error(s_len: usize, operation: &Operation) -> VmError {
+    if s_len < operation.min_stack {
+        VmError::StackUnderflow { stack_len: s_len as u32, required: operation.min_stack as u32 }
+    } else {
+        VmError::StackOverflow { stack_len: s_len as u32, limit: operation.max_stack as u32 }
+    }
+}
+
+/// Executes `op`. The hottest state-free opcodes are dispatched with a direct (inlinable) call
+/// instead of through the jump table's function pointer. Every one of them is the function the
+/// jump table holds for that opcode in every fork (EIP activators only change gas and add
+/// opcodes). With a caller-supplied jump table (`fast == false`) the table's own function is used.
+#[inline(always)]
+fn dispatch(fast: bool, op: OpCode, execute: ExecutionFunc, pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
+    use crate::instructions::*;
+    macro_rules! n_arms {
+        ($n:expr, $f:ident, [$($i:literal),*]) => {
+            match $n { $($i => $f::<$i>(pc, evm, scope),)* _ => execute(pc, evm, scope) }
+        };
+    }
+    if !fast {
+        return execute(pc, evm, scope);
+    }
+    match op.0 {
+        0x01 => op_add(pc, evm, scope),
+        0x03 => op_sub(pc, evm, scope),
+        0x10 => op_lt(pc, evm, scope),
+        0x11 => op_gt(pc, evm, scope),
+        0x14 => op_eq(pc, evm, scope),
+        0x15 => op_iszero(pc, evm, scope),
+        0x16 => op_and(pc, evm, scope),
+        0x50 => op_pop(pc, evm, scope),
+        0x56 => op_jump(pc, evm, scope),
+        0x57 => op_jumpi(pc, evm, scope),
+        0x5b => op_jumpdest(pc, evm, scope),
+        0x60 => op_push1(pc, evm, scope),
+        0x80..=0x8f => n_arms!(op.0 - 0x7f, op_dup, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+        0x90..=0x9f => n_arms!(op.0 - 0x8f, op_swap, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+        _ => execute(pc, evm, scope),
     }
 }

@@ -12,9 +12,10 @@ use crate::ext::Log;
 
 #[inline(always)]
 fn ok() -> OpResult {
-    Ok(Vec::new())
+    Ok(())
 }
 
+#[inline(always)]
 pub fn op_add(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let x = scope.stack.pop();
     let y = scope.stack.peek();
@@ -22,6 +23,7 @@ pub fn op_add(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> Op
     ok()
 }
 
+#[inline(always)]
 pub fn op_sub(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let x = scope.stack.pop();
     let y = scope.stack.peek();
@@ -89,6 +91,7 @@ fn set_bool(y: &mut U256, b: bool) {
     *y = if b { U256::from(1u8) } else { U256::ZERO };
 }
 
+#[inline(always)]
 pub fn op_lt(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let x = scope.stack.pop();
     let y = scope.stack.peek();
@@ -96,6 +99,7 @@ pub fn op_lt(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpR
     ok()
 }
 
+#[inline(always)]
 pub fn op_gt(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let x = scope.stack.pop();
     let y = scope.stack.peek();
@@ -117,6 +121,7 @@ pub fn op_sgt(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> Op
     ok()
 }
 
+#[inline(always)]
 pub fn op_eq(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let x = scope.stack.pop();
     let y = scope.stack.peek();
@@ -124,6 +129,7 @@ pub fn op_eq(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpR
     ok()
 }
 
+#[inline(always)]
 pub fn op_iszero(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let x = scope.stack.peek();
     let z = x.is_zero();
@@ -131,6 +137,7 @@ pub fn op_iszero(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) ->
     ok()
 }
 
+#[inline(always)]
 pub fn op_and(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let x = scope.stack.pop();
     let y = scope.stack.peek();
@@ -462,6 +469,7 @@ pub fn op_gas_limit(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) 
     ok()
 }
 
+#[inline(always)]
 pub fn op_pop(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     scope.stack.pop();
     ok()
@@ -508,6 +516,7 @@ pub fn op_sstore(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> 
     ok()
 }
 
+#[inline(always)]
 pub fn op_jump(pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let pos = scope.stack.pop();
     if !scope.contract.valid_jumpdest(&pos) {
@@ -517,6 +526,7 @@ pub fn op_jump(pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> Op
     ok()
 }
 
+#[inline(always)]
 pub fn op_jumpi(pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let pos = scope.stack.pop();
     let cond = scope.stack.pop();
@@ -531,6 +541,7 @@ pub fn op_jumpi(pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> O
     ok()
 }
 
+#[inline(always)]
 pub fn op_jumpdest(_pc: &mut u64, _evm: &mut Evm, _scope: &mut ScopeContext<'_>) -> OpResult {
     ok()
 }
@@ -578,7 +589,8 @@ pub fn op_create(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> 
     scope.contract.gas += return_gas;
 
     if suberr == Some(VmError::ExecutionReverted) {
-        return Ok(res);
+        evm.op_ret = res;
+        return Ok(());
     }
     ok()
 }
@@ -601,13 +613,14 @@ pub fn op_create2(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) ->
     scope.contract.gas += return_gas;
 
     if suberr == Some(VmError::ExecutionReverted) {
-        return Ok(res);
+        evm.op_ret = res;
+        return Ok(());
     }
     ok()
 }
 
 #[inline]
-fn finish_call(scope: &mut ScopeContext<'_>, ret_offset: &U256, ret_size: &U256, ret: Vec<u8>, return_gas: u64, err: Option<VmError>) -> OpResult {
+fn finish_call(evm: &mut Evm, scope: &mut ScopeContext<'_>, ret_offset: &U256, ret_size: &U256, ret: Vec<u8>, return_gas: u64, err: Option<VmError>) -> OpResult {
     let temp = if err.is_some() { U256::ZERO } else { U256::from(1u8) };
     scope.stack.push(temp);
     if err.is_none() || err == Some(VmError::ExecutionReverted) {
@@ -615,7 +628,8 @@ fn finish_call(scope: &mut ScopeContext<'_>, ret_offset: &U256, ret_size: &U256,
     }
     scope.contract.gas += return_gas;
 
-    Ok(ret)
+    evm.op_ret = ret;
+    Ok(())
 }
 
 pub fn op_call(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
@@ -638,7 +652,7 @@ pub fn op_call(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> Op
     }
 
     let (ret, return_gas, err) = evm.call(&*scope.contract, to_addr, args, gas, &value);
-    finish_call(scope, &ret_offset, &ret_size, ret, return_gas, err)
+    finish_call(evm, scope, &ret_offset, &ret_size, ret, return_gas, err)
 }
 
 pub fn op_call_code(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
@@ -661,7 +675,7 @@ pub fn op_call_code(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) 
     }
 
     let (ret, return_gas, err) = evm.call_code(&*scope.contract, to_addr, args, gas, &value);
-    finish_call(scope, &ret_offset, &ret_size, ret, return_gas, err)
+    finish_call(evm, scope, &ret_offset, &ret_size, ret, return_gas, err)
 }
 
 pub fn op_delegate_call(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
@@ -679,7 +693,7 @@ pub fn op_delegate_call(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'
     let args = scope.memory.get_ptr(low_u64(&in_offset), low_u64(&in_size));
 
     let (ret, return_gas, err) = evm.delegate_call(&*scope.contract, to_addr, args, gas);
-    finish_call(scope, &ret_offset, &ret_size, ret, return_gas, err)
+    finish_call(evm, scope, &ret_offset, &ret_size, ret, return_gas, err)
 }
 
 pub fn op_static_call(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
@@ -697,19 +711,21 @@ pub fn op_static_call(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>
     let args = scope.memory.get_ptr(low_u64(&in_offset), low_u64(&in_size));
 
     let (ret, return_gas, err) = evm.static_call(&*scope.contract, to_addr, args, gas);
-    finish_call(scope, &ret_offset, &ret_size, ret, return_gas, err)
+    finish_call(evm, scope, &ret_offset, &ret_size, ret, return_gas, err)
 }
 
 pub fn op_return(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let offset = scope.stack.pop();
     let size = scope.stack.pop();
-    Ok(scope.memory.get_ptr(low_u64(&offset), low_u64(&size)).to_vec())
+    _evm.op_ret = scope.memory.get_ptr(low_u64(&offset), low_u64(&size)).to_vec();
+    Ok(())
 }
 
 pub fn op_revert(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let offset = scope.stack.pop();
     let size = scope.stack.pop();
-    Ok(scope.memory.get_ptr(low_u64(&offset), low_u64(&size)).to_vec())
+    _evm.op_ret = scope.memory.get_ptr(low_u64(&offset), low_u64(&size)).to_vec();
+    Ok(())
 }
 
 pub fn op_stop(_pc: &mut u64, _evm: &mut Evm, _scope: &mut ScopeContext<'_>) -> OpResult {
@@ -754,6 +770,7 @@ pub fn op_log<const SIZE: usize>(_pc: &mut u64, evm: &mut Evm, scope: &mut Scope
 }
 
 /// opPush1 is a specialized version of pushN
+#[inline(always)]
 pub fn op_push1(pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let code_len = scope.contract.code.len() as u64;
     *pc += 1;
@@ -787,12 +804,14 @@ pub fn op_push<const N: usize>(pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeCo
 }
 
 /// make dup instruction function
+#[inline(always)]
 pub fn op_dup<const N: usize>(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     scope.stack.dup(N);
     ok()
 }
 
 /// make swap instruction function (swaps the top with the N+1'th item)
+#[inline(always)]
 pub fn op_swap<const N: usize>(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     // switch n + 1 otherwise n would be swapped with n
     scope.stack.swap(N + 1);

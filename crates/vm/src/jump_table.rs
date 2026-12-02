@@ -14,7 +14,9 @@ use quorum_params::Rules;
 use std::sync::{Arc, LazyLock};
 
 /// The result of executing one instruction: data produced by the instruction (return data).
-pub type OpResult = Result<Vec<u8>, VmError>;
+/// Operations that produce return data (RETURN, REVERT, the CALL and CREATE families) leave it in
+/// `Evm::op_ret`, which keeps the result of every other operation small enough to travel in registers.
+pub type OpResult = Result<(), VmError>;
 
 pub type ExecutionFunc = fn(&mut u64, &mut Evm, &mut ScopeContext<'_>) -> OpResult;
 /// The last parameter is the requested memory size as a u64.
@@ -42,6 +44,10 @@ pub struct Operation {
     pub writes: bool,  // determines whether this a state modifying operation
     pub reverts: bool, // determines whether the operation reverts state (implicitly halts)
     pub returns: bool, // determines whether the operations sets the return data content
+    /// Derived by [`finalize`]: the operation has no dynamic gas, no memory expansion and does not
+    /// write, so the interpreter can skip the general gas/memory/read-only machinery for it.
+    /// `false` (always correct, just slower) until the table is finalized.
+    pub plain: bool,
 }
 
 /// JumpTable contains the EVM opcodes supported at a given fork.
@@ -79,6 +85,7 @@ const fn base(execute: ExecutionFunc, constant_gas: u64, pops: usize, pushes: us
         writes: false,
         reverts: false,
         returns: false,
+        plain: false,
     }
 }
 
@@ -113,14 +120,14 @@ impl Operation {
     }
 }
 
-static FRONTIER: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(new_frontier_instruction_set()));
-static HOMESTEAD: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(new_homestead_instruction_set()));
-static TANGERINE_WHISTLE: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(new_tangerine_whistle_instruction_set()));
-static SPURIOUS_DRAGON: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(new_spurious_dragon_instruction_set()));
-static BYZANTIUM: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(new_byzantium_instruction_set()));
-static CONSTANTINOPLE: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(new_constantinople_instruction_set()));
-static ISTANBUL: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(new_istanbul_instruction_set()));
-static BERLIN: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(new_berlin_instruction_set()));
+static FRONTIER: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(finalize(new_frontier_instruction_set())));
+static HOMESTEAD: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(finalize(new_homestead_instruction_set())));
+static TANGERINE_WHISTLE: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(finalize(new_tangerine_whistle_instruction_set())));
+static SPURIOUS_DRAGON: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(finalize(new_spurious_dragon_instruction_set())));
+static BYZANTIUM: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(finalize(new_byzantium_instruction_set())));
+static CONSTANTINOPLE: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(finalize(new_constantinople_instruction_set())));
+static ISTANBUL: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(finalize(new_istanbul_instruction_set())));
+static BERLIN: LazyLock<Arc<JumpTable>> = LazyLock::new(|| Arc::new(finalize(new_berlin_instruction_set())));
 
 pub fn frontier_instruction_set() -> Arc<JumpTable> {
     Arc::clone(&FRONTIER)
@@ -365,5 +372,13 @@ pub fn new_frontier_instruction_set() -> JumpTable {
     set!(CALLCODE, base(op_call_code, CALL_GAS_FRONTIER, 7, 1).dyn_gas(gas_call_code).mem(memory_call).returns());
     set!(RETURN, base(op_return, 0, 2, 0).dyn_gas(gas_return).mem(memory_return).halts());
     set!(SELFDESTRUCT, base(op_suicide, 0, 1, 0).dyn_gas(gas_selfdestruct).halts().writes());
+    t
+}
+
+/// Computes the derived `plain` flag of every operation. Must be re-run after a table is modified.
+pub fn finalize(mut t: JumpTable) -> JumpTable {
+    for o in t.iter_mut().flatten() {
+        o.plain = o.dynamic_gas.is_none() && o.memory_size.is_none() && !o.writes;
+    }
     t
 }
