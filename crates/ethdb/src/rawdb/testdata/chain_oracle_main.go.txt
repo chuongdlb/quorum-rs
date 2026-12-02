@@ -7,6 +7,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"bytes"
 	"crypto/ecdsa"
 	"encoding/json"
@@ -63,6 +64,10 @@ func main() {
 	switch cmd {
 	case "gen":
 		gen(db)
+		fmt.Print(dump(db))
+	case "genlegacy":
+		gen(db)
+		legacy(db)
 		fmt.Print(dump(db))
 	case "dump":
 		fmt.Print(dump(db))
@@ -390,4 +395,99 @@ func dump(db ethdb.Database) string {
 	it.Release()
 	p("storagesnapshots=%d", cnt)
 	return b.String()
+}
+
+// Storage layouts of older database versions (core/types/receipt.go keeps unexported copies).
+type v4Stored struct {
+	PostStateOrStatus []byte
+	CumulativeGasUsed uint64
+	TxHash            common.Hash
+	ContractAddress   common.Address
+	Logs              []*types.LogForStorage
+	GasUsed           uint64
+}
+
+type v3Stored struct {
+	PostStateOrStatus []byte
+	CumulativeGasUsed uint64
+	Bloom             types.Bloom
+	TxHash            common.Hash
+	ContractAddress   common.Address
+	Logs              []*types.LogForStorage
+	GasUsed           uint64
+}
+
+func status(r *types.Receipt) []byte {
+	if len(r.PostState) > 0 {
+		return r.PostState
+	}
+	if r.Status == types.ReceiptStatusFailed {
+		return []byte{}
+	}
+	return []byte{1}
+}
+
+func logsForStorage(r *types.Receipt) []*types.LogForStorage {
+	out := make([]*types.LogForStorage, len(r.Logs))
+	for i, l := range r.Logs {
+		out[i] = (*types.LogForStorage)(l)
+	}
+	return out
+}
+
+func receiptsKey(n uint64, h common.Hash) []byte {
+	k := append([]byte("r"), make([]byte, 8)...)
+	binary.BigEndian.PutUint64(k[1:], n)
+	return append(k, h.Bytes()...)
+}
+
+// legacy rewrites the stored form of some blocks in formats written by older versions
+// (database v3/v4 receipts, the MPS release receipt, v3/v4-v5 tx lookup entries) that the
+// current Go code still reads.
+func legacy(db ethdb.Database) {
+	rawdb.WriteDatabaseVersion(db, 4)
+	// receipts: block 2 = v4, block 3 = v3, block 4 = MPS v1 (has a private tx with PS receipts)
+	for _, n := range []uint64{2, 3, 4} {
+		h := rawdb.ReadCanonicalHash(db, n)
+		rs := rawdb.ReadRawReceipts(db, h, n)
+		var enc []byte
+		var err error
+		switch n {
+		case 2:
+			var l []v4Stored
+			for _, r := range rs {
+				l = append(l, v4Stored{status(r), r.CumulativeGasUsed, r.TxHash, r.ContractAddress, logsForStorage(r), r.GasUsed})
+			}
+			enc, err = rlp.EncodeToBytes(l)
+		case 3:
+			var l []v3Stored
+			for _, r := range rs {
+				l = append(l, v3Stored{status(r), r.CumulativeGasUsed, r.Bloom, r.TxHash, r.ContractAddress, logsForStorage(r), r.GasUsed})
+			}
+			enc, err = rlp.EncodeToBytes(l)
+		case 4:
+			var l []*types.ReceiptForStorageMPSV1
+			for _, r := range rs {
+				l = append(l, (*types.ReceiptForStorageMPSV1)(r))
+			}
+			enc, err = rlp.EncodeToBytes(l)
+		}
+		must(err)
+		must(db.Put(receiptsKey(n, h), enc))
+	}
+	// tx lookups: block 5 and 7 = block hash (v4/v5), block 6 = RLP entry (v3), block 2 stays v6
+	for _, n := range []uint64{5, 6, 7} {
+		h := rawdb.ReadCanonicalHash(db, n)
+		body := rawdb.ReadBody(db, h, n)
+		for i, tx := range body.Transactions {
+			key := append([]byte("l"), tx.Hash().Bytes()...)
+			if n == 6 {
+				enc, err := rlp.EncodeToBytes(rawdb.LegacyTxLookupEntry{BlockHash: h, BlockIndex: n, Index: uint64(i)})
+				must(err)
+				must(db.Put(key, enc))
+			} else {
+				must(db.Put(key, h.Bytes()))
+			}
+		}
+	}
 }

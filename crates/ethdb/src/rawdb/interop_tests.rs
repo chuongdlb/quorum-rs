@@ -397,6 +397,58 @@ fn go_written_chain_is_read_by_rust_and_rust_written_chain_is_read_by_go() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// Go-written *legacy* encodings (database v3/v4 receipts, the MPS-release receipt, v3 and
+/// v4/v5 tx lookup entries, an old database version marker) that current Go still reads:
+/// Rust must read them to the identical dump, and the fallback decoders must really have
+/// been used (the stored bytes are not in the current layout).
+#[test]
+fn go_written_legacy_formats_are_read_by_rust() {
+    let base = tempdir("interop-legacy");
+    let go_dir = base.join("go");
+    let go_dump = run_oracle("genlegacy", &go_dir);
+    assert!(go_dump.starts_with("version=4\n"), "{}", &go_dump[..20]);
+    let (kv, db) = open(&go_dir);
+    // the receipts of blocks 2..=4 are stored in the legacy layouts
+    let cur = |n: u64| {
+        let h = read_canonical_hash(&*db, n);
+        let rs = read_raw_receipts(&*db, &h, n).unwrap();
+        let mut v = Vec::new();
+        for r in &rs {
+            let mut e = Vec::new();
+            r.encode_for_storage(&mut e);
+            v.push(e);
+        }
+        (read_receipts_rlp(&*db, &h, n), v)
+    };
+    for n in [2u64, 3, 4] {
+        let (stored, current) = cur(n);
+        // the stored list is not the list of current-layout encodings
+        let mut cur_list = Vec::new();
+        quorum_rlp::encode_list(&mut cur_list, |o| {
+            for e in &current {
+                o.extend_from_slice(e);
+            }
+        });
+        assert_ne!(stored, cur_list, "block {n} must be stored in a legacy layout");
+    }
+    // lookups: block 5/7 store a hash (32 bytes), block 6 an RLP list, block 2 the v6 number
+    let tx_key = |n: u64| {
+        let h = read_canonical_hash(&*db, n);
+        let body = read_body(&*db, &h, n).unwrap();
+        let t = body.transactions[0].hash();
+        let mut k = vec![b'l'];
+        k.extend_from_slice(t.as_bytes());
+        db.get(&k).unwrap()
+    };
+    assert_eq!(tx_key(5).len(), 32);
+    assert_eq!(tx_key(7).len(), 32);
+    assert!(tx_key(6).len() > 32);
+    assert!(tx_key(2).len() < 32);
+    assert_dump_eq(&dump(&*db), &go_dump, "Rust reading legacy Go formats");
+    kv.close().unwrap();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// The marker Rust pushed is the second element Go printed; recover it independently.
 fn read_back_marker(dir: &Path, idx: usize) -> u64 {
     let (kv, db) = open(dir);
