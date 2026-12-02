@@ -39,6 +39,8 @@ git -C "$GOQ" archive "$GC" | tar -x -C "$WD/go"
 name() { if [ -n "$REG" ]; then echo "$REG/$1"; else echo "$1"; fi; }
 RI=$(name quorum-rs):$TAG; GI=$(name goquorum-ref):$GC
 B="docker build ${DOCKER_BUILD_ARGS:-} --platform $PLATFORM"
+# the owner builds from the repository root's Dockerfile; this copy must be the same bytes
+cmp -s "$HERE/Dockerfile.rust" "$QRS/Dockerfile" || { echo "acceptance/k8s/Dockerfile.rust differs from the root Dockerfile" >&2; exit 2; }
 $B -f "$HERE/Dockerfile.go" --build-arg COMMIT="$GC" -t "$GI" "$WD/go"
 $B -f "$HERE/Dockerfile.rust" --build-arg COMMIT="$RC" --build-arg CARGO_BUILD_JOBS="${JOBS:-6}" \
   --build-arg LOCKED="${LOCKED---locked}" -t "$RI" "$WD/rust"

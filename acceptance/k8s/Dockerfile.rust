@@ -1,13 +1,19 @@
 # syntax=docker/dockerfile:1
-# Rust node image (quorum-rs `geth`), for the owner's registry and AKS, and for the acceptance
-# test network.
+# Rust node image (quorum-rs `geth`), built and pushed by the owner for his registry and AKS; also
+# the image of the acceptance test network (acceptance/k8s/Dockerfile.rust is a byte-identical
+# copy, build-images.sh checks it).
 #
-# Context: a clean `git archive <commit>` of quorum-rs (never a working tree); build-images.sh
-# prepares it. Builds the workspace's release profile with `--locked`: `geth`, and `bootnode`
-# when the workspace has bin/bootnode.
-# Runtime stage: debian slim, CA certificates, the stripped binaries (debug info removed, symbols
-# kept for backtraces), root by default like the Go image the owner runs (see the runtime stage). There is no source, build cache, test data or
-# key in it; keys, genesis and config are mounted at run time.
+# Build, from the root of a clean checkout of the commit to ship (README, "Node image"):
+#   docker build --platform linux/amd64 --build-arg COMMIT=$(git rev-parse --short=7 HEAD) \
+#     -t <registry>/quorum-rs:$(git rev-parse --short=7 HEAD) .
+# Context: this directory; .dockerignore leaves out .git, acceptance/ and every target dir. The
+# acceptance harness builds from a `git archive <commit>` of the same tree instead.
+# Builds the workspace's release profile with `--locked`: `geth`, and `bootnode` when the
+# workspace has bin/bootnode.
+# Runtime stage: debian slim, CA certificates, busybox ash as /bin/sh (as in the Go image), the
+# stripped binaries (debug info removed, symbols kept for backtraces), root by default like the
+# Go image the owner runs (see the runtime stage). There is no source, build cache, test data or
+# key in it; keys, genesis and config are mounted at run time, and nothing is fetched at run time.
 # Platform: the stages build for the target platform (`docker build --platform linux/arm64`
 # builds natively on an arm64 builder, or under emulation, which is slow). For a platform other
 # than linux/amd64, the base images below must be multi-arch index digests; check them with
@@ -39,12 +45,17 @@ FROM ${RUNTIME_IMAGE}
 # the CSI driver log), so root-owned with modes 0777. RUNTIME_USER=<uid> builds a non-root
 # variant; the acceptance test network sets its own user (10001) explicitly. debian slim keeps
 # /bin/sh, cp, mkdir, rm, cat: his start script runs in the image's shell.
+# /bin/sh is busybox ash, as in the quorumengineering/quorum image: the chart runs
+# `/bin/sh -c "...; geth ..."`, and ash execs the last command, so geth is PID 1 and gets the
+# pod's SIGTERM (clean stop, state written). dash (debian's /bin/sh) keeps sh as PID 1, which
+# ignores SIGTERM: every stop became a SIGKILL after the grace period (F-4, AUDIT-5).
 ARG RUNTIME_USER=root
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libpcsclite1 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libpcsclite1 busybox \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/* \
     && if [ "${RUNTIME_USER}" != root ]; then \
          groupadd --gid ${RUNTIME_USER} quorum && useradd --uid ${RUNTIME_USER} --gid ${RUNTIME_USER} --create-home --home-dir /home/quorum --shell /bin/sh quorum; fi \
-    && mkdir -p /data/quorum /work && chown 10001:10001 /work
+    && mkdir -p /data/quorum /work && chown 10001:10001 /work \
+    && ln -sf /bin/busybox /bin/sh
 COPY --from=builder /out/ /usr/local/bin/
 USER ${RUNTIME_USER}
 WORKDIR /

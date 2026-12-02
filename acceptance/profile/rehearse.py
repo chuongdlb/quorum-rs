@@ -283,11 +283,21 @@ class Node:
         m = self.memory()
         m["since_start_s"] = round(time.time() - self.starts[-1]["t"], 1) if self.starts else None
         self.mem.append(m)
+        try:
+            h = self.head()
+        except Exception:
+            h = None
+        t0 = time.time()
         if kill:
             sh(["docker", "kill", "--signal", "KILL", self.ctr], check=False)
         else:
             sh(["docker", "stop", "-t", "60", self.ctr], check=False)
+        took = round(time.time() - t0, 1)
+        _, ec = sh(["docker", "inspect", "-f", "{{.State.ExitCode}}", self.ctr], check=False)
         _, out = sh(["docker", "logs", self.ctr], check=False, timeout=120)
+        # a clean stop: geth got the signal (PID 1 is geth, F-4) and wrote its state
+        self.last_stop = {"kind": "kill" if kill else "stop", "impl": self.impl, "head_at_stop": h, "stop_took_s": took,
+                          "exit_code": ec.strip(), "got_interrupt": "Got interrupt" in out, "blockchain_stopped": "Blockchain stopped" in out}
         n = len([s for s in self.starts])
         open(os.path.join(WORK, f"{self.name}-{n}-{self.impl}.log"), "w").write(out)
         sh(["docker", "rm", "-f", self.ctr], check=False)
@@ -296,6 +306,15 @@ class Node:
 
     def logs(self):
         return sh(["docker", "logs", self.ctr], check=False, timeout=120)[1]
+
+    def start_state(self, h_stop):
+        """what this start loaded: head state present or repaired, and the full block it rewound to"""
+        lg = self.logs()
+        pre = lg.split("Started P2P networking")[0]
+        full = [int(x) for x in re.findall(r"Loaded most recent local full block\s+number=(\d+)", pre)]
+        loaded = full[-1] if full else None
+        return {"head_state_missing": "Head state missing" in pre, "loaded_full_block": loaded, "head_at_stop": h_stop,
+                "rewound_blocks": (h_stop - loaded) if (h_stop is not None and loaded is not None) else None}
 
     def rpc(self, method, *params, timeout=20):
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": list(params)}).encode()
@@ -667,6 +686,11 @@ class Rehearsal:
             self.check(f"swap:{label}", False, {"label": label, "node": n.name, "impl": impl, "rpc_up": False, "log_tail": tail})
             raise RuntimeError(f"{n.name} ({impl}) did not start: {tail[-3:]}")
         target = max(m.head() or 0 for m in self.others(n))
+        stopped, loaded = getattr(n, "last_stop", {}), n.start_state(getattr(n, "last_stop", {}).get("head_at_stop"))
+        # a graceful stop must be a stop: geth got SIGTERM, exited 0, and the next start (either
+        # implementation) loads the head it stopped at, without "Head state missing, repairing"
+        self.check(f"clean-stop-and-start:{label}", stopped.get("exit_code") == "0" and stopped.get("got_interrupt") and stopped.get("blockchain_stopped")
+                   and not loaded["head_state_missing"] and loaded["loaded_full_block"] == stopped.get("head_at_stop"), {"stop": stopped, "start": loaded})
         caught = wait(lambda: (n.head() or 0) >= target, 300)
         t_caught = time.time()
         peers = wait(lambda: len(n.rpc("admin_peers")) >= EXPECTED_PEERS[n.i], 120)
@@ -686,7 +710,7 @@ class Rehearsal:
         rec = {"label": label, "node": n.name, "impl": impl, "rpc_up": bool(up), "caught_up_s": round(t_caught - t0, 1) if caught else None,
                "memory_of_stopped_container": n.mem[-1] if n.mem else None, "memory_now": n.memory(),
                "peers_as_before": bool(peers), "sealed_heights": sealed[:5], "outage_max_gap_s": gap, "agree_upto": upto, "disagreements": bad[:10],
-               "head_before": h_before, **down, "restart_to_caught_up_s": round(t_caught - t_start, 1) if caught else None,
+               "head_before": h_before, **down, "stop": stopped, "start_state": loaded, "restart_to_caught_up_s": round(t_caught - t_start, 1) if caught else None,
                "round_changes": {"blocks": [(b["h"], b["round"], b["dt_s"]) for b in rounds["blocks_after_round_change"]],
                                  "max_round": rounds["max_round"]}}
         self.res["events"].append(rec)
@@ -808,8 +832,12 @@ class Rehearsal:
             n.stop(kill=True)
             time.sleep(30)   # the other four alone, its turn passes meanwhile
             h_mid = max(m.head() or 0 for m in self.others(n))
+            t_start = time.time()
             n.start(impl)
+            wait(lambda: n.head() is not None, 180)
+            st = n.start_state(n.last_stop.get("head_at_stop"))
             caught = wait(lambda: (n.head() or 0) >= max(m.head() or 0 for m in self.others(n)), 300)
+            back_s = round(time.time() - t_start, 1) if caught else None
             t1 = time.time() + 60
             time.sleep(60)
             gap = self.watch.max_gap(t0, t1)
@@ -834,7 +862,7 @@ class Rehearsal:
             out.append({"offset_s_after_block_before_its_turn": off, "trigger": trig, "others_advanced_while_down": h_mid - trig,
                         "outage_max_gap_s": gap, "rejoined": bool(caught), "istanbul_status": rc,
                         "round_changes": [(b["h"], b["round"], b["dt_s"]) for b in rr["blocks_after_round_change"]], "max_round": rr["max_round"],
-                        "impl": impl, "resync": resync})
+                        "impl": impl, "resync": resync, "start_state": st, "restart_to_head_s": back_s})
             log("kill", out[-1])
         upto = min(m.head() for m in self.nodes)
         _, bad = agree(self.nodes, upto)
@@ -842,6 +870,50 @@ class Rehearsal:
         self.res["measure"]["kills"] = out
         self.check(f"kills:{n.name}", ok, {"kills": out, "disagreements": bad[:5]})
         self.progress_check(f"after kills of {n.name}")
+
+
+def sigkill_parity(r, kills=int(os.environ.get("KILLS", "3")), kill_blocks=int(os.environ.get("KILL_BLOCKS", "12"))):
+    """SIGKILL of validator-1 (OOM kill, node loss): to which block does the next start rewind and how
+    long until it is back at the head, Go killed (Go restarts / Rust starts on it) against Rust killed
+    (Rust restarts / Go starts on it), on one history with transactions after every Go node has
+    written its state once (restart-all: head, head-1, head-127, core/blockchain.go Stop)"""
+    r.res["stage"] = "sigkill"
+    r.phase = "sigkill-parity"
+    r.network_up()
+    time.sleep(HISTORY_MIN * 60)
+    r.restart_all("all Go nodes restarted once")
+    time.sleep(SETTLE_MIN * 60)
+    n, out = r.nodes[0], []
+    def one(then, label):
+        killed = n.impl
+        h = max(m.head() or 0 for m in r.nodes)
+        wait(lambda: max(m.head() or 0 for m in r.nodes) >= h + kill_blocks, 900, step=1)
+        n.stop(kill=True)
+        t = time.time()
+        n.start(then)
+        wait(lambda: n.head() is not None, 180)
+        st = n.start_state(n.last_stop.get("head_at_stop"))
+        caught = wait(lambda: (n.head() or 0) >= max(m.head() or 0 for m in r.others(n)), 900)
+        rec = {"label": label, "killed": killed, "started": then, **st, "restart_to_head_s": round(time.time() - t, 1) if caught else None,
+               "stop_exit_code": n.last_stop.get("exit_code")}
+        log("sigkill", rec)
+        out.append(rec)
+    for i in range(kills):
+        one("go", f"go killed, go restarts #{i + 1}")
+    one("rust", "go killed, rust starts on its datadir")
+    for i in range(kills):
+        one("rust", f"rust killed, rust restarts #{i + 1}")
+    one("go", "rust killed, go starts on its datadir")
+    r.res["measure"]["sigkill"] = out
+    go_t = [o["loaded_full_block"] for o in out if o["killed"] == "go" and o["loaded_full_block"] is not None]
+    rs_t = [o["loaded_full_block"] for o in out if o["killed"] == "rust" and o["loaded_full_block"] is not None]
+    # the Rust kills come later on the same history: Rust must not rewind below a block Go rewound to
+    r.check("sigkill-rust-rewinds-no-further-than-go", len(go_t) == kills + 1 and len(rs_t) == kills + 1 and min(rs_t) >= max(go_t)
+            and all(o["restart_to_head_s"] is not None for o in out),
+            {"go_killed_loaded": go_t, "rust_killed_loaded": rs_t, "kills": out})
+    upto = min(m.head() for m in r.nodes)
+    _, bad = agree(r.nodes, upto)
+    r.check("sigkill-final-agreement", not bad, {"head": upto, "disagreements": bad[:5]})
 
 
 def stage1(r, then_rolling=False):
@@ -1008,7 +1080,10 @@ def main():
         return down()
     r = Rehearsal()
     try:
-        if cmd == "killctl":   # the kills of stage 1 with validator-1 on Go: the control for the Rust kills
+        if cmd == "sigkill":
+            sigkill_parity(r)
+            r.save("sigkill")
+        elif cmd == "killctl":   # the kills of stage 1 with validator-1 on Go: the control for the Rust kills
             r.res["stage"] = "killctl"
             r.phase = "production-state-go-kill-control"
             r.network_up()
