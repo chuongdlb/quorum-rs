@@ -106,6 +106,11 @@ impl PermissionCtrl {
         self.is_raft.store(v, Ordering::SeqCst);
     }
 
+    #[cfg(test)]
+    pub(crate) fn runtime_for_tests(&self) -> Arc<Runtime> {
+        self.runtime().unwrap()
+    }
+
     pub(crate) fn runtime(&self) -> Result<Arc<Runtime>, String> {
         self.rt.read().unwrap().clone().ok_or_else(|| "permission service is not started".to_string())
     }
