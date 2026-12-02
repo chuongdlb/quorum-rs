@@ -81,7 +81,7 @@ impl ChainHeaderReader for DiskChain {
     }
 }
 
-fn copy_tree(from: &Path, to: &Path) {
+pub(super) fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
     // APFS clones where possible, plain copy otherwise
     let ok = Command::new("cp").arg("-cR").arg(from).arg(to).status().map(|s| s.success()).unwrap_or(false)
@@ -155,7 +155,7 @@ fn addr_list(v: &[quorum_common::Address]) -> Vec<String> {
 }
 
 /// One line per block like the oracle's `chain-verify`.
-fn block_line(h: &Harness, n: u64, err: &str) -> Value {
+pub(super) fn block_line(h: &Harness, n: u64, err: &str) -> Value {
     let hdr = h.chain.get_header_by_number(n).unwrap();
     let bn = Some(BlockNumber(n as i64));
     let vals = h.api.get_validators(bn);
@@ -190,7 +190,7 @@ fn block_line(h: &Harness, n: u64, err: &str) -> Value {
     v
 }
 
-fn verify_all(h: &Harness, batch: u64) -> (Vec<Value>, usize) {
+pub(super) fn verify_all(h: &Harness, batch: u64) -> (Vec<Value>, usize) {
     let mut lines = vec![block_line(h, 0, "")];
     let mut nerr = 0;
     let mut next = 1u64;
@@ -256,7 +256,7 @@ fn check_expected(h: &Harness, archive: &str) -> usize {
     checked
 }
 
-fn oracle_lines(datadir: &Path, chaindata: &Path, extra: &[&str]) -> Vec<Value> {
+pub(super) fn oracle_lines(datadir: &Path, chaindata: &Path, extra: &[&str]) -> Vec<Value> {
     let ancient = chaindata.join("ancient");
     let mut args = vec!["chain-verify", datadir.to_str().unwrap(), chaindata.to_str().unwrap(), ancient.to_str().unwrap()];
     args.extend_from_slice(extra);

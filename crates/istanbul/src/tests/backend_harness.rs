@@ -75,7 +75,18 @@ pub fn new_blockchain_from_config(genesis: &Genesis, node_keys: &[PrivateKey], c
 /// [`new_blockchain_from_config`] with the backend key replaced afterwards (Go tests assign
 /// `backend.privateKey`).
 pub fn new_blockchain_with_key(genesis: &Genesis, node_keys: &[PrivateKey], cfg: Config, key_override: Option<PrivateKey>) -> (Arc<BlockChain>, Arc<IstanbulBackend>) {
-    let mem_db = quorum_ethdb::rawdb::new_memory_database();
+    new_blockchain_with_db(genesis, node_keys, cfg, key_override, quorum_ethdb::rawdb::new_memory_database())
+}
+
+/// [`new_blockchain_with_key`] over the given database (a LevelDB with freezer on disk for the
+/// tests that let Go read what Rust wrote).
+pub fn new_blockchain_with_db(
+    genesis: &Genesis,
+    node_keys: &[PrivateKey],
+    cfg: Config,
+    key_override: Option<PrivateKey>,
+    mem_db: Arc<dyn quorum_ethdb::Database>,
+) -> (Arc<BlockChain>, Arc<IstanbulBackend>) {
     let cfg = Arc::new(cfg);
 
     // the validators of the genesis block and their proposer

@@ -13,22 +13,29 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use quorum_common::{Address, Hash, U256};
 use quorum_consensus::{Broadcaster, ChainHeaderReader, Engine, Handler, Istanbul, Peer, Signal};
 use quorum_core::blockchain::BlockChain;
+use quorum_core::evm::{new_evm_block_context, ChainContext};
 use quorum_core::genesis::Genesis;
 use quorum_crypto::PrivateKey;
 use quorum_p2p::message::Msg;
 use quorum_rpc::BlockNumber;
 use quorum_types::Block;
 
+use quorum_vm::contract::AccountRef;
+use quorum_vm::evm::{Evm, StateHandle, TxContext};
+use quorum_vm::interpreter::Config as VmConfig;
+
 use super::backend_harness::*;
 use super::oracle::{oracle_bin, oracle_disabled};
+use crate::config::ContractCaller;
 use crate::istanbul_backend::IstanbulBackend;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -121,6 +128,33 @@ impl Hub {
         v["id"] = id.into();
         go.tx.lock().unwrap().send(v.to_string()).unwrap();
         rx.recv_timeout(Duration::from_secs(60)).expect("Go oracle reply")
+    }
+}
+
+/// The validator contract caller of a Rust node: what Go gets from `ethclient` over the node's
+/// own RPC (`eth_call` at a block number, `nil` meaning the latest state), served from the chain.
+#[derive(Default)]
+struct ChainCaller {
+    chain: Mutex<Option<Weak<BlockChain>>>,
+}
+
+impl ContractCaller for ChainCaller {
+    fn call_contract(&self, to: &Address, input: &[u8], block_number: Option<U256>) -> Result<Vec<u8>, String> {
+        let chain = self.chain.lock().unwrap().as_ref().and_then(|w| w.upgrade()).ok_or_else(|| "no chain".to_string())?;
+        let header = match block_number {
+            None => chain.current_header(),
+            Some(n) => chain.get_header_by_number(n.to::<u64>()).ok_or_else(|| "header not found".to_string())?,
+        };
+        let (state, _) = chain.state_at(&header.root).map_err(|e| e.to_string())?;
+        let handle: StateHandle = state;
+        let ctx = new_evm_block_context(&header, Some(chain.clone() as Arc<dyn ChainContext>), None);
+        let tx_ctx = TxContext { origin: Address::default(), gas_price: U256::ZERO };
+        let mut evm = Evm::new(ctx, tx_ctx, handle.clone(), handle, chain.config().clone(), VmConfig::default());
+        let (ret, _gas, err) = evm.static_call(&AccountRef(Address::default()), *to, input, 50_000_000);
+        match err {
+            Some(e) => Err(e.to_string()),
+            None => Ok(ret),
+        }
     }
 }
 
@@ -268,6 +302,8 @@ struct Net {
     /// Nodes that are not validators at genesis: they only receive blocks (the eth fetcher /
     /// downloader of a real node) until a vote makes them validators.
     observers: Vec<usize>,
+    /// The node whose chain database is a LevelDB with freezer on disk: (index, datadir, db).
+    disk: Option<(usize, PathBuf, Arc<dyn quorum_ethdb::Database>)>,
 }
 
 fn key_hex(k: &PrivateKey) -> String {
@@ -283,11 +319,23 @@ fn start_net(kinds: &[Kind], nvals: usize, genesis_qbft: bool, cc: &str, seed: u
 }
 
 fn start_net_opts(kinds: &[Kind], nvals: usize, genesis_qbft: bool, cc: &str, seed: u64, mine: bool) -> Net {
+    start_net_full(kinds, nvals, genesis_qbft, cc, "", seed, mine, None)
+}
+
+/// The addresses of the nodes of a network started with `seed` (known before the network, for
+/// genesis allocations that mention them).
+fn net_addrs(n: usize, seed: u64) -> Vec<Address> {
+    (0..n).map(|i| key_address(&test_key(7000 + seed * 100 + i as u64))).collect()
+}
+
+/// `alloc`: the body of the genesis `alloc` object. `disk`: the datadir of the Rust node whose
+/// chain database lives on disk (`<datadir>/geth/chaindata`, node key in `<datadir>/geth/nodekey`).
+fn start_net_full(kinds: &[Kind], nvals: usize, genesis_qbft: bool, cc: &str, alloc: &str, seed: u64, mine: bool, disk: Option<(usize, PathBuf)>) -> Net {
     let keys: Vec<PrivateKey> = (0..kinds.len()).map(|i| test_key(7000 + seed * 100 + i as u64)).collect();
     let addrs: Vec<Address> = keys.iter().map(key_address).collect();
     let g = genesis(&addrs[..nvals], genesis_qbft);
     let genesis_json = format!(
-        r#"{{"config":{{{BASE},{cc}}},"nonce":"0x0","timestamp":"0x0","extraData":"0x{}","gasLimit":"0x47b760","difficulty":"0x1","mixHash":"0x63746963616c2062797a616e74696e65206661756c7420746f6c6572616e6365","coinbase":"0x0000000000000000000000000000000000000000","alloc":{{}}}}"#,
+        r#"{{"config":{{{BASE},{cc}}},"nonce":"0x0","timestamp":"0x0","extraData":"0x{}","gasLimit":"0x47b760","difficulty":"0x1","mixHash":"0x63746963616c2062797a616e74696e65206661756c7420746f6c6572616e6365","coinbase":"0x0000000000000000000000000000000000000000","alloc":{{{alloc}}}}}"#,
         hex::encode(&g.extra_data)
     );
     let rgenesis = Genesis::from_json(genesis_json.as_bytes()).expect("genesis json");
@@ -384,13 +432,28 @@ fn start_net_opts(kinds: &[Kind], nvals: usize, genesis_qbft: bool, cc: &str, se
     }
 
     // Rust side
+    let mut disk_db = None;
     for (i, k) in kinds.iter().enumerate() {
         if *k != Kind::Rust {
             continue;
         }
         let cc = rgenesis.config.clone().unwrap();
-        let cfg = crate::config::from_chain_config(&cc, 0).expect("istanbul chain config");
-        let (chain, backend) = new_blockchain_with_key(&rgenesis, &keys, cfg, Some(keys[i].clone()));
+        let mut cfg = crate::config::from_chain_config(&cc, 0).expect("istanbul chain config");
+        let caller = Arc::new(ChainCaller::default());
+        cfg.client = Some(caller.clone());
+        let (chain, backend) = match &disk {
+            Some((di, dir)) if *di == i => {
+                let chaindata = dir.join("geth").join("chaindata");
+                std::fs::create_dir_all(&chaindata).unwrap();
+                std::fs::write(dir.join("geth").join("nodekey"), hex::encode(keys[i].to_bytes())).unwrap();
+                let db: Arc<dyn quorum_ethdb::Database> =
+                    quorum_ethdb::rawdb::new_level_db_database_with_freezer(&chaindata, 128, 128, chaindata.join("ancient"), "", false).unwrap();
+                disk_db = Some((i, dir.clone(), db.clone()));
+                new_blockchain_with_db(&rgenesis, &keys, cfg, Some(keys[i].clone()), db)
+            }
+            _ => new_blockchain_with_key(&rgenesis, &keys, cfg, Some(keys[i].clone())),
+        };
+        *caller.chain.lock().unwrap() = Some(Arc::downgrade(&chain));
         let node = Arc::new(RNode { idx: i, addr: addrs[i], chain, backend: backend.clone(), hub: Mutex::new(Some(hub.clone())), ins: Mutex::new(()), quit: Signal::new() });
         backend.set_broadcaster(Arc::new(RBc { node: Arc::downgrade(&node), hub: hub.clone() }));
         hub.rust.lock().unwrap()[sub_idx[i]] = Some(node);
@@ -401,7 +464,7 @@ fn start_net_opts(kinds: &[Kind], nvals: usize, genesis_qbft: bool, cc: &str, se
             std::thread::spawn(move || n.mine());
         }
     }
-    Net { hub, keys, observers: Vec::new() }
+    Net { hub, keys, observers: Vec::new(), disk: disk_db }
 }
 
 impl Net {
@@ -694,6 +757,199 @@ fn net_empty_block_period_mixed() {
             prev = t;
         }
         net.shutdown();
+    });
+}
+
+/// Runtime code that answers every call with the ABI encoding of a fixed `address[]` (the
+/// `getValidators()` of a validator contract): `PUSH2 len, DUP1, PUSH2 13, PUSH1 0, CODECOPY,
+/// PUSH1 0, RETURN` followed by the data.
+fn static_validators_contract(validators: &[Address]) -> String {
+    let mut data = Vec::new();
+    let mut word = [0u8; 32];
+    word[31] = 0x20;
+    data.extend_from_slice(&word);
+    let mut word = [0u8; 32];
+    word[31] = validators.len() as u8;
+    data.extend_from_slice(&word);
+    for a in validators {
+        let mut w = [0u8; 32];
+        w[12..].copy_from_slice(&a.0);
+        data.extend_from_slice(&w);
+    }
+    let len = data.len();
+    let mut code = vec![0x61, (len >> 8) as u8, len as u8, 0x80, 0x61, 0x00, 13, 0x60, 0x00, 0x39, 0x60, 0x00, 0xf3];
+    code.extend_from_slice(&data);
+    hex::encode(code)
+}
+
+fn validators_of(net: &Net, node: usize, number: u64) -> Vec<String> {
+    let snap: serde_json::Value = serde_json::from_str(&net.snapshot_json(node, number)).unwrap();
+    snap["validators"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_lowercase()).collect()
+}
+
+/// Validator selection through the validator smart contract. The chain starts with four
+/// validators in the block header; a transition at block 5 switches to contract mode with a
+/// contract that returns five validators (the fifth is a node that was no validator before), a
+/// second transition at block 10 points to another contract that lacks one of the original
+/// validators. Go and Rust call the contract through their own EVM and must agree on the sets,
+/// the proposers and the chain.
+#[test]
+fn net_contract_validators_mixed() {
+    run_scenario("net_contract_validators_mixed", || {
+        let seed = 8;
+        let a = net_addrs(5, seed);
+        let (c1, c2) = ("00000000000000000000000000000000000000c1", "00000000000000000000000000000000000000c2");
+        let set1 = [a[0], a[1], a[2], a[3], a[4]];
+        let set2 = [a[0], a[2], a[3], a[4]];
+        let alloc = format!(
+            r#""{c1}":{{"balance":"0x0","code":"0x{}"}},"{c2}":{{"balance":"0x0","code":"0x{}"}}"#,
+            static_validators_contract(&set1),
+            static_validators_contract(&set2)
+        );
+        let cc = format!(
+            r#""qbft":{{{BFT}}},"transitions":[{{"block":5,"validatorselectionmode":"contract","validatorcontractaddress":"0x{c1}"}},{{"block":10,"validatorcontractaddress":"0x{c2}"}}]"#
+        );
+        let mut net = start_net_full(&[Kind::Go, Kind::Rust, Kind::Go, Kind::Rust, Kind::Rust], 4, true, &cc, &alloc, seed, true, None);
+        net.start_sync(&[4]);
+        net.wait_height(5, Duration::from_secs(90));
+        net.observers.clear();
+        net.wait_height(16, Duration::from_secs(300));
+        let authors = net.check_agreement(16, true);
+        for (node, who) in [(0usize, "Go"), (1, "Rust")] {
+            let v = |h| validators_of(&net, node, h);
+            assert_eq!(v(3).len(), 4, "{who}: header mode before the transition");
+            assert_eq!(v(8).len(), 5, "{who}: five validators from the first contract: {:?}", v(8));
+            assert!(v(8).contains(&format!("{:?}", a[4]).to_lowercase()));
+            let after = v(14);
+            assert_eq!(after.len(), 4, "{who}: four validators from the second contract: {after:?}");
+            assert!(!after.contains(&format!("{:?}", a[1]).to_lowercase()), "{who}: validator 1 is out");
+        }
+        // the new validator (a Rust node) proposed blocks, the removed one does not any more
+        let from = |lo: u64, hi: u64, who: Address| authors.range(lo..=hi).filter(|(_, x)| **x == who).count();
+        assert!(from(6, 16, a[4]) > 0, "the contract-selected validator never proposed: {authors:?}");
+        assert_eq!(from(13, 16, a[1]), 0, "the validator removed by the second contract still proposes: {authors:?}");
+        net.shutdown();
+    });
+}
+
+/// A validator is voted out by a quorum of the Go and Rust validators.
+#[test]
+fn net_validator_vote_out_mixed() {
+    run_scenario("net_validator_vote_out_mixed", || {
+        let mut net = start_net(&[Kind::Go, Kind::Rust, Kind::Go, Kind::Rust], 4, true, &format!(r#""qbft":{{{BFT}}}"#), 9);
+        net.start_sync(&[]);
+        net.wait_height(3, Duration::from_secs(60));
+        let out = net.hub.addrs[3];
+        for i in 0..3 {
+            net.propose(i, out, false);
+        }
+        net.wait_height(16, Duration::from_secs(300));
+        let authors = net.check_agreement(16, true);
+        let snap: serde_json::Value = serde_json::from_str(&net.snapshot_json(0, 16)).unwrap();
+        assert_eq!(snap["validators"].as_array().unwrap().len(), 3, "validator set after the vote: {snap}");
+        assert_eq!(authors.range(12..=16).filter(|(_, a)| **a == out).count(), 0, "the removed validator still proposes: {authors:?}");
+        // the removed node keeps following the chain
+        assert!(node_height(&net.hub, 3) >= 16);
+        net.shutdown();
+    });
+}
+
+/// `ceil2Nby3Block`: with five validators the number of confirmations changes from 2F+1 (3) to
+/// ceil(2N/3) (4) at the fork block. After the fork two crashed validators stop the chain (three
+/// are left); before it (control run: fork block far away) the same crash does not.
+fn run_ceil2nby3(name: &'static str, fork_block: u64, expect_stall: bool, seed: u64) {
+    run_scenario(name, || {
+        let cc = format!(r#""ibft":{{{BFT},"ceil2Nby3Block":{fork_block}}}"#);
+        let mut net = start_net(&[Kind::Go, Kind::Rust, Kind::Go, Kind::Rust, Kind::Rust], 5, false, &cc, seed);
+        net.start_sync(&[]);
+        net.wait_height(8, Duration::from_secs(120));
+        net.check_agreement(8, true);
+        net.crash(3);
+        net.crash(4);
+        let at = (0..3).map(|i| node_height(&net.hub, i)).max().unwrap();
+        std::thread::sleep(Duration::from_secs(30));
+        let now: Vec<u64> = (0..3).map(|i| node_height(&net.hub, i)).collect();
+        if expect_stall {
+            assert!(now.iter().all(|h| *h <= at + 1), "the chain moved with 3 of 5 validators after the fork block: {at} -> {now:?}");
+        } else {
+            assert!(now.iter().all(|h| *h >= at + 3), "the chain stalled with 3 of 5 validators before the fork block: {at} -> {now:?}");
+            net.check_agreement(at + 3, false);
+        }
+        net.shutdown();
+    });
+}
+
+#[test]
+fn net_ceil2nby3_after_fork_stalls_mixed() {
+    run_ceil2nby3("net_ceil2nby3_after_fork_stalls_mixed", 6, true, 10);
+}
+
+#[test]
+fn net_ceil2nby3_before_fork_progresses_mixed() {
+    run_ceil2nby3("net_ceil2nby3_before_fork_progresses_mixed", 100000, false, 11);
+}
+
+/// The deprecated `istanbul` chain config: IBFT until the test QBFT block, QBFT from there on
+/// (the algorithm switch of `config.istanbul.testQBFTBlock`), with the default block period
+/// shortened by a transition.
+#[test]
+fn net_test_qbft_block_mixed() {
+    run_scenario("net_test_qbft_block_mixed", || {
+        let cc = r#""istanbul":{"epoch":30000,"policy":0,"ceil2Nby3Block":0,"testQBFTBlock":6},"transitions":[{"block":1,"blockperiodseconds":1}]"#;
+        let mut net = start_net(&[Kind::Rust, Kind::Go, Kind::Go, Kind::Rust], 4, false, cc, 12);
+        net.start_sync(&[]);
+        net.wait_height(12, Duration::from_secs(300));
+        net.check_agreement(12, true);
+        let heads = net.hub.shared.heads.lock().unwrap().clone();
+        for h in &heads {
+            assert_eq!(h.qbft, h.number >= 6, "engine of block {} (node {})", h.number, h.node);
+        }
+        net.shutdown();
+    });
+}
+
+/// Rule 10, the other direction: Go reads and verifies the chain database a Rust istanbul node
+/// wrote on disk (LevelDB with freezer, written while the node took part in the mixed network).
+#[test]
+fn net_rust_datadir_read_by_go() {
+    run_scenario("net_rust_datadir_read_by_go", || {
+        let dir = std::env::temp_dir().join(format!("istanbul-net-datadir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ibft_to_qbft = format!(r#""ibft":{{{BFT}}},"transitions":[{{"block":5,"algorithm":"qbft"}}]"#);
+        let mut net = start_net_full(&[Kind::Rust, Kind::Go, Kind::Go, Kind::Rust], 4, false, &ibft_to_qbft, "", 13, true, Some((0, dir.clone())));
+        net.start_sync(&[]);
+        net.wait_height(9, Duration::from_secs(180));
+        net.check_agreement(9, true);
+        net.shutdown();
+        // stop the node cleanly and release the database
+        let (idx, datadir, db) = net.disk.take().unwrap();
+        let node = net.hub.rust.lock().unwrap()[net.hub.sub_idx[idx]].clone().unwrap();
+        node.chain.stop();
+        let head = node.chain.current_block().number_u64();
+        drop(node);
+        db.close().unwrap();
+        drop(db);
+        assert!(head >= 9);
+
+        let chaindata = datadir.join("geth").join("chaindata");
+        let (rust_copy, go_copy) = (datadir.join("rust-copy"), datadir.join("go-copy"));
+        super::go_datadir::copy_tree(&chaindata, &rust_copy);
+        super::go_datadir::copy_tree(&chaindata, &go_copy);
+        // Rust reopens its own database and verifies every header
+        let h = super::go_datadir::open_harness(&datadir, &rust_copy);
+        let (rust_lines, rust_errors) = super::go_datadir::verify_all(&h, 64);
+        assert_eq!(rust_errors, 0, "{:?}", rust_lines.iter().find(|l| l["err"] != ""));
+        assert_eq!(h.head, head);
+        // Go opens the same files, verifies every header and answers the istanbul API
+        let go_lines = super::go_datadir::oracle_lines(&datadir, &go_copy, &["64"]);
+        let summary = go_lines.last().unwrap().clone();
+        assert_eq!(summary["errors"], 0, "Go rejected a header of the Rust-written chain: {summary}");
+        assert_eq!(summary["head"], head);
+        assert_eq!(go_lines.len() - 1, rust_lines.len());
+        for (g, r) in go_lines.iter().zip(rust_lines.iter()) {
+            assert_eq!(g, r, "block {} differs between Go (reading the Rust database) and Rust", r["n"]);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     });
 }
 

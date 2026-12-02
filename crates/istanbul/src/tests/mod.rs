@@ -1,5 +1,6 @@
 mod backend_harness;
 mod backend_unit;
+mod engine_clock;
 mod net_diff;
 mod core_diff;
 mod go_gen;

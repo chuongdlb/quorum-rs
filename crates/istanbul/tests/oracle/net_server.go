@@ -26,6 +26,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"encoding/hex"
 	"encoding/json"
@@ -36,6 +37,7 @@ import (
 	"sync"
 	"time"
 
+	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/consensus"
 	istanbulcommon "github.com/ethereum/go-ethereum/consensus/istanbul/common"
@@ -53,6 +55,51 @@ import (
 	"github.com/ethereum/go-ethereum/trie"
 	"github.com/ethereum/go-ethereum/rpc"
 )
+
+// chainCaller is the bind.ContractCaller of the validator contract binding: what Go gets from
+// ethclient over the node's own RPC (`eth_call` at a block), served from the chain directly.
+type chainCaller struct{ chain *core.BlockChain }
+
+func (c *chainCaller) header(bn *big.Int) (*types.Header, error) {
+	var h *types.Header
+	if bn == nil {
+		h = c.chain.CurrentHeader()
+	} else {
+		h = c.chain.GetHeaderByNumber(bn.Uint64())
+	}
+	if h == nil {
+		return nil, fmt.Errorf("header not found")
+	}
+	return h, nil
+}
+
+func (c *chainCaller) CodeAt(ctx context.Context, contract common.Address, bn *big.Int) ([]byte, error) {
+	h, err := c.header(bn)
+	if err != nil {
+		return nil, err
+	}
+	st, _, err := c.chain.StateAt(h.Root)
+	if err != nil {
+		return nil, err
+	}
+	return st.GetCode(contract), nil
+}
+
+func (c *chainCaller) CallContract(ctx context.Context, call ethereum.CallMsg, bn *big.Int) ([]byte, error) {
+	h, err := c.header(bn)
+	if err != nil {
+		return nil, err
+	}
+	st, _, err := c.chain.StateAt(h.Root)
+	if err != nil {
+		return nil, err
+	}
+	blockCtx := core.NewEVMBlockContext(h, c.chain, nil)
+	txCtx := vm.TxContext{Origin: call.From, GasPrice: new(big.Int)}
+	evm := vm.NewEVM(blockCtx, txCtx, st, st, c.chain.Config(), vm.Config{})
+	ret, _, err := evm.StaticCall(vm.AccountRef(call.From), *call.To, call.Data, 50000000)
+	return ret, err
+}
 
 type netReq struct {
 	Cmd     string   `json:"cmd"`
@@ -252,12 +299,15 @@ func netServer(a []string) {
 				stack, err := node.New(&node.Config{DataDir: tmp, Name: "geth"})
 				must(err)
 				cfg := ethconfig.Defaults
+				caller := &chainCaller{}
+				cfg.Istanbul.Client = caller
 				db := rawdb.NewMemoryDatabase()
 				eng := ethconfig.CreateConsensusEngine(stack, genesis.Config, &cfg, nil, false, db)
 				sb := eng.(*istanbulBackend.Backend)
 				genesis.MustCommit(db)
 				chain, err := core.NewBlockChain(db, nil, genesis.Config, sb, vm.Config{}, nil, nil, nil)
 				must(err)
+				caller.chain = chain
 				n := &netNode{
 					idx: len(nodes), key: key, addr: crypto.PubkeyToAddress(key.PublicKey), sb: sb, chain: chain, out: out,
 					headCh: make(chan struct{}, 1), quit: make(chan struct{}), pipes: map[common.Address]*p2p.MsgPipeRW{},
