@@ -1,0 +1,235 @@
+{
+ "a": {
+  "label": "go",
+  "sent": [
+   {
+    "name": "deploy-flag0",
+    "hash": "0x6a80046b2ce16e504fd0c53a225fc71d9f71dd6de90a9e03dad17f1d7c9131e2",
+    "error": null,
+    "status": "0x1",
+    "private_status": "0x1",
+    "contract": "0xf149e1282c175467a02b109cc206b0af9f4ff3d2"
+   },
+   {
+    "name": "deploy-flag1",
+    "hash": "0xd88269a5882655cc85844625e71353d58a13888e507249ee29ff395bc190adf1",
+    "error": null,
+    "status": "0x1",
+    "private_status": "0x1",
+    "contract": "0x6cb5df98fb2c0c78e1a1476020775b4a83b805ff"
+   },
+   {
+    "name": "public-transfer",
+    "hash": "0x88525cba0bcc574c333108e3cb827955677e7012044f822c5efe39f2394f3bbe",
+    "error": null,
+    "status": "0x1",
+    "private_status": null,
+    "contract": null
+   },
+   {
+    "name": "set-deploy-flag0",
+    "hash": "0x2017c842b8174f71227feb3b1b9f5317e22d1c4b9f9d584b529b6e378d4ee6ff",
+    "error": null,
+    "status": "0x1",
+    "private_status": "0x1"
+   },
+   {
+    "name": "set-deploy-flag1",
+    "hash": "0x8d29a95a161ffd2d18662694377caa2d67736f6a8720c1f5606631c7cd42fa40",
+    "error": null,
+    "status": "0x1",
+    "private_status": "0x1"
+   }
+  ],
+  "storage": {
+   "deploy-flag0": "0x000000000000000000000000000000000000000000000000000000000000004d",
+   "deploy-flag1": "0x000000000000000000000000000000000000000000000000000000000000004d"
+  },
+  "blocks": [
+   {
+    "txs": [
+     "0x6a80046b2ce16e504fd0c53a225fc71d9f71dd6de90a9e03dad17f1d7c9131e2"
+    ],
+    "stateRoot": "0xf2516da1581af3509d927c3dd02e78f083b23e22332bfa66e197d8342fa28267",
+    "receiptsRoot": "0xd90fa90eee8649f1f04c79af8c9f0f5dec28714e6d98f0ee553fd3d44285a9d9",
+    "privateRoot": "0x409672ca4525ac19df05a81e540aa276e3743b1336273b5889c5a0a814568bc4"
+   },
+   {
+    "txs": [
+     "0xd88269a5882655cc85844625e71353d58a13888e507249ee29ff395bc190adf1"
+    ],
+    "stateRoot": "0x65cd2e0a0ffb556cf239db2478e7fcde3b5743e18f71e459d916c22968068d07",
+    "receiptsRoot": "0xd90fa90eee8649f1f04c79af8c9f0f5dec28714e6d98f0ee553fd3d44285a9d9",
+    "privateRoot": "0xddf0de06385e047ebd6c6ce635c7d697e7ffdaef4c42cf28a6dfe9d86a7ce753"
+   },
+   {
+    "txs": [
+     "0x88525cba0bcc574c333108e3cb827955677e7012044f822c5efe39f2394f3bbe"
+    ],
+    "stateRoot": "0x7a31577dc15b764303245931667e15069582cbc366dad07083fedd869a77cb7f",
+    "receiptsRoot": "0x056b23fbba480696b65fe5a59b8f2148a1299103c4f57df839233af2cf4ca2d2",
+    "privateRoot": "0xddf0de06385e047ebd6c6ce635c7d697e7ffdaef4c42cf28a6dfe9d86a7ce753"
+   },
+   {
+    "txs": [
+     "0x2017c842b8174f71227feb3b1b9f5317e22d1c4b9f9d584b529b6e378d4ee6ff"
+    ],
+    "stateRoot": "0xeafdf07c50e3d0ac37d2596f8b64a6b60716eea75e5d298df69877df74a811ed",
+    "receiptsRoot": "0x353f4625089a27fac7916789a7a6608e72c1e818e1bd86d86682399c9645d58c",
+    "privateRoot": "0x8013f147b2fb246baa08d8aeaa0b6380fd5715685be2d1f4add5aa8391b24788"
+   },
+   {
+    "txs": [
+     "0x8d29a95a161ffd2d18662694377caa2d67736f6a8720c1f5606631c7cd42fa40"
+    ],
+    "stateRoot": "0x7620c7d5c9c1cc277b2e46a9792e6635caeb75f5d246d0853d06a958a1644bbd",
+    "receiptsRoot": "0x353f4625089a27fac7916789a7a6608e72c1e818e1bd86d86682399c9645d58c",
+    "privateRoot": "0x5a4e257e8d9862e4056225625522e504ff04adfc48e606e840052fbae2bdc666"
+   }
+  ],
+  "private_roots_by_height": {
+   "3": "0x409672ca4525ac19df05a81e540aa276e3743b1336273b5889c5a0a814568bc4",
+   "5": "0xddf0de06385e047ebd6c6ce635c7d697e7ffdaef4c42cf28a6dfe9d86a7ce753",
+   "7": "0xddf0de06385e047ebd6c6ce635c7d697e7ffdaef4c42cf28a6dfe9d86a7ce753",
+   "9": "0x8013f147b2fb246baa08d8aeaa0b6380fd5715685be2d1f4add5aa8391b24788",
+   "11": "0x5a4e257e8d9862e4056225625522e504ff04adfc48e606e840052fbae2bdc666"
+  },
+  "head": 14,
+  "export_rc": 0,
+  "go_import_rc": 0,
+  "go_import_errors": [],
+  "go_private_roots": {
+   "3": "0x409672ca4525ac19df05a81e540aa276e3743b1336273b5889c5a0a814568bc4",
+   "5": "0xddf0de06385e047ebd6c6ce635c7d697e7ffdaef4c42cf28a6dfe9d86a7ce753",
+   "7": "0xddf0de06385e047ebd6c6ce635c7d697e7ffdaef4c42cf28a6dfe9d86a7ce753",
+   "9": "0x8013f147b2fb246baa08d8aeaa0b6380fd5715685be2d1f4add5aa8391b24788",
+   "11": "0x5a4e257e8d9862e4056225625522e504ff04adfc48e606e840052fbae2bdc666"
+  },
+  "go_reads_same_private_roots": true
+ },
+ "b": {
+  "label": "rust",
+  "sent": [
+   {
+    "name": "deploy-flag0",
+    "hash": "0x6a80046b2ce16e504fd0c53a225fc71d9f71dd6de90a9e03dad17f1d7c9131e2",
+    "error": null,
+    "status": "0x1",
+    "private_status": "0x1",
+    "contract": "0xf149e1282c175467a02b109cc206b0af9f4ff3d2"
+   },
+   {
+    "name": "deploy-flag1",
+    "hash": "0xd88269a5882655cc85844625e71353d58a13888e507249ee29ff395bc190adf1",
+    "error": null,
+    "status": "0x1",
+    "private_status": "0x1",
+    "contract": "0x6cb5df98fb2c0c78e1a1476020775b4a83b805ff"
+   },
+   {
+    "name": "public-transfer",
+    "hash": "0x88525cba0bcc574c333108e3cb827955677e7012044f822c5efe39f2394f3bbe",
+    "error": null,
+    "status": "0x1",
+    "private_status": null,
+    "contract": null
+   },
+   {
+    "name": "set-deploy-flag0",
+    "hash": "0x2017c842b8174f71227feb3b1b9f5317e22d1c4b9f9d584b529b6e378d4ee6ff",
+    "error": null,
+    "status": "0x1",
+    "private_status": "0x1"
+   },
+   {
+    "name": "set-deploy-flag1",
+    "hash": "0x8d29a95a161ffd2d18662694377caa2d67736f6a8720c1f5606631c7cd42fa40",
+    "error": null,
+    "status": "0x1",
+    "private_status": "0x1"
+   }
+  ],
+  "storage": {
+   "deploy-flag0": "0x000000000000000000000000000000000000000000000000000000000000004d",
+   "deploy-flag1": "0x000000000000000000000000000000000000000000000000000000000000004d"
+  },
+  "blocks": [
+   {
+    "txs": [
+     "0x6a80046b2ce16e504fd0c53a225fc71d9f71dd6de90a9e03dad17f1d7c9131e2"
+    ],
+    "stateRoot": "0xf2516da1581af3509d927c3dd02e78f083b23e22332bfa66e197d8342fa28267",
+    "receiptsRoot": "0xd90fa90eee8649f1f04c79af8c9f0f5dec28714e6d98f0ee553fd3d44285a9d9",
+    "privateRoot": null
+   },
+   {
+    "txs": [
+     "0xd88269a5882655cc85844625e71353d58a13888e507249ee29ff395bc190adf1"
+    ],
+    "stateRoot": "0x65cd2e0a0ffb556cf239db2478e7fcde3b5743e18f71e459d916c22968068d07",
+    "receiptsRoot": "0xd90fa90eee8649f1f04c79af8c9f0f5dec28714e6d98f0ee553fd3d44285a9d9",
+    "privateRoot": null
+   },
+   {
+    "txs": [
+     "0x88525cba0bcc574c333108e3cb827955677e7012044f822c5efe39f2394f3bbe"
+    ],
+    "stateRoot": "0x7a31577dc15b764303245931667e15069582cbc366dad07083fedd869a77cb7f",
+    "receiptsRoot": "0x056b23fbba480696b65fe5a59b8f2148a1299103c4f57df839233af2cf4ca2d2",
+    "privateRoot": null
+   },
+   {
+    "txs": [
+     "0x2017c842b8174f71227feb3b1b9f5317e22d1c4b9f9d584b529b6e378d4ee6ff"
+    ],
+    "stateRoot": "0xeafdf07c50e3d0ac37d2596f8b64a6b60716eea75e5d298df69877df74a811ed",
+    "receiptsRoot": "0x353f4625089a27fac7916789a7a6608e72c1e818e1bd86d86682399c9645d58c",
+    "privateRoot": null
+   },
+   {
+    "txs": [
+     "0x8d29a95a161ffd2d18662694377caa2d67736f6a8720c1f5606631c7cd42fa40"
+    ],
+    "stateRoot": "0x7620c7d5c9c1cc277b2e46a9792e6635caeb75f5d246d0853d06a958a1644bbd",
+    "receiptsRoot": "0x353f4625089a27fac7916789a7a6608e72c1e818e1bd86d86682399c9645d58c",
+    "privateRoot": null
+   }
+  ],
+  "private_roots_by_height": {
+   "4": null,
+   "7": null,
+   "9": null,
+   "11": null,
+   "13": null
+  },
+  "head": 16,
+  "export_rc": 0,
+  "go_import_rc": 0,
+  "go_import_errors": [],
+  "go_private_roots": {
+   "4": "0x409672ca4525ac19df05a81e540aa276e3743b1336273b5889c5a0a814568bc4",
+   "7": "0xddf0de06385e047ebd6c6ce635c7d697e7ffdaef4c42cf28a6dfe9d86a7ce753",
+   "9": "0xddf0de06385e047ebd6c6ce635c7d697e7ffdaef4c42cf28a6dfe9d86a7ce753",
+   "11": "0x8013f147b2fb246baa08d8aeaa0b6380fd5715685be2d1f4add5aa8391b24788",
+   "13": "0x5a4e257e8d9862e4056225625522e504ff04adfc48e606e840052fbae2bdc666"
+  },
+  "go_reads_same_private_roots": false
+ },
+ "compare": {
+  "sent_equal": true,
+  "blocks_equal": false,
+  "storage_equal": true,
+  "go_import_ok": {
+   "go": true,
+   "rust": true
+  },
+  "go_reads_same_private_roots": {
+   "go": true,
+   "rust": false
+  },
+  "ptm_log_lines": {
+   "go": 14,
+   "rust": 11
+  }
+ }
+}
