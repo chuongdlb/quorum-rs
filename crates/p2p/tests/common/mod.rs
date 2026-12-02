@@ -4,6 +4,9 @@
 
 #![allow(dead_code)]
 
+mod watchdog;
+pub use watchdog::{register as watch_register, register_for as watch_register_for, unregister as watch_unregister};
+
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -135,6 +138,7 @@ impl Geth {
             .stderr(Stdio::piped());
         let mut child = cmd.spawn().expect("cannot start the Go oracle geth");
         let pid = child.id();
+        watch_register(pid, "child");
         let stderr = child.stderr.take().unwrap();
         let mut rd = BufReader::new(stderr);
         let mut line = String::new();
@@ -214,6 +218,7 @@ impl Drop for Geth {
         // kill by the recorded PID only
         let _ = self.child.kill();
         let _ = self.child.wait();
+        watch_unregister(self.pid);
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -229,12 +234,15 @@ pub fn run_with_timeout(mut cmd: Command, secs: u64) -> (bool, String) {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let child = cmd.spawn().expect("spawn");
     let pid = child.id();
+        watch_register(pid, "child");
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let out = child.wait_with_output();
         let _ = tx.send(out);
     });
-    match rx.recv_timeout(std::time::Duration::from_secs(secs)) {
+    let res = rx.recv_timeout(std::time::Duration::from_secs(secs));
+    watch_unregister(pid);
+    match res {
         Ok(Ok(out)) => {
             let mut text = String::from_utf8_lossy(&out.stdout).to_string();
             text.push_str(&String::from_utf8_lossy(&out.stderr));
@@ -269,6 +277,7 @@ impl Bootnode {
         cmd.stdout(Stdio::null()).stderr(Stdio::piped());
         let mut child = cmd.spawn().expect("cannot start the Go oracle bootnode");
         let pid = child.id();
+        watch_register(pid, "child");
         // Wait (event based) for the "UDP listener up" line.
         let stderr = child.stderr.take().unwrap();
         let mut rd = BufReader::new(stderr);
@@ -296,6 +305,7 @@ impl Drop for Bootnode {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        watch_unregister(self.pid);
     }
 }
 
@@ -331,6 +341,7 @@ impl Discv5Peer {
         cmd.stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = cmd.spawn().expect("cannot start discv5peer");
         let pid = child.id();
+        watch_register(pid, "child");
         let mut rd = BufReader::new(child.stdout.take().unwrap());
         let mut line = String::new();
         rd.read_line(&mut line).expect("discv5peer stdout");
@@ -359,6 +370,7 @@ impl Drop for Discv5Peer {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        watch_unregister(self.pid);
     }
 }
 
@@ -384,6 +396,7 @@ impl QlightPeer {
         let path = std::env::var("QUORUM_QLIGHTPEER").unwrap_or_else(|_| QLIGHTPEER.to_string());
         let mut child = Command::new(path).args(args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("cannot start qlightpeer");
         let pid = child.id();
+        watch_register(pid, "child");
         let mut rd = BufReader::new(child.stdout.take().unwrap());
         let mut line = String::new();
         rd.read_line(&mut line).expect("qlightpeer stdout");
@@ -414,5 +427,6 @@ impl Drop for QlightPeer {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        watch_unregister(self.pid);
     }
 }
