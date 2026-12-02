@@ -8,6 +8,7 @@
 //! - [`hexutil`] (Go `common/hexutil` string forms)
 
 pub mod hexutil;
+pub mod bitutil;
 pub mod math;
 mod types;
 
