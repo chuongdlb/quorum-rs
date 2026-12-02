@@ -40,4 +40,6 @@ pub mod tx_pool;
 #[cfg(test)]
 mod misc_tests; // headerchain, block_validator, state_processor, dao, genesis, chain_makers, rlp, upgrade_db, state_transition tests
 #[cfg(test)]
+mod state_transition_tests;
+#[cfg(test)]
 mod private_tests; // private_state, dual_state, default_psm, multiple_psm, state_prefetcher_private, cache provider tests, state_transition_pmh
