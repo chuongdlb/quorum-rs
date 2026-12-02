@@ -10,6 +10,7 @@ require (
 	github.com/holiman/bloomfilter/v2 v2.0.3
 	github.com/syndtr/goleveldb v1.0.1-0.20210305035536-64b5b1c73954
 	golang.org/x/crypto v0.21.0
+	gopkg.in/karalabe/cookiejar.v2 v2.0.0-20150724131613-8dcd6a7f4951
 )
 
 require (
