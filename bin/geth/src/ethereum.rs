@@ -11,6 +11,8 @@ use quorum_core::tx_pool::TxPool;
 use quorum_ethapi::chain_backend::{ChainBackend, ChainBackendConfig, CoreTxPool, PendingProvider};
 use quorum_ethdb::{rawdb, Database};
 use quorum_node::{Error as NodeError, Lifecycle, Node};
+use quorum_eth::downloader::{Event as DownloaderEvent, SyncMode};
+use quorum_eth::handler::{ConsensusAlgorithm, Handler, HandlerConfig};
 use quorum_miner::{EngineSet, IsLocalBlock, Miner};
 use quorum_params::ChainConfig;
 use quorum_common::{Address, U256};
@@ -174,6 +176,26 @@ pub struct Ethereum {
     /// `s.gasPrice`
     gas_price: Mutex<U256>,
     closed: Mutex<bool>,
+    /// `s.handler`: the protocol manager (none for the commands that do not network)
+    pub handler: Option<Arc<Handler>>,
+    /// the forwarder of the downloader's events to the miner
+    downloader_sub: Mutex<Option<quorum_core::feed::Subscription<DownloaderEvent>>>,
+}
+
+/// The `Downloader` of the API (`eth_syncing`) over the eth handler's downloader.
+struct DownloaderProgress(Arc<quorum_eth::downloader::Downloader>);
+
+impl quorum_ethapi::backend::Downloader for DownloaderProgress {
+    fn progress(&self) -> quorum_ethapi::backend::SyncProgress {
+        let p = self.0.progress();
+        quorum_ethapi::backend::SyncProgress {
+            starting_block: p.starting_block,
+            current_block: p.current_block,
+            highest_block: p.highest_block,
+            pulled_states: p.pulled_states,
+            known_states: p.known_states,
+        }
+    }
 }
 
 /// The `miner.Backend` of the Ethereum service.
@@ -248,6 +270,16 @@ fn make_extra_data(extra: &[u8], is_quorum: bool) -> Vec<u8> {
     extra
 }
 
+/// Go `eth.New`: `etherbase: config.Miner.Etherbase`, which is forced to the address of the node
+/// key when the chain config has Istanbul, IBFT or QBFT (after `CreateConsensusEngine` derived
+/// them from the transitions), even when `--miner.etherbase` was given.
+pub fn initial_etherbase(chain_config: &ChainConfig, configured: Option<Address>, node_key_address: impl FnOnce() -> Address) -> Address {
+    if chain_config.istanbul.is_some() || chain_config.ibft.is_some() || chain_config.qbft.is_some() {
+        return node_key_address();
+    }
+    configured.unwrap_or_default()
+}
+
 fn err<E: std::fmt::Display>(e: E) -> NodeError {
     NodeError::Other(e.to_string())
 }
@@ -255,6 +287,16 @@ fn err<E: std::fmt::Display>(e: E) -> NodeError {
 impl Ethereum {
     /// Go `eth.New`. `genesis` is the `--config` genesis (none when the database has one).
     pub fn new(node: &Arc<Node>, config: &EthConfig, genesis: Option<Genesis>) -> Result<Arc<Ethereum>, String> {
+        Self::new_inner(node, config, genesis, false)
+    }
+
+    /// Go `eth.New` of the `geth` command: with the protocol manager, whose protocols are
+    /// registered with the node's p2p server.
+    pub fn new_with_network(node: &Arc<Node>, config: &EthConfig, genesis: Option<Genesis>) -> Result<Arc<Ethereum>, String> {
+        Self::new_inner(node, config, genesis, true)
+    }
+
+    fn new_inner(node: &Arc<Node>, config: &EthConfig, genesis: Option<Genesis>, network: bool) -> Result<Arc<Ethereum>, String> {
         let mut config = config.clone();
         if !matches!(config.sync_mode.as_str(), "full" | "fast" | "snap") {
             return Err(format!("invalid sync mode {}", config.sync_mode));
@@ -324,7 +366,8 @@ impl Ethereum {
         }
 
         // `isLocalBlock` and `shouldPreserve`
-        let etherbase = Arc::new(Mutex::new(config.etherbase.unwrap_or_default()));
+        // Quorum: force to set the istanbul etherbase to the node key address
+        let etherbase = Arc::new(Mutex::new(initial_etherbase(&chain_config, config.etherbase, || quorum_crypto::pubkey_to_address(&node.get_node_key().public_key()))));
         let is_local_block: IsLocalBlock = {
             let engine = consensus.engine.clone();
             let etherbase = etherbase.clone();
@@ -422,11 +465,83 @@ impl Ethereum {
         if let Err(e) = miner.set_extra(&make_extra_data(&config.miner_extra_data, blockchain.config().is_quorum)) {
             log::error!("Failed to set the miner extra data err={}", e);
         }
-        let backend = ChainBackend::new(blockchain.clone(), chain_db.clone(), node.account_manager_arc(), backend_cfg)
+        let mut backend = ChainBackend::new(blockchain.clone(), chain_db.clone(), node.account_manager_arc(), backend_cfg)
             .with_tx_pool(Arc::new(CoreTxPool(tx_pool.clone())))
             .with_pending(Arc::new(MinerPending(miner.clone())));
+
+        // the protocol manager (Go `newHandler`) and its protocols
+        let mut handler = None;
+        let mut downloader_sub = None;
+        if network {
+            let rt = node.runtime_handle();
+            let _guard = rt.enter();
+            let sync = SyncMode::unmarshal_text(&config.sync_mode).map_err(|e| format!("invalid sync mode {}: {e}", config.sync_mode))?;
+            // fast and snap sync are not ported (an empty chain would need them; a chain that has
+            // blocks switches to full sync like Go does)
+            if sync != SyncMode::FULL_SYNC && blockchain.current_block().number_u64() == 0 {
+                return Err(format!("--syncmode {} is not supported by this node (only full sync is ported)", config.sync_mode));
+            }
+            let algo = if consensus.istanbul.is_some() {
+                ConsensusAlgorithm::Istanbul
+            } else if consensus.clique.is_some() {
+                ConsensusAlgorithm::Clique
+            } else if consensus.ethash.is_some() {
+                ConsensusAlgorithm::Ethash
+            } else {
+                ConsensusAlgorithm::Unknown
+            };
+            let h = Handler::new(HandlerConfig {
+                database: chain_db.clone(),
+                chain: blockchain.clone(),
+                tx_pool: tx_pool.clone() as Arc<dyn quorum_eth::handler::TxPool>,
+                network: config.network_id,
+                sync,
+                checkpoint: None,
+                authorization_list: Default::default(),
+                raft_mode: config.raft_mode,
+                consensus_handler: consensus.istanbul.clone().map(|b| b as Arc<dyn quorum_consensus::Handler>),
+                consensus_algorithm: algo,
+                quorum_protocol: Some(consensus.engine.protocol()),
+                mined_blocks: Some(miner.subscribe_mined_blocks()),
+                sync_status_hook: None,
+            })
+            .map_err(|e| format!("Failed to create the protocol manager: {e}"))?;
+            // Go `Ethereum.Protocols`: snap is served when the snapshot cache is on
+            let protocols = h.protocols(None, None, config.snapshot_cache > 0).map_err(|e| format!("Failed to create the protocols: {e}"))?;
+            node.register_protocols(protocols);
+            backend = backend.with_downloader(Arc::new(DownloaderProgress(h.downloader.clone())));
+            // the miner follows the downloader's events (Go: the event mux)
+            let (rx, sub) = h.downloader.events.subscribe();
+            let m = miner.clone();
+            std::thread::spawn(move || {
+                while let Ok(ev) = rx.recv() {
+                    m.post_downloader_event(match ev {
+                        DownloaderEvent::Start => quorum_miner::DownloaderEvent::Start,
+                        DownloaderEvent::Done { .. } => quorum_miner::DownloaderEvent::Done,
+                        DownloaderEvent::Failed { .. } => quorum_miner::DownloaderEvent::Failed,
+                    });
+                }
+            });
+            downloader_sub = Some(sub);
+            handler = Some(h);
+        }
         let gas_price = Mutex::new(config.miner_gas_price);
-        Ok(Arc::new(Ethereum { config, chain_db, chain_config, consensus, blockchain, tx_pool, backend: Arc::new(backend), node: node.clone(), miner, etherbase, gas_price, closed: Mutex::new(false) }))
+        Ok(Arc::new(Ethereum {
+            config,
+            chain_db,
+            chain_config,
+            consensus,
+            blockchain,
+            tx_pool,
+            backend: Arc::new(backend),
+            node: node.clone(),
+            miner,
+            etherbase,
+            gas_price,
+            closed: Mutex::new(false),
+            handler,
+            downloader_sub: Mutex::new(downloader_sub),
+        }))
     }
 
     /// Go `Ethereum.APIs`: the RPC APIs of the service.
@@ -557,7 +672,14 @@ impl quorum_ethapi::miner_api::MinerControl for Ethereum {
 }
 
 impl Lifecycle for Ethereum {
+    /// Go `Ethereum.Start`: starts the networking layer.
     fn start(&self) -> Result<(), NodeError> {
+        if let Some(h) = &self.handler {
+            // Figure out a max peers count based on the server limits
+            let max_peers = self.node.config().p2p.max_peers;
+            let _guard = self.node.runtime_handle().enter();
+            h.start(max_peers);
+        }
         Ok(())
     }
 
@@ -568,6 +690,15 @@ impl Lifecycle for Ethereum {
             return Ok(());
         }
         *closed = true;
+        // Stop all the peer-related stuff first.
+        if let Some(h) = &self.handler {
+            if let Some(sub) = self.downloader_sub.lock().unwrap().take() {
+                sub.unsubscribe();
+            }
+            let h = h.clone();
+            self.node.runtime_handle().block_on(async move { h.stop().await });
+        }
+        // Then stop everything else.
         self.tx_pool.stop();
         // Go `s.miner.Stop()` (which also stops the istanbul engine); the worker threads are
         // joined before the chain is stopped, as the process does not outlive them in Go
@@ -591,4 +722,28 @@ impl Lifecycle for Ethereum {
 #[allow(dead_code)]
 fn unused(_: &dyn Fn(String) -> NodeError) {
     let _ = err::<String>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn istanbul_etherbase_is_the_node_key_address() {
+        let (a, b) = (Address::from_slice(&[1u8; 20]), Address::from_slice(&[2u8; 20]));
+        let mut c = ChainConfig::default();
+        // no istanbul: the configured address (or the zero address)
+        assert_eq!(initial_etherbase(&c, Some(a), || b), a);
+        assert_eq!(initial_etherbase(&c, None, || b), Address::default());
+        // istanbul, ibft, qbft: the node key address, also when the flag is given
+        c.istanbul = Some(Default::default());
+        assert_eq!(initial_etherbase(&c, None, || b), b);
+        assert_eq!(initial_etherbase(&c, Some(a), || b), b);
+        c.istanbul = None;
+        c.ibft = Some(Default::default());
+        assert_eq!(initial_etherbase(&c, Some(a), || b), b);
+        c.ibft = None;
+        c.qbft = Some(Default::default());
+        assert_eq!(initial_etherbase(&c, Some(a), || b), b);
+    }
 }

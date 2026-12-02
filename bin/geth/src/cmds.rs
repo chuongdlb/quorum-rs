@@ -233,7 +233,7 @@ pub fn geth(f: &Flags) -> i32 {
     use quorum_node::Lifecycle;
     let sigfd = install_signals();
     let (node, cfg) = make_config_node(f).unwrap_or_else(|e| fatal(e));
-    let eth = Ethereum::new(&node, &cfg.eth, None).unwrap_or_else(|e| fatal(e));
+    let eth = Ethereum::new_with_network(&node, &cfg.eth, None).unwrap_or_else(|e| fatal(e));
     node.register_apis(eth.apis());
     node.register_lifecycle(eth.clone() as Arc<dyn Lifecycle>);
     if let Err(e) = node.start() {
@@ -272,21 +272,35 @@ pub fn geth(f: &Flags) -> i32 {
 
 /// Go `quorumValidateEthService`: checks quorum features that depend on the ethereum service.
 fn quorum_validate_eth_service(eth: &Ethereum, is_raft: bool) {
-    // quorumValidateConsensus: the node is killed if no consensus was configured
     let cc = eth.blockchain.config();
+    if let Err(e) = validate_consensus(cc, is_raft) {
+        fatal(e);
+    }
+    let supported = || quorum_private::p().map_or(false, |p| p.has_feature(quorum_private::engine::PRIVACY_ENHANCEMENTS));
+    if let Err(e) = validate_privacy_enhancements(cc, supported) {
+        fatal(e);
+    }
+}
+
+/// Go `quorumValidateConsensus`: the node is killed if no consensus was configured.
+pub fn validate_consensus(cc: &quorum_params::ChainConfig, is_raft: bool) -> Result<(), String> {
     let mut transition_algorithm_on_block_zero = false;
     cc.get_transition_value(&quorum_common::U256::ZERO, |t| {
         transition_algorithm_on_block_zero = t.algorithm.eq_ignore_ascii_case("ibft") || t.algorithm.eq_ignore_ascii_case("qbft");
     });
     if !transition_algorithm_on_block_zero && !is_raft && cc.istanbul.is_none() && cc.ibft.is_none() && cc.qbft.is_none() && cc.clique.is_none() {
-        fatal("Consensus not specified. Exiting!!");
+        return Err("Consensus not specified. Exiting!!".into());
     }
-    // quorumValidatePrivacyEnhancements
+    Ok(())
+}
+
+/// Go `quorumValidatePrivacyEnhancements`. Where Go dereferences a nil
+/// `PrivacyEnhancementsEnabled` of a transition that has `PrivacyPrecompileEnabled` set it
+/// panics (reachable from the genesis file via the CLI); this panics the same way.
+pub fn validate_privacy_enhancements(cc: &quorum_params::ChainConfig, tm_supports: impl FnOnce() -> bool) -> Result<(), String> {
     let mut privacy_enhancements_block = cc.privacy_enhancements_block;
     for t in &cc.transitions {
         if t.privacy_precompile_enabled.is_some() {
-            // Go dereferences `*transition.PrivacyEnhancementsEnabled` here: a nil pointer panics
-            // (reachable from the genesis file of the node)
             let enabled = t.privacy_enhancements_enabled.expect("panic: runtime error: invalid memory address or nil pointer dereference");
             if enabled {
                 privacy_enhancements_block = t.block;
@@ -296,10 +310,65 @@ fn quorum_validate_eth_service(eth: &Ethereum, is_raft: bool) {
     }
     if let Some(b) = privacy_enhancements_block {
         log::info!("Privacy enhancements is configured to be enabled from block  height={}", b);
-        let supported = quorum_private::p().map_or(false, |p| p.has_feature(quorum_private::engine::PRIVACY_ENHANCEMENTS));
-        if !supported {
-            fatal("Cannot start quorum with privacy enhancements enabled while the transaction manager does not support it");
+        if !tm_supports() {
+            return Err("Cannot start quorum with privacy enhancements enabled while the transaction manager does not support it".into());
         }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod validate_tests {
+    use super::*;
+    use quorum_params::{ChainConfig, Transition};
+
+    #[test]
+    fn consensus_must_be_specified() {
+        let mut c = ChainConfig::default();
+        assert_eq!(validate_consensus(&c, false).unwrap_err(), "Consensus not specified. Exiting!!");
+        assert!(validate_consensus(&c, true).is_ok(), "raft");
+        c.qbft = Some(Default::default());
+        assert!(validate_consensus(&c, false).is_ok());
+        // an ibft/qbft transition at block 0
+        let mut c = ChainConfig::default();
+        c.transitions = vec![Transition { block: Some(quorum_common::U256::ZERO), algorithm: "QBFT".into(), ..Default::default() }];
+        assert!(validate_consensus(&c, false).is_ok());
+        // a transition to another algorithm does not count
+        c.transitions[0].algorithm = "clique".into();
+        assert!(validate_consensus(&c, false).is_err());
+    }
+
+    #[test]
+    fn privacy_enhancements_need_a_transaction_manager_that_supports_them() {
+        let mut c = ChainConfig::default();
+        // not configured: the transaction manager is not asked
+        assert!(validate_privacy_enhancements(&c, || panic!("asked")).is_ok());
+        // configured by block, not supported: the node is killed with Go's message
+        c.privacy_enhancements_block = Some(quorum_common::U256::from(5u64));
+        assert_eq!(
+            validate_privacy_enhancements(&c, || false).unwrap_err(),
+            "Cannot start quorum with privacy enhancements enabled while the transaction manager does not support it"
+        );
+        assert!(validate_privacy_enhancements(&c, || true).is_ok());
+        // configured by a transition
+        let mut c = ChainConfig::default();
+        c.transitions = vec![Transition { block: Some(quorum_common::U256::from(7u64)), privacy_precompile_enabled: Some(true), privacy_enhancements_enabled: Some(true), ..Default::default() }];
+        assert!(validate_privacy_enhancements(&c, || false).is_err());
+        assert!(validate_privacy_enhancements(&c, || true).is_ok());
+        // a transition with the enhancements off does not configure them
+        c.transitions[0].privacy_enhancements_enabled = Some(false);
+        assert!(validate_privacy_enhancements(&c, || panic!("asked")).is_ok());
+    }
+
+    /// Go panics with a nil pointer dereference when a transition sets `privacyPrecompileEnabled`
+    /// but not `privacyEnhancementsEnabled`; the port panics too (not reachable from RPC; reachable
+    /// from the genesis file at start-up).
+    #[test]
+    #[should_panic(expected = "nil pointer dereference")]
+    fn nil_privacy_enhancements_enabled_panics_like_go() {
+        let mut c = ChainConfig::default();
+        c.transitions = vec![Transition { block: Some(quorum_common::U256::from(7u64)), privacy_precompile_enabled: Some(true), privacy_enhancements_enabled: None, ..Default::default() }];
+        let _ = validate_privacy_enhancements(&c, || true);
     }
 }
 

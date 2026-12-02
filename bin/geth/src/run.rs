@@ -81,6 +81,10 @@ pub fn make_config_node(f: &Flags) -> Result<(Arc<Node>, GethConfig), String> {
     set_node_config(f, &mut cfg.node)?;
     let node = Node::new(&cfg.node).map_err(|e| format!("Failed to create the protocol stack: {e}"))?;
     set_eth_config(f, &mut cfg.eth)?;
+    // Quorum (Go `SetEthConfig`)
+    if quorum_private::is_quorum_privacy_enabled() && cfg.eth.sync_mode != "full" {
+        return Err("Only the 'full' syncmode is supported when quorum privacy is enabled.".into());
+    }
     quorum_params::set_quorum_immutability_threshold(cfg.eth.immutability_threshold);
     Ok((node, cfg))
 }

@@ -18,24 +18,13 @@ sys.path.insert(0, COMPAT)
 import check  # noqa: E402
 from lib import ARCHIVES, GO, PTM, GethProc, extract, run, sha256_file  # noqa: E402
 
-# Answers excused from the comparison: none. (The `protocols` of admin_nodeInfo are normalised
-# below, and counted in the output, because the eth/snap/istanbul protocol handlers are not
-# registered by this node.)
+# Answers excused from the comparison: none (admin_nodeInfo is compared with its protocols).
 OTHER_OWNERS = ()
 
 
 def fail(msg):
     print(json.dumps({"error": msg}))
     sys.exit(2)
-
-
-def normalize(req, ans):
-    """admin_nodeInfo protocols are registered by the protocol handlers of the network layer."""
-    if req[0] == "admin_nodeInfo" and isinstance(ans, dict) and "result" in ans:
-        r = dict(ans["result"])
-        r.pop("protocols", None)
-        return {"result": r}
-    return ans
 
 
 def main():
@@ -116,11 +105,10 @@ def main():
             if x[0] != y[0]:
                 diffs.append({"i": i, "request": x[0], "expected_request": y[0]})
                 continue
-            if normalize(x[0], x[1]) != normalize(y[0], y[1]):
+            if x[1] != y[1]:
                 diffs.append({"i": i, "request": x[0][:2], "expected": x[1], "got": y[1]})
         other = [d for d in diffs if d.get("request") and d["request"][0] in OTHER_OWNERS]
         core = [d for d in diffs if d not in other]
-        info["normalised_admin_nodeInfo_protocols"] = sum(1 for x in out if x[0][0] == "admin_nodeInfo")
         info["diffs_other_owner"] = len(other)
         info["diffs"] = len(core)
         v1 = dbversion(data)

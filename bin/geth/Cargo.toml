@@ -20,6 +20,7 @@ quorum-clique = { path = "../../crates/clique" }
 quorum-consensus = { path = "../../crates/consensus" }
 quorum-core = { path = "../../crates/core" }
 quorum-crypto = { path = "../../crates/crypto" }
+quorum-eth = { path = "../../crates/eth" }
 quorum-ethapi = { path = "../../crates/ethapi" }
 quorum-ethdb = { path = "../../crates/ethdb" }
 quorum-istanbul = { path = "../../crates/istanbul" }
