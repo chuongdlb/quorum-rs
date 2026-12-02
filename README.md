@@ -31,11 +31,11 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 | `core/types` | `crates/types` | yes, gaps listed below | Go tests, TransactionTests fixtures (93/93 of Go's run set), byte-identical differential data (62 tests) |
 | `ethdb`, `core/rawdb` | `crates/ethdb` | yes, gaps listed below | 77 tests incl. Go interop both ways: LevelDB files, freezer (byte-identical), crash repair, lock exclusion, legacy receipt/tx-lookup formats |
 | `trie` (+ clean-cache journal) | `crates/trie` | yes, gaps listed below | 100 tests: Go vectors, TrieTests fixtures, ~510 random Go-vs-Rust scripts, Go interop on LevelDB both ways |
-| `core/vm` | `crates/vm` | yes, gaps listed below | 87 tests: Go vectors, all precompile vectors, 1,321 programs byte-identical to Go `evm --json` traces |
+| `core/vm` | `crates/vm` | yes, gaps listed below | 92 tests re-run by the lead: Go vectors, all precompile vectors, 1,321 programs byte-identical to Go `evm --json` traces, memory expansion (exact out-of-gas point, Go's errors for huge offsets) |
 | `core/state` | `crates/state` | yes, gaps listed below | 40 tests (11 state-sync tests ignored until a trie hook lands); all TestState fixtures without the snapshot layer; head state of a real Go QBFT data directory dumped identically, writes continued in both directions |
 | `core/state/snapshot`, `pruner` | `crates/snapshot` | yes | 59 tests re-run by the lead, incl. Go differentials |
-| `core` (state transition, genesis, block validation and processing incl. private state, blockchain, header chain, tx pool, fork id, chain indexer) | `crates/core` | yes; BlockchainTests fixtures not run yet | 343 tests re-run by the lead, incl. Go's blockchain insert/reorg, SetHead and crash-repair tests; Go data directories D2–D10 re-executed and reopened by Go (agent's run, auditor's independent run pending) |
-| `tests` (fixture runners), `cmd/evm` | `crates/tests`, `bin/evm` | yes except BlockchainTests and the snapshot variants | re-run by the lead: 89,294 fixture leaves, 53,829 pass, 0 fail; per-test outcomes equal to Go for RLP (55), VM (609), Transaction (93), Difficulty (17,882), state tests (35,164; the 35,164 snapshot variants are skipped, BlockchainTests not run); `evm` CLI 83/83 and `t8n` 129/129 cases identical to the Go binary |
+| `core` (state transition, genesis, block validation and processing incl. private state, blockchain, header chain, tx pool, fork id, chain indexer) | `crates/core` | yes | 323 tests re-run by the lead (one timing-based header-abort test, ported from Go as it is, failed once on the loaded machine and passed 5 of 5 alone), incl. Go's blockchain insert/reorg, SetHead and crash-repair tests; all 11 Go data directories re-executed with databases equal to Go's (second audit); a Go chain with privacy marker transactions replayed as both parties and the non-party with every private root, receipt and database key equal to Go's |
+| `tests` (fixture runners), `cmd/evm` | `crates/tests`, `bin/evm` | yes | re-run by the lead: 92,703 fixture leaves, 92,397 pass, 306 skipped, 0 fail; every per-test outcome equal to Go's for BlockchainTests (3,404 pass / 5 skipped), state tests incl. the snapshot variants (70,328 / 2), VM (609), RLP (55), Transaction (93 / 18), Difficulty (17,882 / 279); `evm` CLI 83/83 and `t8n` 129/129 differential cases |
 | `cmd/rlpdump` | `bin/rlpdump` | yes | 2,000+ live cases (stdout, stderr, exit code) identical to the Go binary; 537 recorded Go vectors |
 | `consensus` (interfaces, ethash), `clique`, `istanbul` (IBFT/QBFT engines, message types and core state machines) | `crates/consensus`, `crates/clique`, `crates/istanbul` | yes; validator-contract mode and vote-out in a mixed network, and the message path through the real peer layer, in progress | 25, 9 and 95 tests re-run by the lead: 2 Go + 2 Rust validators reach consensus together through a test hub under IBFT, QBFT, an IBFT-to-QBFT switch, a validator vote-in, a crashed validator and an empty-block period, each side importing the other's sealed blocks; Rust IBFT/QBFT cores in lockstep with the unmodified Go cores (42,000 events each), headers of 8 Go data directories verified, Go-generated chains with corrupted headers accepted/rejected as Go, all 100,150 clique headers of a Go chain verified |
 | `raft` | `crates/raft` | no | no |
@@ -46,7 +46,8 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 | `node`, `cmd/geth` (`init`, `account`, `import`, `export`, `dumpconfig`, read-only node) | `crates/node`, `bin/geth` | read-only node: no block production, no sync, no raft yet | re-run by the lead: on 10 Go data directories the Rust node gives Go's recorded answer for every request of the compatibility script (e.g. 262 on the private-transaction directory, 0 differences; the protocol list of `admin_nodeInfo` is excluded), and Go gives the same answers after the Rust node has stopped; `init` produces the same database as Go; exports are byte-identical both ways |
 | `accounts` (keystore, ABI, bind runtime, external signer, pluggable, usbwallet, scwallet) | `crates/accounts` | yes except the `abigen` generators and the simulated backend; gaps listed below | 131 tests re-run by the lead: Go-dumped ABI vectors + 3,000 random cases, keystore of a real Go node read and written both ways, hardware wallets against scripted transcripts only (never on real devices) |
 | `private` (Tessera, Constellation, qlight proxy), `multitenancy` | `crates/private`, `crates/multitenancy` | yes, gaps listed below | 79 and 9 tests re-run by the lead: requests compared with the Go client against a mock transaction manager, TLS against a Go server, 8,000 random URL/token cases against Go |
-| `miner`, `raft`, `permission`, `extension`, `qlight` | matching crates | no | no |
+| `miner` | `crates/miner` | yes; wired into `geth --mine`, not yet judged by the acceptance check | 21 tests re-run by the lead (Go's miner, worker and unconfirmed tests incl. private state) |
+| `raft`, `permission`, `extension`, `qlight` | matching crates | no (raft and extension/permission assigned) | no |
 | out of scope (node-level tools and layers, see `PORTING.md`): `abigen`, `clef`/`signer`, `puppeth`, `faucet`, `p2psim`, console, GraphQL, `ethstats`, plugins, `les`/`light`, mobile | — | not planned | — |
 
 ### Known differences from Go in the crates marked "yes"
@@ -74,9 +75,10 @@ of 5 runs, not verdicts; they must be redone on a quiet machine with the accepta
 
 | Workload | CPU vs Go | Peak memory vs Go | Target 0.50 |
 |---|---|---|---|
-| `evm statetest`, 181 files (W1) | 0.33 | 0.27 summed over processes; largest single process about 1.1 | CPU met, memory not met for the largest process |
-| `evm run`, CPU loop (W2a) | 0.50 (worst case 0.64) | 0.01 | CPU not reliably met |
-| `evm run`, 256 MiB memory program (W2b) | 0.72 | 0.39 | CPU not met |
+| `evm statetest`, 181 files (W1) | 0.35 | 0.05 for the largest process (48 MB vs about 1 GB) | both met on these raw numbers |
+| `evm run`, CPU loop (W2a) | 0.39–0.49 | 0.01 | borderline on CPU |
+| `evm run`, 256 MiB memory program (W2b) | 0.40–0.52 | 0.27–0.32 | borderline on CPU |
+| `geth import`, 3,000 blocks with 12,003 transactions (W4) | 0.78 (Go verifies seals in this run, Rust did not) | not measured | CPU not met |
 | Trie, 300k leaves (component) | 0.59 before the latest optimisation round | 0.92 before the latest round | to be re-measured |
 | LevelDB store (component) | 0.78–0.90 | under 0.5 | CPU not met |
 
