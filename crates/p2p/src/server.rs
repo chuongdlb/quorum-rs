@@ -54,26 +54,35 @@ pub trait Listener: Send + Sync {
 }
 
 struct TcpListener {
-    l: tokio::net::TcpListener,
+    /// The socket; taken by `close`, so that it is closed once an accept in flight has ended
+    /// (Go's `net.Listener.Close` closes the file descriptor, not only a flag).
+    l: std::sync::Mutex<Option<Arc<tokio::net::TcpListener>>>,
+    local: SocketAddr,
     closed: Signal,
 }
 
 impl Listener for TcpListener {
     fn accept(&self) -> BoxFuture<'_, std::io::Result<NetConn>> {
         Box::pin(async move {
+            let Some(l) = self.l.lock().unwrap().clone() else {
+                return Err(std::io::Error::other("use of closed network connection"));
+            };
             tokio::select! {
-                r = self.l.accept() => NetConn::from_tcp(r?.0),
+                r = l.accept() => NetConn::from_tcp(r?.0),
                 _ = self.closed.wait() => Err(std::io::Error::other("use of closed network connection")),
             }
         })
     }
 
     fn addr(&self) -> Addr {
-        Addr::Tcp(discover::canon_addr(self.l.local_addr().unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)))))
+        Addr::Tcp(discover::canon_addr(self.local))
     }
 
     fn close(&self) {
         self.closed.fire();
+        // dropping the last reference closes the socket (an accept in flight returns at once
+        // because of the signal)
+        self.l.lock().unwrap().take();
     }
 }
 
@@ -257,7 +266,8 @@ async fn bind_tcp(addr: &str) -> std::io::Result<tokio::net::TcpListener> {
 /// Go `net.Listen("tcp", addr)`.
 pub async fn listen_tcp(addr: &str) -> std::io::Result<Arc<dyn Listener>> {
     let l = bind_tcp(addr).await?;
-    Ok(Arc::new(TcpListener { l, closed: Signal::new() }))
+    let local = l.local_addr().unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)));
+    Ok(Arc::new(TcpListener { l: std::sync::Mutex::new(Some(Arc::new(l))), local, closed: Signal::new() }))
 }
 
 /// Go `sharedUDPConn`: implements a shared connection. Write sends messages to the underlying

@@ -127,25 +127,36 @@ pub fn canon_addr(a: SocketAddr) -> SocketAddr {
 
 /// A [`UdpConn`] over a tokio UDP socket.
 pub struct TokioUdp {
-    sock: tokio::net::UdpSocket,
+    /// The socket; taken by `close`, so that it is really closed (Go's `UDPConn.Close` closes
+    /// the descriptor) once the reads and writes in flight have ended.
+    sock: std::sync::Mutex<Option<Arc<tokio::net::UdpSocket>>>,
+    local: SocketAddr,
     closed: crate::util::Signal,
 }
 
 impl TokioUdp {
     pub fn new(sock: tokio::net::UdpSocket) -> TokioUdp {
-        TokioUdp { sock, closed: crate::util::Signal::new() }
+        let local = sock.local_addr().unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)));
+        TokioUdp { sock: std::sync::Mutex::new(Some(Arc::new(sock))), local, closed: crate::util::Signal::new() }
     }
 
     pub async fn bind(addr: SocketAddr) -> io::Result<TokioUdp> {
         Ok(TokioUdp::new(tokio::net::UdpSocket::bind(addr).await?))
+    }
+
+    fn socket(&self) -> Option<Arc<tokio::net::UdpSocket>> {
+        self.sock.lock().unwrap().clone()
     }
 }
 
 impl UdpConn for TokioUdp {
     fn read_from_udp<'a>(&'a self, buf: &'a mut [u8]) -> BoxFuture<'a, io::Result<(usize, SocketAddr)>> {
         Box::pin(async move {
+            let Some(sock) = self.socket() else {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "use of closed network connection"));
+            };
             tokio::select! {
-                r = self.sock.recv_from(buf) => r.map(|(n, a)| (n, canon_addr(a))),
+                r = sock.recv_from(buf) => r.map(|(n, a)| (n, canon_addr(a))),
                 _ = self.closed.wait() => Err(io::Error::new(io::ErrorKind::UnexpectedEof, "use of closed network connection")),
             }
         })
@@ -153,25 +164,26 @@ impl UdpConn for TokioUdp {
 
     fn write_to_udp<'a>(&'a self, b: &'a [u8], addr: SocketAddr) -> BoxFuture<'a, io::Result<usize>> {
         Box::pin(async move {
-            if self.closed.is_fired() {
+            let Some(sock) = self.socket() else {
                 return Err(io::Error::new(io::ErrorKind::NotConnected, "use of closed network connection"));
-            }
+            };
             // A dual-stack socket needs IPv4 destinations in mapped form; a v4 socket needs plain.
-            let addr = match (self.sock.local_addr().map(|a| a.is_ipv6()), addr.ip()) {
-                (Ok(true), IpAddr::V4(v4)) => SocketAddr::new(IpAddr::V6(v4.to_ipv6_mapped()), addr.port()),
+            let addr = match (self.local.is_ipv6(), addr.ip()) {
+                (true, IpAddr::V4(v4)) => SocketAddr::new(IpAddr::V6(v4.to_ipv6_mapped()), addr.port()),
                 _ => addr,
             };
-            self.sock.send_to(b, addr).await
+            sock.send_to(b, addr).await
         })
     }
 
     fn close(&self) -> io::Result<()> {
         self.closed.fire();
+        self.sock.lock().unwrap().take();
         Ok(())
     }
 
     fn local_addr(&self) -> SocketAddr {
-        self.sock.local_addr().unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)))
+        self.local
     }
 }
 
