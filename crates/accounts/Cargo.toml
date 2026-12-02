@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# karalabe/usb replacement: enumerate and open HID devices through hidapi
+hid = ["dep:hidapi"]
+
 [dependencies]
 quorum-common.workspace = true
 quorum-rlp.workspace = true
@@ -28,6 +32,8 @@ notify = { version = "6", default-features = false, features = ["macos_fsevent"]
 quorum-rpc = { path = "../rpc" }
 quorum-core = { path = "../core" }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "io-util", "sync"] }
+hidapi = { version = "2", optional = true }
+prost = "0.13"
 
 [dev-dependencies]
 scrypt = { version = "0.11", default-features = false }

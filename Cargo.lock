@@ -988,6 +988,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "hidapi"
+version = "2.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "818c0e1d27887aaf76fe737042e27a66b796a7b099e6d2e1a72d106c2dff3fa6"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "libc",
+ "pkg-config",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "hmac"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1628,6 +1641,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "pkg-config"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1743,6 +1762,7 @@ dependencies = [
  "ctr",
  "getrandom 0.3.4",
  "hex",
+ "hidapi",
  "hmac",
  "log",
  "notify",
@@ -1788,8 +1808,15 @@ dependencies = [
 name = "quorum-consensus"
 version = "24.4.1"
 dependencies = [
+ "getrandom 0.2.17",
  "hex",
+ "keccak-asm",
+ "libc",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
  "quorum-common",
+ "quorum-crypto",
  "quorum-ethdb",
  "quorum-p2p",
  "quorum-params",
@@ -1798,6 +1825,7 @@ dependencies = [
  "quorum-state",
  "quorum-trie",
  "quorum-types",
+ "serde_json",
 ]
 
 [[package]]
