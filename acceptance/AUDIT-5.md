@@ -180,3 +180,50 @@ F-1 re-verified on `quorum-rs:9a39c8f` (`profile/flagclass.sh`; outputs in `prof
   - none of the 7 Rust starts logged "Got interrupt", while all 8 Go starts did;
   - both Go starts on a Rust-stopped datadir logged "Head state missing, repairing" (head 208 rewound to 114, head 248 to 236).
 - Not affected: the EVM agent's CIFS rig (`node.sh` runs `exec geth`; its 4 v1 stops exited 0) and the chain agent's dock.py (`exec geth`).
+
+**F-5: two CLI differences outside the grammar** (found 2026-12-03 by `profile/f3audit.sh` on 744b1e6; owner: the chain agent, bin/geth).
+- (a) `geth account new --datadir /d` with stdin closed and no `--password`: Go exits 1 (`Fatal: Failed to read password: EOF`) and writes no key. Rust exits 0 and writes a keystore file encrypted with an empty password.
+- (b) `geth dumpconfig <file>`: Go writes the config into the file and prints nothing. Rust ignores the argument and prints to stdout.
+
+F-3 audit on the Linux images (`quorum-rs:744b1e6` against `quorumengineering/quorum:24.4`):
+- `flagclass.sh` part 1: 15/16, the remaining case being the known F-2 print gap. Part 2: 45/45.
+- `f3audit.sh`: 34 cases chosen by the auditor, judged by what is on disk afterwards. All grammar cases are equal; the failures are F-5 (a) and (b), plus the LevelDB file count after `export` (25 vs 39 files, export output the same size), which is a storage-layout difference and not a grammar one.
+- Node 2's live line `geth removedb --datadir /data/quorum`:
+  - stdin closed: rc=1 and 12 files kept, in both;
+  - `y\ny\n`: rc=0 and 12 files down to 2, in both.
+
+## G. Stage-1 verdict, validator-1 on the owner's network profile (live line), 2026-12-03
+
+Run `prof-s1` on `quorum-rs:9a39c8f` gave 33 PASS and 3 FAIL. All three FAILs were check errors, re-judged offline from `stage1.json` and not re-run (`prof-s1/rejudge-offline.txt`).
+1. `authorship-rpc-same-on-go-and-rust`:
+   - The committed seals sit outside the block hash, and each node keeps the set it received, so they differ between Go nodes too. At block 120 the hash is the same everywhere, but node 4's extraData differs from that of nodes 2, 3 and 5.
+   - Under the corrected rule (keys, miner and author equal; committers a quorum of validators on each node), both heights pass: 125 and 120.
+2. `rust-rotates-in-string-order`:
+   - The old count included the turn missed while the node was held down (block 122).
+   - Counting from the rejoin, Rust had 6 own turns, all 6 sealed by it at round 0 (from block 125). The Go→Go control on the same history had 6 own turns, 6 at round 0 (from block 98; turn 95 was missed while down).
+   - Rotation over 27 blocks is identical for Rust and the control: string 20, both 7, byte 0, neither 0. Each has one round>0 block and no wedge signatures.
+3. `timestamps-rust-proposed-like-go` (`empty/rust {60: 3, 62: 1}`), class (b), Go does the same:
+   - The odd block is 125, the Rust node's first proposal after the Go→Rust swap. Its parent, 124, was proposed by 0xF1A3, empty, round 0, timestamp 19:36:57.
+   - Rust log:
+     - started 19:36:59.287;
+     - "Block synchronisation started" (the 10 s tick), then blocks 121–124 imported as one segment at 19:37:09.295;
+     - "Commit new mining work number=125 txs=0" at 19:37:09.296, with `BlockTime=1796240229`, i.e. 19:37:09 = parent+12. The parent arrived 12 s after its own timestamp, so header.Time = max(parent+10, now) = now (engine.go:333-335). The block was built late; the header time was not set to 62 up front;
+     - pre-prepare broadcast 19:37:59.304 after the 50 s empty-block delay (request.go:72-77); committed 19:37:59.326. Block 125 timestamp is 19:37:59.
+   - Go side (node 3): Accept request 19:36:57.016; pre-prepare received (Preprepared) 19:37:59.308; Prepared .317; COMMIT quorum and Committed .321; imported 19:37:59.331.
+   - The Go→Go control did not exercise the same case: its first own block after the rejoin (98) had transactions. It was built at the catch-up import (+13 s), and header time = now, the same rule.
+   - The like-for-like Go sample comes from the storage agent's Linux runs (`lx-late-*`, checked by the auditor):
+     - The Go binary is the 24.4 image's binary (sha256 3ee29539…). The rotation after restart-all follows EIP-55 string order (indices 3→0→1→2, which differs from byte order for that key set).
+     - Go return: 62, 62, with "Block synchronisation started", the import and "Commit new mining work number=8" within 15 ms.
+     - Rust return (9a39c8f): 62, 63.
+     - The next empty block of the returned node is 60 in all four runs.
+     - The third Go 62 the Lead quoted comes from a run without restart-all (`lx-late-NOrestartall-backg-1`), which is not this case and is not counted.
+   - The timestamp check now puts a proposer's first own block after its catch-up import in its own kind for both implementations; a Rust kind with no Go sample fails as unjudged (0d2caa4). Re-judged that way, every ordinary kind agrees (txs/rust 10 ×9, empty/rust 60 ×3). The catch-up kind (Rust 62) has its Go sample from `lx-late`.
+- Lone rounds (`profile/lone_rounds.py`, chain read from a copy of node 3's datadir served offline):
+  - Control window, blocks 94–120: one round>0 block, by a Go proposer (95, round 1, the absent node's turn).
+  - Mixed window, blocks 121–176: one round>0 block, by a Go proposer (122, round 1, while the Rust node was held down).
+  - No round was entered alone by any node and none with only one other node; each round change was followed by all three Go nodes. The Rust node logged no TIMER round change.
+- Kills (Rust, offsets 0.3 / 5.0 / 9.6 / 10.3 s): outage max gap 108.7 / 42.0 / 60.3 / 23.1 s.
+  - Go kill control (`prof-kc`, Go 24.4, the same offsets on the same profile after restart-all): 144.6 / 112.0 / 118.2 / 118.2 s.
+  - After its first SIGKILL Go rewound to genesis as Rust did (snapshot disk layer still at the genesis root; core/blockchain.go:309-320 SetHeadBeyondRoot), switched to fast sync, then failed fast sync ("trie node … failed with all peers") for about 28 min. It did not rejoin within 300 s on kills 1–3. Rust rejoined after every kill.
+  - The 108.7 s at 0.3 s is therefore not worse than Go.
+- Rollback rows, removedb and final agreement PASS. But under F-4, every Rust stop in this run was a SIGKILL after the 60 s grace period, so the swap-out times and the rollback rows describe a kill, not a stop. Both Go starts on a Rust-stopped datadir logged "Head state missing, repairing". These rows are re-run on 744b1e6, with the clean-stop-and-start check, before stage 1 can PASS.
