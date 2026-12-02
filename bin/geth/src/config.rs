@@ -522,6 +522,13 @@ pub fn load_config(file: &str, cfg: &mut GethConfig) -> Result<(), String> {
         set!("RPCTxFeeCap", rpc_tx_fee_cap, |v: &toml::Value| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)));
         set!("EVMCallTimeOut", evm_call_timeout, dur_of);
         if let Some(toml::Value::Table(m)) = table_get(e, "Miner") {
+            if let Some(v) = table_get(m, "Etherbase").and_then(|v| v.as_str()) {
+                let b = quorum_common::hexutil::decode(v).ok().filter(|b| b.len() == 20).ok_or_else(|| format!("{file}: Miner.Etherbase: invalid address {v}"))?;
+                c.etherbase = Some(Address::from_slice(&b));
+            }
+            if let Some(v) = table_get(m, "ExtraData").and_then(|v| v.as_str()) {
+                c.miner_extra_data = quorum_common::hexutil::decode(v).map_err(|e| format!("{file}: Miner.ExtraData: {e}"))?;
+            }
             if let Some(v) = table_get(m, "GasFloor").and_then(as_u64) {
                 c.miner_gas_floor = v;
             }
@@ -677,7 +684,55 @@ pub fn load_config(file: &str, cfg: &mut GethConfig) -> Result<(), String> {
             }
         }
     }
+    warn_unused_keys(file, root);
     Ok(())
+}
+
+/// The keys of each table that `load_config` reads (lower case). Go rejects a key that is not a
+/// field of its config struct; this node ignores the keys it does not support, and says so.
+const KNOWN_KEYS: &[(&str, &[&str])] = &[
+    ("", &["eth", "node"]),
+    (
+        "Eth",
+        &[
+            "networkid", "syncmode", "nopruning", "noprefetch", "txlookuplimit", "databasecache", "databasefreezer", "triecleancache", "triecleancachejournal", "triecleancacherejournal",
+            "triedirtycache", "trietimeout", "snapshotcache", "preimages", "rpcgascap", "rpctxfeecap", "evmcalltimeout", "miner", "txpool", "gpo",
+        ],
+    ),
+    ("Eth.Miner", &["etherbase", "extradata", "gasfloor", "gasceil", "gasprice", "recommit", "noverify", "allowedfutureblocktime"]),
+    ("Eth.TxPool", &["nolocals", "journal", "rejournal", "pricelimit", "pricebump", "accountslots", "globalslots", "accountqueue", "globalqueue", "lifetime"]),
+    ("Eth.GPO", &["blocks", "percentile"]),
+    (
+        "Node",
+        &[
+            "datadir", "userident", "keystoredir", "uselightweightkdf", "insecureunlockallowed", "ipcpath", "httphost", "httpport", "httpcors", "httpvirtualhosts", "httpmodules", "httppathprefix",
+            "wshost", "wsport", "wsorigins", "wsmodules", "wspathprefix", "allowunprotectedtxs", "enablenodepermission", "enablemultitenancy", "p2p",
+        ],
+    ),
+    ("Node.P2P", &["maxpeers", "maxpendingpeers", "nodiscovery", "discoveryv5", "listenaddr", "nodial", "bootstrapnodes", "staticnodes", "trustednodes"]),
+];
+
+/// Logs a warning for every key of the file that this node does not read.
+fn warn_unused_keys(file: &str, root: &toml::value::Table) {
+    fn walk(file: &str, path: &str, t: &toml::value::Table) {
+        let known = KNOWN_KEYS.iter().find(|(p, _)| *p == path).map(|(_, k)| *k);
+        for (k, v) in t {
+            let full = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
+            match known {
+                Some(keys) if keys.contains(&k.to_ascii_lowercase().as_str()) => {
+                    if let toml::Value::Table(sub) = v {
+                        // the sub table is checked against its own list
+                        let canon = KNOWN_KEYS.iter().find(|(p, _)| p.eq_ignore_ascii_case(&full)).map(|(p, _)| *p);
+                        if let Some(c) = canon {
+                            walk(file, c, sub);
+                        }
+                    }
+                }
+                _ => log::warn!("Ignoring unsupported key {} in config file {} (this node does not use it)", full, file),
+            }
+        }
+    }
+    walk(file, "", root);
 }
 
 /// Go `dumpconfig` for the supported fields.

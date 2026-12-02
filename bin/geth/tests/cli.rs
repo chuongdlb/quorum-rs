@@ -95,3 +95,22 @@ fn toml_of_the_harness_and_dumpconfig_roundtrip() {
     assert_eq!(back.eth.tx_pool.price_limit, 5);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Keys of the TOML file that this node does not read are ignored but logged (Go would reject
+/// them), and the miner keys it does read are applied.
+#[test]
+fn unknown_toml_keys_are_warned_about() {
+    let dir = std::env::temp_dir().join(format!("geth-toml-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("c.toml");
+    std::fs::write(&file, "[Eth]\nNetworkId = 5\nBogus = 1\n[Eth.Miner]\nGasFloor = 5\nWeird = true\n[Node.P2P]\nNope = 1\n").unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_geth")).arg("--config").arg(&file).arg("dumpconfig").output().unwrap();
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{stderr}");
+    for k in ["Eth.Bogus", "Eth.Miner.Weird", "Node.P2P.Nope"] {
+        assert!(stderr.contains(&format!("Ignoring unsupported key {k} ")), "{k}: {stderr}");
+    }
+    assert!(!stderr.contains("Ignoring unsupported key Eth.NetworkId"), "{stderr}");
+    assert!(stdout.contains("NetworkId = 5") && stdout.contains("GasFloor = 5"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
