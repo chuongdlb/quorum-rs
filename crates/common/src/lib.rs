@@ -19,7 +19,7 @@ mod types;
 
 pub use ruint;
 pub use ruint::aliases::U256;
-pub use types::{Address, Bytes, EncryptedPayloadHash, Hash};
+pub use types::{Address, Bytes, EncryptedPayloadHash, Hash, ScanError};
 
 /// Keccak-256 of the concatenation of `parts` is `keccak256_concat`; this hashes one slice.
 pub fn keccak256(data: &[u8]) -> Hash {

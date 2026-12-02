@@ -89,6 +89,69 @@ macro_rules! fixed_bytes {
                 Ok(Self(out))
             }
         }
+    };
+}
+
+
+/// Go `database/sql` `Scan` error (`fmt.Errorf` text).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanError(pub String);
+
+impl fmt::Display for ScanError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ScanError {}
+
+macro_rules! fixed_json {
+    ($name:ident, $len:expr, $gotype:expr, $typname:expr) => {
+        impl $name {
+            /// Go `UnmarshalText`: `0x` prefix required, exact length; errors carry the short
+            /// type name (e.g. `hex string has length 4, want 64 for Hash`).
+            pub fn unmarshal_text(input: &[u8]) -> Result<Self, hexutil::Error> {
+                let mut out = [0u8; $len];
+                hexutil::unmarshal_fixed_text($typname, input, &mut out)?;
+                Ok(Self(out))
+            }
+
+            /// Go `UnmarshalJSON` (raw JSON text including the quotes).
+            pub fn unmarshal_json(input: &[u8]) -> Result<Self, hexutil::JsonError> {
+                let mut out = [0u8; $len];
+                hexutil::unmarshal_fixed_json($gotype, input, &mut out)?;
+                Ok(Self(out))
+            }
+
+            /// Go `MarshalText`: lower-case `0x` hex.
+            pub fn marshal_text(&self) -> String {
+                hexutil::encode(&self.0)
+            }
+
+            /// Go `SetBytes`: crops from the left / left-pads.
+            pub fn set_bytes(&mut self, b: &[u8]) {
+                *self = Self::from_slice(b);
+            }
+
+            /// Go `Bytes()`.
+            pub fn bytes(&self) -> &[u8] {
+                &self.0
+            }
+
+            /// Go `Scan` (database/sql) for a `[]byte` source.
+            pub fn scan(&mut self, src: &[u8]) -> Result<(), ScanError> {
+                if src.len() != $len {
+                    return Err(ScanError(format!("can't scan []byte of len {} into {}, want {}", src.len(), $typname, $len)));
+                }
+                self.0.copy_from_slice(src);
+                Ok(())
+            }
+
+            /// Go `Value` (database/sql).
+            pub fn value(&self) -> Vec<u8> {
+                self.0.to_vec()
+            }
+        }
 
         impl Serialize for $name {
             fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -97,13 +160,14 @@ macro_rules! fixed_bytes {
         }
 
         impl<'de> Deserialize<'de> for $name {
-            /// Go `hexutil.UnmarshalFixedJSON`: 0x prefix required, exact length.
+            /// Go `hexutil.UnmarshalFixedJSON`: JSON string with 0x prefix, exact length;
+            /// error texts are Go's.
             fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                let s = <std::borrow::Cow<'de, str>>::deserialize(d)?;
-                if !(s.starts_with("0x") || s.starts_with("0X")) {
-                    return Err(de::Error::custom(hexutil::Error::MissingPrefix));
-                }
-                s.parse().map_err(de::Error::custom)
+                let s = hexutil::deserialize_go_string(d, $gotype)?;
+                let mut out = [0u8; $len];
+                hexutil::unmarshal_fixed_text($gotype, s.as_bytes(), &mut out)
+                    .map_err(|e| de::Error::custom(hexutil::wrap_type_error(e, $gotype)))?;
+                Ok(Self(out))
             }
         }
     };
@@ -111,6 +175,8 @@ macro_rules! fixed_bytes {
 
 fixed_bytes!(Hash, 32, "32-byte Keccak-256 hash (Go `common.Hash`).");
 fixed_bytes!(Address, 20, "20-byte account address (Go `common.Address`).");
+fixed_json!(Hash, 32, "common.Hash", "Hash");
+fixed_json!(Address, 20, "common.Address", "Address");
 fixed_bytes!(
     EncryptedPayloadHash,
     64,
@@ -237,7 +303,7 @@ impl Serialize for Bytes {
 
 impl<'de> Deserialize<'de> for Bytes {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let s = <std::borrow::Cow<'de, str>>::deserialize(d)?;
-        hexutil::decode(&s).map(Bytes).map_err(de::Error::custom)
+        let s = hexutil::deserialize_go_string(d, "hexutil.Bytes")?;
+        Bytes::unmarshal_text(s.as_bytes()).map_err(|e| de::Error::custom(hexutil::wrap_type_error(e, "hexutil.Bytes")))
     }
 }
