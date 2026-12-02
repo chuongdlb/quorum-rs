@@ -116,3 +116,37 @@ pub fn hex_enc(b: &[u8]) -> String {
 pub fn hex_dec(s: &str) -> Vec<u8> {
     (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
 }
+
+// ---------------------------------------------------------------------------------------------
+// chain helpers (the minter/handler tests)
+
+use quorum_core::blockchain::{BlockChain, CacheConfig};
+use quorum_core::config::QuorumChainConfig;
+use quorum_core::genesis::setup_genesis_block;
+use quorum_ethdb::{rawdb, Database};
+use std::sync::Arc;
+
+/// Opens `<datadir>/geth/chaindata` the way the node does and a `BlockChain` over it with the
+/// ethash full faker (the engine of raft chains).
+pub fn open_chain(datadir: &Path) -> (Arc<dyn Database>, Arc<BlockChain>) {
+    let chaindata = datadir.join("geth/chaindata");
+    let db: Arc<dyn Database> = rawdb::new_level_db_database_with_freezer(&chaindata, 128, 128, chaindata.join("ancient"), "eth/db/chaindata/", false)
+        .unwrap_or_else(|e| panic!("open {}: {e}", chaindata.display()));
+    let res = setup_genesis_block(&db, None);
+    if let Some(e) = &res.err {
+        panic!("stored genesis: {e:?}");
+    }
+    let engine = quorum_consensus::ethash::Ethash::new_full_faker();
+    let chain = BlockChain::new(
+        db.clone(),
+        Some(CacheConfig { snapshot_limit: 0, ..CacheConfig::default() }),
+        Arc::new(res.config.clone()),
+        engine,
+        quorum_vm::interpreter::Config::default(),
+        None,
+        None,
+        Some(QuorumChainConfig::default()),
+    )
+    .unwrap_or_else(|e| panic!("open blockchain: {e}"));
+    (db, chain)
+}
