@@ -7,7 +7,7 @@ use crate::enode::{Node, NodeIterator, ID};
 use crate::gorand::GoRand;
 use crate::netutil::Netlist;
 use crate::test_util::{new_node, uint_id};
-use crate::transport::BoxStream;
+use crate::conn::NetConn;
 use crate::util::{BoxFuture, Signal};
 use quorum_common::duration::Duration;
 use quorum_common::mclock::Simulated;
@@ -93,7 +93,7 @@ struct TestDialer {
 }
 
 impl NodeDialer for TestDialer {
-    fn dial<'a>(&'a self, ctx: Signal, n: &'a Node) -> BoxFuture<'a, std::io::Result<BoxStream>> {
+    fn dial<'a>(&'a self, ctx: Signal, n: &'a Node) -> BoxFuture<'a, std::io::Result<NetConn>> {
         Box::pin(async move {
             let (tx, rx) = oneshot::channel();
             if self.init.send(Req { n: n.clone(), unblock: tx }).is_err() {
@@ -101,7 +101,7 @@ impl NodeDialer for TestDialer {
             }
             tokio::select! {
                 r = rx => match r {
-                    Ok(false) => Ok(Box::new(tokio::io::duplex(64).0) as BoxStream),
+                    Ok(false) => Ok(NetConn { stream: Box::new(tokio::io::duplex(64).0), local: Addr::Pipe, remote: Addr::Pipe }),
                     _ => Err(std::io::Error::other("oops")),
                 },
                 _ = ctx.wait() => Err(std::io::Error::other("context canceled")),

@@ -32,6 +32,10 @@ pub trait Interface: Send + Sync {
     fn external_ip(&self) -> Result<IpAddr, Error>;
     /// Should return the name of the method (Go `String()`).
     fn string(&self) -> String;
+    /// True for `ExtIP`, which never blocks (Go: `switch srv.NAT.(type) { case nat.ExtIP: }`).
+    fn is_ext_ip(&self) -> bool {
+        false
+    }
 }
 
 /// Go `nat.Parse`: parses a NAT interface description. The following formats are currently
@@ -113,6 +117,9 @@ pub fn map(m: &dyn Interface, c: Receiver<()>, protocol: &str, extport: u16, int
 pub struct ExtIP(pub IpAddr);
 
 impl Interface for ExtIP {
+    fn is_ext_ip(&self) -> bool {
+        true
+    }
     fn external_ip(&self) -> Result<IpAddr, Error> {
         Ok(self.0)
     }

@@ -6,12 +6,11 @@
 //! one ordered channel and are acknowledged once processed, which gives the same ordering as
 //! Go's unbuffered channels.
 
-use crate::conn::{flags_string, Conn, ConnFlag, DYN_DIALED_CONN, STATIC_DIALED_CONN};
+use crate::conn::{flags_string, Conn, ConnFlag, NetConn, DYN_DIALED_CONN, STATIC_DIALED_CONN};
 use crate::enode::{Node, NodeIterator, ID};
 use crate::gorand::GoRand;
 use crate::netutil::Netlist;
 use crate::peer_error::Error;
-use crate::transport::BoxStream;
 use crate::util::{BoxFuture, ExpHeap, Signal};
 use quorum_common::duration::Duration;
 use quorum_common::mclock::{self, AbsTime, Clock, Timer};
@@ -42,7 +41,7 @@ const MAX_RESOLVE_DELAY: Duration = Duration(3600 * 1_000_000_000);
 
 /// Go `NodeDialer`: creates outbound connections to a given node.
 pub trait NodeDialer: Send + Sync {
-    fn dial<'a>(&'a self, ctx: Signal, dest: &'a Node) -> BoxFuture<'a, std::io::Result<BoxStream>>;
+    fn dial<'a>(&'a self, ctx: Signal, dest: &'a Node) -> BoxFuture<'a, std::io::Result<NetConn>>;
 }
 
 /// Go `nodeResolver`: finds the current record of a node.
@@ -50,19 +49,22 @@ pub trait NodeResolver: Send + Sync {
     fn resolve<'a>(&'a self, n: &'a Node) -> BoxFuture<'a, Option<Node>>;
 }
 
-/// Go `tcpDialer`.
-pub struct TcpDialer;
+/// Go `tcpDialer`: dials TCP with a connect timeout (`net.Dialer{Timeout}`).
+pub struct TcpDialer {
+    pub timeout: std::time::Duration,
+}
 
 impl NodeDialer for TcpDialer {
-    fn dial<'a>(&'a self, ctx: Signal, dest: &'a Node) -> BoxFuture<'a, std::io::Result<BoxStream>> {
+    fn dial<'a>(&'a self, ctx: Signal, dest: &'a Node) -> BoxFuture<'a, std::io::Result<NetConn>> {
         Box::pin(async move {
             let ip = dest.ip().ok_or_else(|| std::io::Error::other("missing IP"))?;
             let addr = SocketAddr::new(ip, dest.tcp());
             tokio::select! {
-                r = tokio::net::TcpStream::connect(addr) => {
-                    let s = r?;
-                    let _ = s.set_nodelay(true);
-                    Ok(Box::new(s) as BoxStream)
+                r = tokio::time::timeout(self.timeout, tokio::net::TcpStream::connect(addr)) => {
+                    match r {
+                        Ok(s) => NetConn::from_tcp(s?),
+                        Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "i/o timeout")),
+                    }
                 }
                 _ = ctx.wait() => Err(std::io::Error::other("context canceled")),
             }
@@ -105,7 +107,7 @@ impl fmt::Display for DialCheckError {
 impl std::error::Error for DialCheckError {}
 
 /// Go `dialSetupFunc`.
-pub type DialSetupFunc = Arc<dyn Fn(BoxStream, ConnFlag, Node) -> BoxFuture<'static, Result<(), Error>> + Send + Sync>;
+pub type DialSetupFunc = Arc<dyn Fn(NetConn, ConnFlag, Node) -> BoxFuture<'static, Result<(), Error>> + Send + Sync>;
 
 /// Go `dialConfig`.
 pub struct DialConfig {

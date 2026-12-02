@@ -55,6 +55,23 @@ impl fmt::Display for Addr {
     }
 }
 
+/// A network connection together with its endpoint addresses (Go `net.Conn`).
+pub struct NetConn {
+    pub stream: crate::transport::BoxStream,
+    pub local: Addr,
+    pub remote: Addr,
+}
+
+impl NetConn {
+    /// Wraps a TCP stream.
+    pub fn from_tcp(s: tokio::net::TcpStream) -> std::io::Result<NetConn> {
+        let local = crate::discover::canon_addr(s.local_addr()?);
+        let remote = crate::discover::canon_addr(s.peer_addr()?);
+        let _ = s.set_nodelay(true);
+        Ok(NetConn { stream: Box::new(s), local: Addr::Tcp(local), remote: Addr::Tcp(remote) })
+    }
+}
+
 /// Go `conn`.
 pub struct Conn {
     pub(crate) local_addr: Addr,
