@@ -9,6 +9,7 @@ quorum-common.workspace = true
 quorum-rlp.workspace = true
 quorum-ethdb = { path = "../ethdb" }
 quorum-types = { path = "../types" }
+quorum-trie = { path = "../trie" }
 quorum-params = { path = "../params" }
 quorum-crypto = { path = "../crypto" }
 quorum-state = { path = "../state" }
