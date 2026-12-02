@@ -1,0 +1,76 @@
+PASS [closed] geth removedb --datadir /d
+     go: rc=1 chaindata:/d:12  
+PASS [yes] geth removedb --datadir /d
+     go: rc=0 chaindata:/d:2  
+PASS [no] geth removedb --datadir /d
+     go: rc=0 chaindata:/d:12  
+PASS [yes] geth removedb --datadir=/d
+     go: rc=0 chaindata:/d:2  
+PASS [yes] geth removedb -datadir /d
+     go: rc=0 chaindata:/d:2  
+PASS [yes] geth --datadir /e removedb --datadir /d
+     go: rc=0 chaindata:/d:2  
+PASS [yes] geth --datadir /d removedb
+     go: rc=0 chaindata:/d:2  
+PASS [yes] geth removedb /d
+     go: rc=0 chaindata:/d:12  
+PASS [closed] geth init --datadir /d /g.json
+     go: rc=0 chaindata:/d:12  
+PASS [closed] geth init -datadir /d /g.json
+     go: rc=0 chaindata:/d:12  
+PASS [closed] geth init --datadir=/d /g.json
+     go: rc=0 chaindata:/d:12  
+PASS [closed] geth init /g.json --datadir /d
+     go: rc=0 chaindata:/d:12  
+PASS [closed] geth --datadir /e init --datadir /d /g.json
+     go: rc=0 chaindata:/d:12  
+PASS [closed] geth init --datadir /d --nodiscover /g.json
+     go: rc=1  
+PASS [closed] geth init
+     go: rc=1  
+PASS [closed] geth init --datadir /d /g.json /g.json
+     go: rc=0 chaindata:/d:12  
+PASS [closed] geth dumpconfig --datadir /d --networkid 5
+     go: rc=0 chaindata:/d:12 DataDir = "/d" NetworkId = 5  
+PASS [closed] geth --networkid 7 dumpconfig --networkid=5
+     go: rc=0 chaindata:/d:12 DataDir = "/root/.ethereum" NetworkId = 5  
+PASS [closed] geth dumpconfig -networkid 5
+     go: rc=0 chaindata:/d:12 DataDir = "/root/.ethereum" NetworkId = 5  
+FAIL [closed] geth dumpconfig --networkid 5 extra
+     go: rc=0 chaindata:/d:12 file:/extra:102  
+     rs: rc=0 chaindata:/d:12 DataDir = "/root/.ethereum" NetworkId = 5  
+FAIL [closed] geth dumpconfig extra --networkid 5
+     go: rc=0 chaindata:/d:12 file:/extra:102  
+     rs: rc=0 chaindata:/d:12 DataDir = "/root/.ethereum" NetworkId = 5  
+PASS [closed] geth account new --datadir /d --password /pw
+     go: rc=0 chaindata:/d:12 keys:/d/keystore:1  
+PASS [closed] geth account new --password /pw --datadir /d
+     go: rc=0 chaindata:/d:12 keys:/d/keystore:1  
+PASS [closed] geth account new --keystore /k --password /pw
+     go: rc=0 chaindata:/d:12 keys:/k:1  
+PASS [closed] geth --datadir /d account new --password /pw
+     go: rc=0 chaindata:/d:12 keys:/d/keystore:1  
+FAIL [closed] geth account new --datadir /d
+     go: rc=1 chaindata:/d:12  
+     rs: rc=0 chaindata:/d:12 keys:/d/keystore:1  
+PASS [closed] geth account list --datadir /d
+     go: rc=0 chaindata:/d:12  
+PASS [closed] geth account list --keystore /k
+     go: rc=0 chaindata:/d:12  
+FAIL [closed] geth export --datadir /d /tmp/x.rlp
+     go: rc=0 chaindata:/d:25 export:633  
+     rs: rc=0 chaindata:/d:39 export:633  
+FAIL [closed] geth export --datadir /d /tmp/x.rlp 0 0
+     go: rc=0 chaindata:/d:25 export:633  
+     rs: rc=0 chaindata:/d:39 export:633  
+FAIL [closed] geth export /tmp/x.rlp --datadir /d
+     go: rc=0 chaindata:/d:25 export:633  
+     rs: rc=0 chaindata:/d:39 export:633  
+PASS [closed] geth export --datadir /d
+     go: rc=1 chaindata:/d:12  
+FAIL [closed] geth --datadir /d export /tmp/x.rlp
+     go: rc=0 chaindata:/d:25 export:633  
+     rs: rc=0 chaindata:/d:39 export:633  
+PASS [closed] geth version --help
+     go: rc=0 chaindata:/d:12  
+F-3 effect audit failures: 7 of 34

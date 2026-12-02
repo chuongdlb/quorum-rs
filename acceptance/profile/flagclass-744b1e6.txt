@@ -1,0 +1,71 @@
+FAIL [--allow-insecure-unlock --allow-insecure-unlock] go:rc=0 rs:rc=0
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;InsecureUnlockAllowed = true;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+PASS [--mine --mine] go:rc=0 rs:rc=0
+PASS [--nodiscover --nodiscover] go:rc=0 rs:rc=0
+PASS [--nodiscover=false] go:rc=0 rs:rc=0
+PASS [--mine=false] go:rc=0 rs:rc=0
+PASS [--allow-insecure-unlock=false] go:rc=0 rs:rc=0
+PASS [--networkid 5 --networkid 7] go:rc=0 rs:rc=0
+PASS [--verbosity 3 --verbosity 4] go:rc=0 rs:rc=0
+PASS [--http --http.port 8545 --http.port 8547] go:rc=0 rs:rc=0
+PASS [--http.api eth --http.api admin,eth] go:rc=0 rs:rc=0
+PASS [--txpool.lifetime 0h10m0s] go:rc=0 rs:rc=0
+PASS [--txpool.lifetime 1h --txpool.lifetime 0h10m0s] go:rc=0 rs:rc=0
+PASS [--miner.gasprice 0 --miner.gasprice 0] go:rc=0 rs:rc=0
+PASS [--no-such-flag] go:rc=1 rs:rc=1
+     go err: Incorrect Usage. flag provided but not defined: -no-such-flag
+     rs err: Incorrect Usage. flag provided but not defined: -no-such-flag
+PASS [--networkid] go:rc=1 rs:rc=1
+     go err: Incorrect Usage. invalid value "dumpconfig" for flag -networkid: parse error
+     rs err: error: invalid value 'dumpconfig' for '--networkid <NETWORKID>': invalid digit found in st
+PASS [--networkid abc] go:rc=1 rs:rc=1
+     go err: Incorrect Usage. invalid value "abc" for flag -networkid: parse error
+     rs err: error: invalid value 'abc' for '--networkid <NETWORKID>': invalid digit found in string
+failures: 1 of 16
+PASS [geth version] go:rc=0 rs:rc=0
+PASS [geth version extra] go:rc=0 rs:rc=0
+PASS [geth version --datadir /tmp/d] go:rc=1 rs:rc=1
+PASS [geth version --nodiscover] go:rc=1 rs:rc=1
+PASS [geth --nodiscover version] go:rc=0 rs:rc=0
+PASS [geth dumpconfig --networkid 5] go:rc=0 rs:rc=0
+PASS [geth --networkid 5 dumpconfig] go:rc=0 rs:rc=0
+PASS [geth --networkid 5 dumpconfig --networkid 7] go:rc=0 rs:rc=0
+PASS [geth dumpconfig --verbosity 3] go:rc=1 rs:rc=1
+PASS [geth --verbosity 3 dumpconfig] go:rc=0 rs:rc=0
+PASS [geth dumpconfig --no-such-flag] go:rc=1 rs:rc=1
+PASS [geth --no-such-flag dumpconfig] go:rc=1 rs:rc=1
+PASS [geth dumpconfig --networkid] go:rc=1 rs:rc=1
+PASS [geth account list --datadir /tmp/d] go:rc=0 rs:rc=0
+PASS [geth account list --datadir /tmp/d --keystore /tmp/k] go:rc=0 rs:rc=0
+PASS [geth account list --lightkdf] go:rc=1 rs:rc=1
+PASS [geth account list --password /tmp/pw] go:rc=1 rs:rc=1
+PASS [geth account new --lightkdf --password /nonexistent] go:rc=1 rs:rc=1
+PASS [geth account new --networkid 5] go:rc=1 rs:rc=1
+PASS [geth account --datadir /tmp/d list] go:rc=1 rs:rc=1
+PASS [geth account foo] go:rc=3 rs:rc=3
+PASS [geth account] go:rc=0 rs:rc=0
+PASS [geth account import --datadir /tmp/d] go:rc=1 rs:rc=1
+PASS [geth account import /nonexistent] go:rc=1 rs:rc=1
+PASS [geth init --datadir /tmp/d] go:rc=1 rs:rc=1
+PASS [geth init --nodiscover /nonexistent.json] go:rc=1 rs:rc=1
+PASS [geth init /nonexistent.json --datadir /tmp/d] go:rc=1 rs:rc=1
+PASS [geth init /nonexistent.json --datadir /tmp/d extra --lightkdf] go:rc=1 rs:rc=1
+PASS [geth removedb --datadir /tmp/d] go:rc=0 rs:rc=0
+PASS [geth removedb --nodiscover] go:rc=1 rs:rc=1
+PASS [geth removedb --datadir] go:rc=1 rs:rc=1
+PASS [geth removedb extra] go:rc=0 rs:rc=0
+PASS [geth export --datadir /tmp/d /tmp/o] go:rc=1 rs:rc=1
+PASS [geth export --datadir /tmp/d --nodiscover /tmp/o] go:rc=1 rs:rc=1
+PASS [geth export /tmp/o --datadir /tmp/d 1 3] go:rc=1 rs:rc=1
+PASS [geth export --datadir /tmp/d /tmp/o -1 3] go:rc=1 rs:rc=1
+PASS [geth import --datadir /tmp/d /tmp/none] go:rc=1 rs:rc=1
+PASS [geth import --datadir /tmp/d --cache 256 /tmp/none] go:rc=1 rs:rc=1
+PASS [geth import --datadir /tmp/d /tmp/none --cache 256] go:rc=1 rs:rc=1
+PASS [geth import --lightkdf /tmp/none] go:rc=1 rs:rc=1
+PASS [geth import --datadir /tmp/d --syncmode full --gcmode archive --txlookuplimit 0 /tmp/none] go:rc=1 rs:rc=1
+PASS [geth import --metrics --metrics.expensive /tmp/none] go:rc=1 rs:rc=1
+PASS [geth import --networkid 5 /tmp/none] go:rc=1 rs:rc=1
+PASS [geth foo] go:rc=1 rs:rc=1
+PASS [geth --datadir] go:rc=1 rs:rc=1
+command grammar failures: 0 of 45

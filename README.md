@@ -99,6 +99,28 @@ cargo build --release
 cargo test --workspace
 ```
 
+## Node image
+
+The `Dockerfile` at the repository root builds the node image (linux/amd64, release profile,
+`--locked`, root user, busybox ash as `/bin/sh` as in the `quorumengineering/quorum` image). Build it
+from the root of a clean checkout of the commit to ship:
+
+```sh
+C=$(git rev-parse --short=7 HEAD)
+docker build --platform linux/amd64 --build-arg COMMIT=$C -t <registry>/quorum-rs:$C .
+```
+
+Before pushing, check that the chart's start script will hand PID 1 to `geth`, so that the pod's
+SIGTERM stops it cleanly (state written). The last line must print `1`:
+
+```sh
+docker run --rm --platform linux/amd64 --entrypoint /bin/sh <registry>/quorum-rs:$C \
+  -c 'command -v cp rm mkdir cat cut geth >/dev/null && geth version; cut -d" " -f1 /proc/self/stat'
+```
+
+With debian's dash as `/bin/sh` it prints another number: `sh` stays PID 1, ignores SIGTERM, and every
+pod stop becomes a SIGKILL at the end of the grace period.
+
 ## Licence
 
 Derived from GoQuorum and go-ethereum. The library is licensed under the GNU Lesser General

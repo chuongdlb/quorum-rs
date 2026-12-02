@@ -164,3 +164,19 @@ F-1 re-verified on `quorum-rs:9a39c8f` (`profile/flagclass.sh`; outputs in `prof
 - The one remaining difference is a printing gap, not a behaviour difference. Rust `dumpconfig` does not print `InsecureUnlockAllowed = true`. At runtime, `personal_unlockAccount` over HTTP gives the same answers in Go and Rust for the flag absent ("account unlock with HTTP access is forbidden"), single, repeated ("unknown wallet", so allowed) and `=false` (forbidden).
 
 **F-2, `dumpconfig` omits fields** (minor, not a deploy item). The Rust `dumpconfig` leaves out `[Eth.TxPool] Locals, Rejournal, Lifetime` and `[Node] InsecureUnlockAllowed`, which Go prints. The flags behind them are applied: `--txpool.lifetime` is parsed into the pool config at `bin/geth/src/config.rs:349`, and insecure unlock behaves as shown above. A config file written with the Rust `dumpconfig` and fed back with `--config` would therefore lose these settings.
+
+**F-3: the Rust geth refuses a flag placed after a subcommand** (found 2026-12-03; owner: the chain agent, bin/geth CLI). `geth removedb --datadir /d` prints `error: unexpected argument '--datadir' found` and exits 1. Go opens the database and asks before deleting. The same happens for `init`, `dumpconfig`, `export` and `account list` with `--datadir` after the command: Go exits 0, Rust exits 1. The form `geth --datadir X <command>` works.
+- On node 2's live line (`geth removedb --datadir /data/quorum;` with stdin closed), both implementations exit 1 and delete nothing. Go reads EOF at its prompt (`Fatal: EOF`); Rust fails to parse. That is why the stage-1 `removedb-no-terminal-same-as-go` row passed.
+- With `y` on stdin, Go removes the database and Rust still exits 1.
+
+**F-4: the Rust image never delivered SIGTERM to geth** (found 2026-12-03; image defect, mine, fixed in 1a7cbce).
+- Cause: the chart runs `/bin/sh -c "...; geth ..."`. In `debian:bookworm-slim`, `/bin/sh` is dash, which does not exec the last command. So PID 1 was `sh`, which ignores SIGTERM, and every stop became a SIGKILL at the end of the grace period. The Go image's busybox ash execs the last command, so there PID 1 is `geth`.
+- Probe (init, then geth, as two commands):
+  - Rust image with dash: pid1=sh, `docker stop -t 20` took 20 s, exit 137, no "Got interrupt", no "Blockchain stopped".
+  - Go 24.4: pid1=geth, 1 s, exit 0, both lines present.
+  - Rust geth run with `exec`: 1 s, exit 0, both lines present. The binary handles SIGTERM; only the image shell was wrong.
+- Fix: busybox as `/bin/sh` (`quorum-rs:d15a5b7-bb`; the same geth sha256 as `quorum-rs:d15a5b7`). The Lead's pipeline probe `/bin/sh -c 'command -v cp rm mkdir cat cut geth >/dev/null && geth version; cut -d" " -f1 /proc/self/stat'` prints 1 (dash image: 8). The stop probe gives pid1=geth, 1 s, exit 0, both lines present.
+- Effect on earlier results: every Rust stop in every `profile/rehearse.py` run before this fix was a SIGKILL after 60 s. That covers stage 1 in prof-s1 on 9a39c8f, try2–try6, and the never-restarted controls. So those swap-out times and rollback rows describe a kill, not a stop. In prof-s1:
+  - none of the 7 Rust starts logged "Got interrupt", while all 8 Go starts did;
+  - both Go starts on a Rust-stopped datadir logged "Head state missing, repairing" (head 208 rewound to 114, head 248 to 236).
+- Not affected: the EVM agent's CIFS rig (`node.sh` runs `exec geth`; its 4 v1 stops exited 0) and the chain agent's dock.py (`exec geth`).
