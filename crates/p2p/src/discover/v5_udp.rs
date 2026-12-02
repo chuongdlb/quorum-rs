@@ -106,6 +106,15 @@ impl Drop for ExitFlag<'_> {
     }
 }
 
+/// Fires a signal when dropped.
+struct FireOnDrop(Signal);
+
+impl Drop for FireOnDrop {
+    fn drop(&mut self) {
+        self.0.fire();
+    }
+}
+
 #[derive(Default)]
 struct DispatchState {
     active_call_by_node: HashMap<ID, CallV5>,
@@ -140,7 +149,14 @@ pub(crate) struct V5Inner {
 
     // shutdown stuff
     close_once: AtomicBool,
-    close_ctx: Signal,
+    pub(crate) close_ctx: Signal,
+    /// Not in Go: fired when `dispatch` has returned. Go closes `readNextCh` there, which releases
+    /// whoever waits for the next read token (the tests' `<-test.udp.readNextCh`).
+    dispatch_done: Signal,
+    /// Not in Go (tests): microseconds `dispatch` waits after handling a packet, before it arms the
+    /// next read, to make the close race of the tests reproducible.
+    #[cfg(test)]
+    pub(crate) after_handle_delay_us: AtomicU64,
     tasks: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -266,6 +282,9 @@ fn new_udpv5(conn: Arc<dyn UdpConn>, ln: Arc<LocalNode>, cfg: Config, codec: Box
         codec: Mutex::new(codec),
         close_once: AtomicBool::new(false),
         close_ctx: Signal::new(),
+        dispatch_done: Signal::new(),
+        #[cfg(test)]
+        after_handle_delay_us: AtomicU64::new(0),
         tasks: Mutex::new(vec![]),
     });
     let tab = Table::new(Arc::new(V5Transport(Arc::downgrade(&inner))), inner.db.clone(), &cfg.bootnodes)?;
@@ -629,6 +648,7 @@ impl UdpV5 {
     async fn dispatch(self, mut cmd_rx: mpsc::UnboundedReceiver<Cmd>, mut packet_in_rx: mpsc::Receiver<ReadPacket>) {
         let mut st = DispatchState::default();
         let _exit = ExitFlag(&self.inner.diag.dispatch_exited);
+        let _done = FireOnDrop(self.inner.dispatch_done.clone());
 
         // Arm first read.
         let _ = self.inner.read_next_tx.send(()).await;
@@ -676,12 +696,29 @@ impl UdpV5 {
                 Some(p) = packet_in_rx.recv() => {
                     let _ = self.handle_packet(&mut st, p.data, p.addr).await;
                     self.inner.diag.handled.fetch_add(1, Ordering::Relaxed);
-                    // Arm next read.
-                    tokio::select! {
-                        _ = self.inner.read_next_tx.send(()) => {
+                    #[cfg(test)]
+                    {
+                        let d = self.inner.after_handle_delay_us.load(Ordering::Relaxed);
+                        if d > 0 {
+                            tokio::time::sleep(Duration::from_micros(d)).await;
+                        }
+                    }
+                    // Arm next read. Go sends unconditionally (the channel holds one token); the
+                    // token is put in the free slot even when the transport is being closed
+                    // (a select with the close signal would drop it half of the time and leave a
+                    // waiter of the token, the tests' `inner_read_next`, without it).
+                    match self.inner.read_next_tx.try_send(()) {
+                        Ok(()) => {
                             self.inner.diag.armed.fetch_add(1, Ordering::Relaxed);
                         }
-                        _ = self.inner.close_ctx.wait() => {}
+                        Err(_) => {
+                            tokio::select! {
+                                _ = self.inner.read_next_tx.send(()) => {
+                                    self.inner.diag.armed.fetch_add(1, Ordering::Relaxed);
+                                }
+                                _ = self.inner.close_ctx.wait() => {}
+                            }
+                        }
                     }
                 },
                 _ = self.inner.close_ctx.wait() => {
@@ -784,12 +821,14 @@ impl UdpV5 {
         let _exit = ExitFlag(&self.inner.diag.read_loop_exited);
         loop {
             // Wait until dispatch armed the next read.
-            let token = {
-                let mut rx = self.inner.read_next_rx.lock().await;
-                tokio::select! {
-                    t = rx.recv() => t,
-                    _ = self.inner.close_ctx.wait() => None,
+            let token = tokio::select! {
+                mut rx = self.inner.read_next_rx.lock() => {
+                    tokio::select! {
+                        t = rx.recv() => t,
+                        _ = self.inner.close_ctx.wait() => None,
+                    }
                 }
+                _ = self.inner.close_ctx.wait() => None,
             };
             if token.is_none() {
                 return;
@@ -1098,7 +1137,16 @@ fn udp_addr(n: &Node) -> UdpTarget {
 impl UdpV5 {
     /// Test hook (Go `<-test.udp.readNextCh`): takes the "arm next read" token that dispatch
     /// issues after handling a packet, which proves that the packet was fully handled.
+    ///
+    /// Go closes `readNextCh` when `dispatch` returns, so the receive of a waiter that races with
+    /// the close returns instead of blocking for ever: `None` here once dispatch is gone and no
+    /// token is left.
     pub(crate) async fn inner_read_next(&self) -> Option<()> {
-        self.inner.read_next_rx.lock().await.recv().await
+        let mut rx = self.inner.read_next_rx.lock().await;
+        tokio::select! {
+            biased;
+            t = rx.recv() => t,
+            _ = self.inner.dispatch_done.wait() => rx.try_recv().ok(),
+        }
     }
 }

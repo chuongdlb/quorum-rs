@@ -246,6 +246,10 @@ impl UdpV5Test {
     /// `new`, registering the transport and pipe with a watchdog before the wait for the initial
     /// refresh (a hang there would otherwise leave the watchdog with nothing to describe).
     async fn new_watched(targets: Option<&Arc<std::sync::Mutex<WatchTargets>>>) -> UdpV5Test {
+        UdpV5Test::new_inner(targets, true).await
+    }
+
+    async fn new_inner(targets: Option<&Arc<std::sync::Mutex<WatchTargets>>>, wait_init: bool) -> UdpV5Test {
         let pipe = DgramPipe::new();
         let localkey = generate_key();
         let db = Arc::new(DB::new_memory());
@@ -269,7 +273,9 @@ impl UdpV5Test {
         let mut nodes_by_id = HashMap::new();
         nodes_by_id.insert(ln.id(), ln);
         // Wait for initial refresh so the table doesn't send unexpected findnode.
-        table.inner.init_done.wait().await;
+        if wait_init {
+            table.inner.init_done.wait().await;
+        }
         UdpV5Test { pipe, table, db, udp, remotekey: generate_key(), remoteaddr: "10.0.1.99:30303".parse().unwrap(), nodes_by_id, nodes_by_ip: HashMap::new() }
     }
 
@@ -744,4 +750,38 @@ async fn udpv5_ping_with_ipv4_mapped_address() {
     assert_eq!(p.to_ip.len(), 4, "Received ip address with incorrect length");
     assert_eq!(p.to_ip, raw_ip.octets().to_vec(), "Received incorrect ip address");
     test.close().await;
+}
+
+// A packet that is injected while the transport closes must not leave the injector waiting for
+// the read token for ever. Go closes `readNextCh` when `dispatch` returns, which releases the
+// test's `<-readNextCh`; the Rust port had no such release, and its dispatch dropped the token
+// when the close signal was ready too (the select picks a ready branch at random). This was the
+// hang of `udpv5_lookup` seen once in ~55 runs under load: the lookup finished (and closed the
+// transport) while the test was still injecting the last NODES reply.
+//
+// `after_handle_delay_us` holds dispatch between handling the packet and arming the next read,
+// the window the close has to hit under load; the test closes inside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn udpv5_packet_in_racing_close_does_not_hang() {
+    init_test_log();
+    let hung = {
+        let mut hung = 0;
+        for _ in 0..40 {
+            let mut test = UdpV5Test::new_inner(None, false).await;
+            test.udp.inner.after_handle_delay_us.store(20_000, std::sync::atomic::Ordering::Relaxed);
+            let udp = test.udp.clone();
+            let closer = tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                udp.close().await;
+            });
+            // the PONG for nothing: handled (and ignored) by dispatch, which is then held for 20 ms
+            if tokio::time::timeout(Duration::from_secs(3), test.packet_in(Packet::Pong(v5wire::Pong { req_id: b"x".to_vec(), ..Default::default() }))).await.is_err() {
+                hung += 1;
+            }
+            closer.await.unwrap();
+            test.db.close();
+        }
+        hung
+    };
+    assert_eq!(hung, 0, "{hung} of 40 injections never returned: the read token was lost on close");
 }
