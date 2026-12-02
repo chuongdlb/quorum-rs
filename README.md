@@ -33,24 +33,25 @@ The mechanical pass criteria, the measurement harness and the Go baseline number
 | `trie` (+ clean-cache journal) | `crates/trie` | yes, gaps listed below | 100 tests: Go vectors, TrieTests fixtures, ~510 random Go-vs-Rust scripts, Go interop on LevelDB both ways |
 | `core/vm` | `crates/vm` | yes, gaps listed below | 87 tests: Go vectors, all precompile vectors, 1,321 programs byte-identical to Go `evm --json` traces |
 | `core/state` | `crates/state` | yes, gaps listed below | 40 tests (11 state-sync tests ignored until a trie hook lands); all TestState fixtures without the snapshot layer; head state of a real Go QBFT data directory dumped identically, writes continued in both directions |
-| `core/state/snapshot`, `pruner` | `crates/snapshot` | in progress | not yet reviewed |
-| `core` (state transition, gas pool, genesis so far; block processing, blockchain, tx pool in progress) | `crates/core` | in progress | 40 tests incl. Go's private-transaction ApplyMessage cases; genesis hash and setup match on a real Go data directory |
+| `core/state/snapshot`, `pruner` | `crates/snapshot` | committed; not yet wired into the state layer | 59 tests pass (re-run by the lead); hand-back not yet reviewed |
+| `core` (state transition, genesis, block validation and processing, blockchain, header chain, tx pool, fork id) | `crates/core` | committed; test ports and Go-data checks in progress | 54 tests pass (re-run by the lead); BlockchainTests not run yet; hand-back not yet reviewed |
 | `tests` (fixture runners), `cmd/evm` | `crates/tests`, `bin/evm` | yes except BlockchainTests and the snapshot variants | re-run by the lead: 89,294 fixture leaves, 53,829 pass, 0 fail; per-test outcomes equal to Go for RLP (55), VM (609), Transaction (93), Difficulty (17,882), state tests (35,164; the 35,164 snapshot variants are skipped, BlockchainTests not run); `evm` CLI 83/83 and `t8n` 129/129 cases identical to the Go binary |
 | `cmd/rlpdump` | `bin/rlpdump` | yes | 2,000+ live cases (stdout, stderr, exit code) identical to the Go binary; 537 recorded Go vectors |
-| `consensus` (interfaces, ethash in progress; clique, IBFT, QBFT queued) | `crates/consensus`, `crates/clique`, `crates/istanbul` | no | no |
+| `consensus` (interfaces, ethash), `clique`, `istanbul` (IBFT/QBFT engines and message types; core state machines in progress) | `crates/consensus`, `crates/clique`, `crates/istanbul` | in progress | 25, 9 and 58 tests pass (re-run by the lead); clique verified all 100,150 headers of a Go chain (auditor's run); hand-backs not yet reviewed |
 | `raft` | `crates/raft` | no | no |
 | `p2p` (enode, ENR, NAT, RLPx, discovery v4/v5, DNS discovery, server, dial, Quorum permission files, qlight TLS transport, nodestate, tracker) | `crates/p2p` | yes except `p2p/simulations`; gaps listed below | 227 tests re-run by the lead, incl. live interop with Go `geth`, `bootnode` and `devp2p` (dial both ways, discovery v4/v5, qlight TLS), node database and nodestate records read and written both ways |
-| `eth`, `les`, `light` | `crates/eth` | no | no |
+| `eth` (wire protocol eth/65+66 so far; sync in progress) | `crates/eth` | in progress | no |
 | `rpc` (server, client, HTTP/WS/IPC, subscriptions) | `crates/rpc` | yes, gaps listed below | 102 tests: 182-request replay byte-identical to Go on stream/HTTP/WS; 168 raw requests against a live Go `geth` with 0 mismatches; Rust client against the Go node |
-| `internal/ethapi`, `graphql` | `crates/ethapi` | no | no |
-| `node`, `cmd/*` | `crates/node`, `bin/*` | no | no |
+| `internal/ethapi` (RPC methods, filters) | `crates/ethapi` | in progress | no |
+| `node`, `cmd/geth` | `crates/node`, `bin/geth` | in progress | no |
 | `accounts` (keystore, ABI, bind runtime, external signer, pluggable, usbwallet, scwallet) | `crates/accounts` | yes except the `abigen` generators and the simulated backend; gaps listed below | 131 tests re-run by the lead: Go-dumped ABI vectors + 3,000 random cases, keystore of a real Go node read and written both ways, hardware wallets against scripted transcripts only (never on real devices) |
 | `private` (Tessera, Constellation, qlight proxy), `multitenancy` | `crates/private`, `crates/multitenancy` | yes, gaps listed below | 79 and 9 tests re-run by the lead: requests compared with the Go client against a mock transaction manager, TLS against a Go server, 8,000 random URL/token cases against Go |
-| `permission`, `extension`, `plugin`, `qlight` | matching crates | no | no |
-| `mobile`, `cmd/puppeth`, `cmd/faucet` | — | no | no |
+| `miner`, `raft`, `permission`, `extension`, `qlight` | matching crates | no | no |
+| out of scope (node-level tools and layers, see `PORTING.md`): `abigen`, `clef`/`signer`, `puppeth`, `faucet`, `p2psim`, console, GraphQL, `ethstats`, plugins, `les`/`light`, mobile | — | not planned | — |
 
 ### Known differences from Go in the crates marked "yes"
 
+- Fixed after the first independent audit (`acceptance/AUDIT-1.md`): a list whose last element lacked fields was decoded as a shorter list where Go rejects it; 295,299 inputs now give the same accept/reject decision as Go except 25 declared cases with integers above 256 bits.
 - Go `*big.Int` fields (header, transaction, receipt, chain config) are 256-bit here; larger values fail at decode instead of later. A nil big integer is zero.
 - Go's nil-versus-empty slice distinction is lost (a nil log list serialises as `[]`, Go prints `null`).
 - Private-state receipts are iterated in sorted order; Go's map order is random.
