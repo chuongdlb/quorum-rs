@@ -533,7 +533,7 @@ class Rehearsal:
         self.progress_check(f"after restart-all {label}")
         return h0, t0
 
-    def observe(self, label, frm, minutes, own=None, signatures_t0=None):
+    def observe(self, label, frm, minutes, own=None, signatures_t0=None, own_from=None):
         """run on for `minutes`, then: proposer order of every block since frm, round changes, whose
         turns were lost, the wedge signatures in every log, and the turns of `own` (string order)"""
         t0 = signatures_t0 or time.time()
@@ -549,7 +549,8 @@ class Rehearsal:
         if own is not None:
             _, st = val_orders()
             me = addr(own.i)
-            turns = [(x, ref[x][5], ref[x][4] == me) for x in range(max(frm, 2), h + 1)
+            # own turns from own_from on: the turns that fell while it was held down are lost by design
+            turns = [(x, ref[x][5], ref[x][4] == me) for x in range(max(own_from or frm, 2), h + 1)
                      if x - 1 in ref and ref[x - 1][4] in st and st[(st.index(ref[x - 1][4]) + 1) % len(st)] == me]
             rec["own_turns_string_order"] = {"node": own.name, "impl": own.impl, "turns": len(turns),
                                              "sealed_by_it_round0": sum(1 for _, r, mine in turns if not r and mine), "detail": turns[:20]}
@@ -873,14 +874,16 @@ def stage1(r, then_rolling=False):
     # control: Go -> Go restart of validator-1, production state
     ctl = r.swap(v1, "go", "validator-1 go->go (control)")
     r.res["measure"]["control_go_go"] = ctl
-    ctl_obs = r.observe("production-state: after validator-1 go->go", ctl["head_before"] + 1, OBSERVE_MIN, own=v1)
+    ctl_obs = r.observe("production-state: after validator-1 go->go", ctl["head_before"] + 1, OBSERVE_MIN, own=v1,
+                        own_from=ctl["head_before"] + ctl.get("blocks_committed_while_down", 0) + 1)
     # Go -> Rust
     rec = r.swap(v1, "rust", "validator-1 go->rust")
     r.init_log_check(v1, "rust-on-go-datadir")
     r.authorship_check(v1, (rec["sealed_heights"] or [])[:2] + [rec["head_before"]])
     r.flag_report(v1, "rust-validator-1")
     r.res["measure"]["go_rust"] = rec
-    rs_obs = r.observe("production-state: after validator-1 go->rust", rec["head_before"] + 1, OBSERVE_MIN, own=v1)
+    rs_obs = r.observe("production-state: after validator-1 go->rust", rec["head_before"] + 1, OBSERVE_MIN, own=v1,
+                       own_from=rec["head_before"] + rec.get("blocks_committed_while_down", 0) + 1)
     ot = rs_obs["own_turns_string_order"]
     r.check("rust-rotates-in-string-order", rs_obs["rotation"]["neither"] == 0 and rs_obs["rotation"]["byte"] == 0 and ot["turns"] > 0
             and ot["sealed_by_it_round0"] == ot["turns"] and not rs_obs["wedge_signatures"]
