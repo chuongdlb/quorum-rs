@@ -323,6 +323,35 @@ impl Ethereum {
             }
         }
 
+        // `isLocalBlock` and `shouldPreserve`
+        let etherbase = Arc::new(Mutex::new(config.etherbase.unwrap_or_default()));
+        let is_local_block: IsLocalBlock = {
+            let engine = consensus.engine.clone();
+            let etherbase = etherbase.clone();
+            let locals = config.tx_pool.locals.clone();
+            Arc::new(move |block: &quorum_types::Block| {
+                let author = match engine.author(&block.header()) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        log::warn!("Failed to retrieve block author number={} hash={} err={}", block.number(), block.hash().hex(), e);
+                        return false;
+                    }
+                };
+                // Check whether the given address is etherbase.
+                if author == *etherbase.lock().unwrap() {
+                    return true;
+                }
+                // Check whether the given address is specified by `txpool.local` CLI flag.
+                locals.contains(&author)
+            })
+        };
+        // The reason the self-reorg preserving is disabled for clique is that it can be probable
+        // to introduce a deadlock (see `Ethereum.shouldPreserve`).
+        let should_preserve: quorum_core::blockchain::ShouldPreserve = {
+            let is_local = is_local_block.clone();
+            let clique = consensus.clique.is_some();
+            Arc::new(move |b: &quorum_types::Block| !clique && is_local(b))
+        };
         let cache_config = CacheConfig {
             trie_clean_limit: config.trie_clean_cache,
             trie_clean_journal: node.resolve_path(&config.trie_clean_cache_journal),
@@ -342,7 +371,7 @@ impl Ethereum {
             chain_config.clone(),
             consensus.engine.clone(),
             quorum_vm::Config::default(),
-            None,
+            Some(should_preserve),
             Some(config.tx_lookup_limit),
             Some(qcfg),
         )
@@ -372,27 +401,6 @@ impl Ethereum {
             miner_gas_price: config.miner_gas_price,
         };
         // the miner
-        let etherbase = Arc::new(Mutex::new(config.etherbase.unwrap_or_default()));
-        let is_local_block: IsLocalBlock = {
-            let engine = consensus.engine.clone();
-            let etherbase = etherbase.clone();
-            let locals = config.tx_pool.locals.clone();
-            Arc::new(move |block: &quorum_types::Block| {
-                let author = match engine.author(&block.header()) {
-                    Ok(a) => a,
-                    Err(e) => {
-                        log::warn!("Failed to retrieve block author number={} hash={} err={}", block.number(), block.hash().hex(), e);
-                        return false;
-                    }
-                };
-                // Check whether the given address is etherbase.
-                if author == *etherbase.lock().unwrap() {
-                    return true;
-                }
-                // Check whether the given address is specified by `txpool.local` CLI flag.
-                locals.contains(&author)
-            })
-        };
         let engines = EngineSet {
             engine: consensus.engine.clone(),
             istanbul: consensus.istanbul.clone().map(|b| b as Arc<dyn quorum_consensus::Istanbul>),
@@ -402,7 +410,7 @@ impl Ethereum {
             etherbase: config.etherbase.unwrap_or_default(),
             notify: Vec::new(),
             notify_full: false,
-            extra_data: config.miner_extra_data.clone(),
+            extra_data: make_extra_data(&config.miner_extra_data, blockchain.config().is_quorum),
             gas_floor: config.miner_gas_floor,
             gas_ceil: config.miner_gas_ceil,
             gas_price: config.miner_gas_price,

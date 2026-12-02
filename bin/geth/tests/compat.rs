@@ -246,3 +246,23 @@ fn write_paths_match_go() {
     assert_eq!(v["compared"], 56, "{last}");
     assert_eq!(v["diffs"], serde_json::json!([]), "{}", String::from_utf8_lossy(&out.stderr));
 }
+
+/// `eth_subscribe` (newHeads, logs, newPendingTransactions) of a mining node on a copy of D1
+/// has the same envelope, keys and value shapes as Go's, and the same values for the fields that do
+/// not depend on the time of mining.
+#[test]
+fn subscriptions_match_go() {
+    if skipped("eth_subscribe vs Go") {
+        return;
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/smoke_subscribe.py");
+    let out = Command::new("python3").arg(&script).arg(geth_dir()).output().expect("run python3");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let last = stdout.lines().last().unwrap_or("");
+    let v: serde_json::Value = serde_json::from_str(last).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    assert_eq!(v["diffs"], serde_json::json!([]), "{}", String::from_utf8_lossy(&out.stderr));
+    for k in ["newHeads", "logs", "pending"] {
+        assert!(v["got"][k][0].as_u64().unwrap() > 0 && v["got"][k][1].as_u64().unwrap() > 0, "{k}: {last}");
+    }
+}

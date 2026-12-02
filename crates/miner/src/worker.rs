@@ -251,6 +251,7 @@ impl Worker {
     ) -> Worker {
         let chain = eth.blockchain();
         let pool = eth.tx_pool();
+        let initial_extra = config.extra_data.clone();
         let shared = Arc::new(Shared {
             config,
             chain_config: chain_config.clone(),
@@ -261,7 +262,9 @@ impl Worker {
             hooks: RwLock::new(Hooks::default()),
             pending_logs_feed: Feed::new(),
             mined_feed: Feed::new(),
-            mu: Mutex::new((Address::default(), Vec::new())),
+            // the extra data is set before the first work is made (Go sets it right after `New`,
+            // which races with the first commit)
+            mu: Mutex::new((Address::default(), initial_extra)),
             snapshot_block: Mutex::new(None),
             running: AtomicBool::new(false),
             new_txs: AtomicI32::new(0),
