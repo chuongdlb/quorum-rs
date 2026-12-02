@@ -6,7 +6,7 @@
 //! usage: datadir_check --id D2-qbft-full-snap [--archives DIR] [--compat DIR] [--genesis FILE]
 //!                      [--work DIR] [--phases A,B,C,D]
 //!
-//! Engines: the headers' seals are NOT verified (`PassThroughEngine`); only block execution,
+//! Engines: phases A-C use the datadir's real engine (clique, istanbul backend, ethash full faker for raft: header and seal verification included); phase D, whose blocks are made here without a sealing key, uses the PassThroughEngine; only block execution,
 //! block validation and the chain database are checked.
 
 use quorum_common::{Address, Hash, U256};
@@ -94,8 +94,16 @@ fn start_ptm(compat: &Path, store: &Path, log: &Path, mps: bool) -> PtmProcess {
     child
 }
 
-fn open_chain(db: &Arc<dyn Database>, config: ChainConfig, snapshot: bool, engine_kind: &str) -> Arc<BlockChain> {
-    let engine: Arc<PassThroughEngine> = Arc::new(if engine_kind == "raft" { PassThroughEngine::with_finalizer(quorum_consensus::ethash::Ethash::new_faker() as Arc<dyn quorum_consensus::Engine>) } else { PassThroughEngine::default() });
+/// `real`: the engine of the datadir (header and seal verification on); otherwise the pass-through
+/// engine, used only to continue a chain with blocks this tool makes without a sealing key (phase D).
+fn open_chain(db: &Arc<dyn Database>, config: ChainConfig, snapshot: bool, engine_kind: &str, real: bool) -> Arc<BlockChain> {
+    let engine: Arc<dyn quorum_consensus::Engine> = if real {
+        quorum_tests::engines::real_engine(engine_kind, &config, db)
+    } else if engine_kind == "raft" {
+        Arc::new(PassThroughEngine::with_finalizer(quorum_consensus::ethash::Ethash::new_faker() as Arc<dyn quorum_consensus::Engine>))
+    } else {
+        quorum_tests::engines::pass_through()
+    };
     let mut cache = CacheConfig::default();
     if !snapshot {
         cache.snapshot_limit = 0;
@@ -152,7 +160,7 @@ fn main() {
     println!("{id}: genesis {:?}, stored chain config read ok (istanbul={:?}, qbft={:?})", res.hash, config.istanbul.is_some(), config.qbft.is_some());
 
     // ---- Phase A: open, read ----
-    let chain = open_chain(&db, config.clone(), true, engine_kind);
+    let mut chain = open_chain(&db, config.clone(), true, engine_kind, true);
     if phases.contains('A') {
         let head = chain.current_block();
         rep.check(head.number_u64() == head_expected, format!("A: head number {} != {}", head.number_u64(), head_expected));
@@ -168,7 +176,7 @@ fn main() {
         let mem = rawdb::new_memory_database();
         let gres = setup_genesis_block(&mem, Some(&mut genesis.clone()));
         rep.check(gres.err.is_none() && gres.hash == chain.genesis().hash(), "B: genesis json hash equals the datadir genesis");
-        let fresh = open_chain(&mem, gres.config.clone(), true, engine_kind);
+        let fresh = open_chain(&mem, gres.config.clone(), true, engine_kind, true);
         let t = std::time::Instant::now();
         let mut ok = true;
         for chunk in src_blocks.chunks(32) {
@@ -220,6 +228,10 @@ fn main() {
     }
     // ---- Phase D: extend the chain with the Rust code, so that the Go node can reopen it ----
     if phases.contains('D') {
+        // the blocks of phase D are made here without a sealing key: continue on a chain with the
+        // pass-through engine (phases A-C ran with the real engine and its seal verification)
+        chain.stop();
+        chain = open_chain(&db, config.clone(), true, engine_kind, false);
         phase_d(&chain, &db, &config, engine_kind, &dir, &mut rep);
     }
     // ---- Phase E: the transaction pool reloads the Go journal (transactions.rlp) ----

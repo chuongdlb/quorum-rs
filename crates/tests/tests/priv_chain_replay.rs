@@ -18,13 +18,12 @@
 //!
 //! Only `set_p` (through `initialise_connection`) is used to configure the PTM: it installs the
 //! precompile's fetcher itself (audit 2, H-1); this test never installs the hook separately.
-//! `PassThroughEngine` accepts every seal (the QBFT seals are not what is tested here).
+//! The real Istanbul (QBFT) engine verifies the headers and committed seals of every block.
 
 use quorum_core::blockchain::{BlockChain, CacheConfig};
 use quorum_core::config::QuorumChainConfig;
 use quorum_core::genesis::{setup_genesis_block, Genesis};
 use quorum_ethdb::{rawdb, Database};
-use quorum_tests::passthrough::PassThroughEngine;
 use quorum_types::Block;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -180,7 +179,7 @@ fn pmt_chain_matches_go_as_party_and_non_party() {
         assert!(setup.err.is_none(), "{:?}", setup.err);
         let config = Arc::new(setup.config.clone());
         let cache = CacheConfig { trie_dirty_disabled: true, preimages: true, snapshot_limit: 256, ..Default::default() };
-        let bc = BlockChain::new(db.clone(), Some(cache), config, Arc::new(PassThroughEngine::default()), Default::default(), None, Some(2_350_000), Some(QuorumChainConfig::new(false, false, false, false))).expect("blockchain");
+        let bc = BlockChain::new(db.clone(), Some(cache), config, quorum_tests::engines::real_engine("qbft", &setup.config, &db), Default::default(), None, Some(2_350_000), Some(QuorumChainConfig::new(false, false, false, false))).expect("blockchain");
         for chunk in blocks.chunks(16) {
             let (n, res) = bc.insert_chain(chunk);
             assert!(res.is_ok(), "node {i}: block {} rejected: {res:?}", chunk[n.min(chunk.len() - 1)].number_u64());

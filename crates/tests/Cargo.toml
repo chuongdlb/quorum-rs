@@ -18,6 +18,8 @@ quorum-consensus = { path = "../consensus" }
 quorum-rpc = { path = "../rpc" }
 quorum-private = { path = "../private" }
 quorum-trie = { path = "../trie" }
+quorum-clique = { path = "../clique" }
+quorum-istanbul = { path = "../istanbul" }
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true

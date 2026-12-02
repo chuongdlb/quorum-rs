@@ -1,8 +1,9 @@
 //! Block-import micro-benchmark, the Rust side of `geth --datadir D import chain.rlp`
 //! (cmd/utils.ImportChain): a fresh LevelDB database with the genesis block, the blocks of an RLP
 //! file inserted in batches of 2500 with full validation (state execution, receipts, root checks,
-//! rawdb writes), then the chain is stopped (state flush). Header seals are NOT verified
-//! (PassThroughEngine), whereas Go verifies the clique seal of every block.
+//! rawdb writes), then the chain is stopped (state flush). The datadir's real engine verifies the
+//! headers and seals of every block, as Go does (`--engine pass` selects the pass-through engine
+//! for comparison).
 //!
 //! usage: import_bench --datadir DIR --genesis FILE --chain FILE [--engine clique|raft]
 
@@ -32,7 +33,9 @@ fn main() {
     let mut genesis = Genesis::from_json(&std::fs::read(arg(&args, "--genesis")).unwrap()).expect("genesis");
     let res = setup_genesis_block(&db, Some(&mut genesis));
     assert!(res.err.is_none(), "genesis: {:?}", res.err);
-    let chain = BlockChain::new(db.clone(), Some(CacheConfig::default()), Arc::new(res.config.clone()), Arc::new(PassThroughEngine::default()), VmConfig::default(), None, None, Some(QuorumChainConfig::default())).expect("blockchain");
+    let engine_kind = args.iter().position(|a| a == "--engine").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "clique".to_string());
+    let engine: Arc<dyn quorum_consensus::Engine> = if engine_kind == "pass" { Arc::new(PassThroughEngine::default()) } else { quorum_tests::engines::real_engine(&engine_kind, &res.config, &db) };
+    let chain = BlockChain::new(db.clone(), Some(CacheConfig { trie_clean_no_prefetch: args.iter().any(|a| a == "--no-prefetch"), ..CacheConfig::default() }), Arc::new(res.config.clone()), engine, VmConfig::default(), None, None, Some(QuorumChainConfig::default())).expect("blockchain");
 
     let data = std::fs::read(arg(&args, "--chain")).unwrap();
     let mut buf: &[u8] = &data;

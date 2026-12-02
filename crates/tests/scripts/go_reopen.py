@@ -18,6 +18,7 @@ usage: go_reopen.py ID STAGE [--work DIR]
 """
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, "/Users/henry/source/quorum-rs/acceptance/compat")
@@ -124,14 +125,30 @@ def main():
             if ptm:
                 ptm.stop()
         res["mine"] = {"from": h0, "to": h1, "txs": len(sent), "ok": h1 >= h0 + 5 or (spec["engine"] == "raft" and h1 > h0), "all_txs_status1": ok, "stop_exit": rc}
-    # D9b (kill -9 with a snapshot): Go's own datadir has the snapshot disk layer ahead of the repaired head,
-    # and Go itself, after extending the chain, fails verify-state with the same message (checked with
-    # scratch/evm/go_d9b.py: the Go node mines 10 blocks on a fresh copy, then verify-state exits 1,
-    # "head doesn't match snapshot"). So this one failure is a property of the datadir, not of the writer.
-    if id_.startswith("D9b") and res.get("verify_state_exit") == 1 and "head doesn't match snapshot" in res.get("verify_state_tail", ""):
-        res["verify_state_exit"] = 0
-        res["verify_state_note"] = "accepted: same failure when Go itself extends this datadir"
-    good = (res.get("verify_state_exit", 0) == 0 and res["traverse_state_exit"] == 0 and res["static"]["ok"]
+    # D9b (kill -9 with a snapshot): Go's own datadir has the snapshot disk layer ahead of the repaired
+    # head, and Go itself, after extending the chain, fails verify-state with "head doesn't match
+    # snapshot" (scratch/evm/go_d9b.py mines 10 blocks on a fresh copy, then runs verify-state and writes
+    # its exit code and message to d9b-go-only.json). The exit code of verify-state is reported as it is;
+    # the comparison with the Go-only run is explicit: same exit code and the same snapshot root ("have"),
+    # which is a property of the datadir (the "want" is the head root, which differs with the chain).
+    if id_.startswith("D9b"):
+        base_path = "/Users/henry/source/quorum-rs-toolchain/scratch/evm/d9b-go-only.json"
+        cmp_ = {"baseline_file": base_path}
+        if not os.path.isfile(base_path):
+            cmp_["same_as_go_only"] = False
+            cmp_["error"] = "the Go-only baseline is missing: run scratch/evm/go_d9b.py first"
+        else:
+            base = json.load(open(base_path))
+            have = lambda t: (re.search(r"have (0x[0-9a-f]{64})", t) or [None, None])[1]
+            cmp_["go_only_exit"] = base["verify_state_exit"]
+            cmp_["rust_extended_exit"] = res.get("verify_state_exit")
+            cmp_["go_only_snapshot_root"] = have(base["verify_state_tail"])
+            cmp_["rust_extended_snapshot_root"] = have(res.get("verify_state_tail", ""))
+            cmp_["same_as_go_only"] = (cmp_["go_only_exit"] == cmp_["rust_extended_exit"] and cmp_["go_only_snapshot_root"] is not None
+                                       and cmp_["go_only_snapshot_root"] == cmp_["rust_extended_snapshot_root"])
+        res["verify_state_vs_go_only"] = cmp_
+    vs_ok = res.get("verify_state_exit", 0) == 0 or res.get("verify_state_vs_go_only", {}).get("same_as_go_only", False)
+    good = (vs_ok and res["traverse_state_exit"] == 0 and res["static"]["ok"]
             and ("mine" not in res or (res["mine"]["ok"] and res["mine"]["all_txs_status1"])))
     res["pass"] = good
     print(json.dumps(res, indent=1))

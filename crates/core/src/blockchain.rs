@@ -227,6 +227,17 @@ pub type TerminateInsert = Arc<dyn Fn(&Hash, u64) -> bool + Send + Sync>;
 /// `setPrivateState`: function to check extension and set private state
 pub type SetPrivateState = Arc<dyn Fn(&[Log], &StateDb, &PrivateStateIdentifier) + Send + Sync>;
 
+/// A follow-up block for the prefetch worker.
+struct PrefetchJob {
+    followup: Arc<Block>,
+    root: Hash,
+    interrupt: Arc<AtomicU32>,
+}
+
+/// The follow-up block is only prefetched when the previous block took at least this long to
+/// process (see `insert_chain_locked`).
+const PREFETCH_MIN_PROCESS: Duration = Duration::from_millis(10);
+
 /// BlockChain represents the canonical chain given a database with a genesis block. The
 /// Blockchain manages chain imports, reverts, chain reorganisations.
 ///
@@ -251,6 +262,11 @@ pub struct BlockChain {
     triegc: Mutex<TrieGc>,
     /// Accumulates canonical block processing for trie dumping
     gcproc: Mutex<Duration>,
+    /// Sender of the long-lived follow-up block prefetch worker (started on first use)
+    prefetch_tx: Mutex<Option<std::sync::mpsc::Sender<PrefetchJob>>>,
+    /// How long the main path took to process the previous block (microseconds); decides whether a
+    /// follow-up prefetch has any latency to hide
+    last_proc_micros: AtomicU64,
 
     /// txLookupLimit is the maximum number of blocks from head whose tx indices are reserved:
     ///  * 0:   means no limit and regenerate any missing indexes
@@ -380,6 +396,8 @@ impl BlockChain {
             snaps: RwLock::new(None),
             triegc: Mutex::new(BinaryHeap::new()),
             gcproc: Mutex::new(Duration::ZERO),
+            prefetch_tx: Mutex::new(None),
+            last_proc_micros: AtomicU64::new(0),
             tx_lookup_limit: AtomicU64::new(0),
             hc,
             rm_logs_feed: Feed::new(),
@@ -1721,7 +1739,7 @@ impl BlockChain {
     pub fn write_block_with_state(&self, block: &Arc<Block>, receipts: &[Receipt], logs: &[Log], state: &StateDb, ps_manager: &dyn PrivateStateRepository, emit_head_event: bool) -> Result<WriteStatus, Error> {
         let _g = self.chainmu.write().unwrap();
 
-        self.write_block_with_state_locked(block, receipts, logs, state, ps_manager, emit_head_event)
+        self.write_block_with_state_locked(block, receipts, logs, state, ps_manager, emit_head_event, None)
     }
 
     /// QUORUM
@@ -1749,7 +1767,10 @@ impl BlockChain {
 
     /// writeBlockWithState writes the block and all associated state to the database, but is
     /// expects the chain mutex to be held.
-    fn write_block_with_state_locked(&self, block: &Arc<Block>, receipts: &[Receipt], logs: &[Log], state: &StateDb, ps_manager: &dyn PrivateStateRepository, emit_head_event: bool) -> Result<WriteStatus, Error> {
+    /// `private_receipts`: when given, the private bloom of the block is written in the same batch as
+    /// the block (Go writes it with a second database write right after; the stored result is the
+    /// same, the batch saves a write and cannot be torn by a crash).
+    fn write_block_with_state_locked(&self, block: &Arc<Block>, receipts: &[Receipt], logs: &[Log], state: &StateDb, ps_manager: &dyn PrivateStateRepository, emit_head_event: bool, private_receipts: Option<&[Receipt]>) -> Result<WriteStatus, Error> {
         let _wg = WgGuard::new(&self.wg);
 
         // Calculate the total difficulty of the block
@@ -1771,6 +1792,12 @@ impl BlockChain {
         rawdb::write_block(&*block_batch, block);
         rawdb::write_receipts(&*block_batch, &block.hash(), block.number_u64(), receipts);
         rawdb::write_preimages(&*block_batch, &state.preimages());
+        if let Some(private_receipts) = private_receipts {
+            // Quorum
+            if let Err(e) = rawdb::write_private_block_bloom(&*block_batch, block.number_u64(), private_receipts) {
+                return Err(Error::Other(e.to_string()));
+            }
+        }
         if let Err(e) = block_batch.write() {
             crate::headerchain::crit("Failed to write block into disk", &e.to_string());
         }
@@ -2206,14 +2233,14 @@ impl BlockChain {
                 let (followup, ferr) = it.peek();
                 if let (Some(followup), None) = (followup, ferr) {
                     // Quorum
-                    // (the state objects are single threaded handles: the thread opens its own
-                    // throwaway state at the same root, which is what Go's copy amounts to)
-                    let (bc, root, interrupt) = (self.clone(), parent.root, followup_interrupt.clone());
-                    let spawned = std::thread::Builder::new().name("block-prefetch".into()).spawn(move || {
-                        bc.prefetch_followup(&followup, root, &interrupt);
-                    });
-                    if let Err(e) = spawned {
-                        log::warn!("Unable to start the block prefetcher err={}", e);
+                    // Go prefetches to hide disk latency at the price of CPU (the follow-up block is
+                    // executed twice). Here it is only started when it can pay off: the follow-up has
+                    // transactions to execute and the previous block took long enough to process
+                    // (PREFETCH_MIN_PROCESS) that state loading dominated it. A chain whose state is in
+                    // memory processes blocks in well under that, and the prefetch would only
+                    // duplicate the work of the main path.
+                    if !followup.transactions().is_empty() && self.last_proc_micros.load(Ordering::Relaxed) >= PREFETCH_MIN_PROCESS.as_micros() as u64 {
+                        self.start_prefetch(followup, parent.root, followup_interrupt.clone());
                     }
                     // End Quorum
                 }
@@ -2238,20 +2265,17 @@ impl BlockChain {
 
             let all_receipts = private_state_repo.merge_receipts(&receipts, &private_receipts);
             let proctime = start.elapsed();
+            self.last_proc_micros.store(proctime.as_micros() as u64, Ordering::Relaxed);
 
             // Write the block to the chain and get the status.
-            let status = self.write_block_with_state_locked(&cur, &all_receipts, &logs, &statedb, &*private_state_repo, false);
+            let status = self.write_block_with_state_locked(&cur, &all_receipts, &logs, &statedb, &*private_state_repo, false, Some(&private_receipts));
             followup_interrupt.store(1, Ordering::SeqCst);
             let status = match status {
                 Ok(s) => s,
                 Err(e) => return (it.index(), Err(e)),
             };
 
-            // Quorum
-            if let Err(e) = rawdb::write_private_block_bloom(&*self.db, cur.number_u64(), &private_receipts) {
-                return (it.index(), Err(Error::Other(e.to_string())));
-            }
-            // End Quorum
+            // (the private bloom of the block went into the batch of write_block_with_state_locked)
 
             match status {
                 WriteStatus::CanonStatTy => {
@@ -2326,6 +2350,38 @@ impl BlockChain {
     }
 
     /// The body of Go's follow-up prefetch goroutine.
+    /// Hands the follow-up block to the prefetch worker (one long-lived thread, started on first
+    /// use; it holds the chain weakly and ends when the chain is dropped).
+    fn start_prefetch(self: &Arc<Self>, followup: Arc<Block>, root: Hash, interrupt: Arc<AtomicU32>) {
+        let mut guard = self.prefetch_tx.lock().unwrap();
+        if guard.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel::<PrefetchJob>();
+            let weak = Arc::downgrade(self);
+            let spawned = std::thread::Builder::new().name("block-prefetch".into()).spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    // a job whose block was processed before the worker got to it is already interrupted
+                    if job.interrupt.load(Ordering::SeqCst) == 1 {
+                        continue;
+                    }
+                    match weak.upgrade() {
+                        Some(bc) => bc.prefetch_followup(&job.followup, job.root, &job.interrupt),
+                        None => return,
+                    }
+                }
+            });
+            match spawned {
+                Ok(_) => *guard = Some(tx),
+                Err(e) => {
+                    log::warn!("Unable to start the block prefetcher err={}", e);
+                    return;
+                }
+            }
+        }
+        if let Some(tx) = guard.as_ref() {
+            let _ = tx.send(PrefetchJob { followup, root, interrupt });
+        }
+    }
+
     fn prefetch_followup(self: &Arc<Self>, followup: &Arc<Block>, parent_root: Hash, interrupt: &Arc<AtomicU32>) {
         let throwaway = match StateDb::new_with_snaps(parent_root, self.state_cache.clone(), self.snaps()) {
             Ok(s) => Rc::new(s),

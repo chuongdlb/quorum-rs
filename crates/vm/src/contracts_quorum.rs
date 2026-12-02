@@ -103,7 +103,10 @@ impl QuorumPrecompiledContract for PrivacyMarker {
 
         let tx = match fetch_private_transaction(current_tx.data()) {
             // Failed to retrieve inner transaction from private transaction manager
-            Err(_) => return Ok(Vec::new()),
+            Err(e) => {
+                log::error!("Failed to retrieve inner transaction from private transaction manager err={e} hash={:?}", current_tx.hash());
+                return Ok(Vec::new());
+            }
             // Not a participant, skipping execution
             Ok(None) => return Ok(Vec::new()),
             Ok(Some(tx)) => tx,

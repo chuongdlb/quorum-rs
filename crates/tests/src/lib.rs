@@ -4,6 +4,7 @@
 
 pub mod block_test_util;
 pub mod difficulty_test_util;
+pub mod engines;
 pub mod init;
 pub mod matcher;
 pub mod passthrough;
