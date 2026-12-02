@@ -843,6 +843,18 @@ impl Database {
         self.inner.write().unwrap().dirties.remove(hash);
     }
 
+    /// Removes and returns a node of the dirty cache (tests only: Go tests take `db.dirties[h]`
+    /// and later re-insert it).
+    #[cfg(test)]
+    pub(crate) fn test_take_dirty(&self, hash: &Hash) -> Option<CachedNode> {
+        self.inner.write().unwrap().dirties.remove(hash)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_put_dirty(&self, hash: Hash, node: CachedNode) {
+        self.inner.write().unwrap().dirties.insert(hash, node);
+    }
+
     #[cfg(test)]
     pub(crate) fn test_dirty_len(&self) -> usize {
         self.inner.read().unwrap().dirties.len()
