@@ -76,7 +76,24 @@ pub fn oracle_bin() -> Option<&'static Path> {
         }
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/oracle");
         let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("raft-go-oracle");
-        let st = go_env(Command::new("go").args(["build", "-o"]).arg(&out).arg(".").current_dir(&src))
+        // `go build -overlay`: replace only the draw of the randomized election timeout in
+        // etcd raft/raft.go with a seedable function (the pinned module is not modified)
+        let raft_dir = Path::new(GOPATH).join("pkg/mod/github.com/!consensys/etcd@v3.3.13-quorum197+incompatible/raft");
+        let orig = std::fs::read_to_string(raft_dir.join("raft.go")).expect("etcd raft/raft.go not in the Go module cache");
+        let needle = "r.randomizedElectionTimeout = r.electionTimeout + globalRand.Intn(r.electionTimeout)";
+        assert!(orig.contains(needle), "etcd raft.go does not contain the expected timeout draw");
+        let ov = Path::new(env!("CARGO_TARGET_TMPDIR")).join("raft-go-overlay");
+        std::fs::create_dir_all(&ov).unwrap();
+        // the helper is appended to raft.go (it needs no new imports)
+        let helper = std::fs::read_to_string(src.join("overlay_seeded.go.txt")).unwrap();
+        let helper_body = helper.split_once("package raft\n").expect("overlay helper").1;
+        let patched = orig.replace(needle, "r.randomizedElectionTimeout = r.electionTimeout + seededTimeout(r)");
+        let patched = format!("{}\n{}", patched, helper_body);
+        std::fs::write(ov.join("raft.go"), patched).unwrap();
+        let json = format!("{{\"Replace\":{{\"{}\":\"{}\"}}}}", raft_dir.join("raft.go").display(), ov.join("raft.go").display());
+        let ovj = ov.join("overlay.json");
+        std::fs::write(&ovj, json).unwrap();
+        let st = go_env(Command::new("go").args(["build", "-o"]).arg(&out).arg("-overlay").arg(&ovj).arg(".").current_dir(&src))
             .output()
             .expect("go toolchain not found (set QUORUM_NO_GO_ORACLE=1 to skip the Go oracle tests)");
         assert!(st.status.success(), "building the Go oracle failed:\n{}", String::from_utf8_lossy(&st.stderr));

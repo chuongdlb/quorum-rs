@@ -291,6 +291,14 @@ func runSim(in *bufio.Scanner, out *bufio.Writer) {
 			cc := raftpb.ConfChange{Type: t, NodeID: a(3), Context: []byte(fmt.Sprintf("ctx%d", a(3)))}
 			err := s.nodes[a(1)].rn.ProposeConfChange(cc)
 			fmt.Fprintf(out, "E %v\n", err)
+		case "seed":
+			raft.SeededTimeoutSeed = u64(f[1])
+		case "tickall":
+			for k := uint64(0); k < a(1); k++ {
+				for _, id := range s.ids() {
+					s.nodes[id].rn.Tick()
+				}
+			}
 		case "tickleaders":
 			for k := uint64(0); k < a(1); k++ {
 				for _, id := range s.ids() {

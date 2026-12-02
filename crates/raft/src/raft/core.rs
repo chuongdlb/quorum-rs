@@ -88,6 +88,10 @@ pub struct Config {
     pub read_only_option: ReadOnlyOption,
     /// Disables proposal forwarding from followers to the leader.
     pub disable_proposal_forwarding: bool,
+    /// Test hook: when set, the randomized election timeout is drawn from a deterministic
+    /// function of (seed, id, term, last log index) instead of the random source, so a timer
+    /// driven scenario can be replayed against Go (see `tests/raft_sim.rs`).
+    pub timeout_seed: Option<u64>,
 }
 
 impl Config {
@@ -106,6 +110,7 @@ impl Config {
             pre_vote: false,
             read_only_option: ReadOnlyOption::Safe,
             disable_proposal_forwarding: false,
+            timeout_seed: None,
         }
     }
 
@@ -210,6 +215,7 @@ pub struct Raft {
     /// randomizedElectionTimeout is a random number between [electionTimeout, 2*electionTimeout-1]
     pub randomized_election_timeout: usize,
     pub disable_proposal_forwarding: bool,
+    timeout_seed: Option<u64>,
     tick: Tick,
     step: StepFn,
 }
@@ -266,6 +272,7 @@ impl Raft {
             election_timeout: c.election_tick,
             randomized_election_timeout: 0,
             disable_proposal_forwarding: c.disable_proposal_forwarding,
+            timeout_seed: c.timeout_seed,
             tick: Tick::Election,
             step: StepFn::Follower,
         };
@@ -1389,7 +1396,22 @@ impl Raft {
     }
 
     fn reset_randomized_election_timeout(&mut self) {
-        self.randomized_election_timeout = self.election_timeout + rand_intn(self.election_timeout);
+        let n = match self.timeout_seed {
+            None => rand_intn(self.election_timeout),
+            Some(seed) => {
+                // mirrors the Go overlay used by the differential oracle (tests/oracle/overlay)
+                let x = seed
+                    ^ self.id.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                    ^ self.term.wrapping_mul(0xbf58_476d_1ce4_e5b9)
+                    ^ self.raft_log.last_index().wrapping_mul(0x94d0_49bb_1331_11eb);
+                let mut z = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                z ^= z >> 31;
+                (z % self.election_timeout as u64) as usize
+            }
+        };
+        self.randomized_election_timeout = self.election_timeout + n;
     }
 
     /// `checkQuorumActive` returns true if the quorum is active from the view of the local

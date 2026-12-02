@@ -1,5 +1,11 @@
-//! Unit tests ported from etcd raft (log_test.go, log_unstable_test.go, storage_test.go,
-//! progress_test.go) against the Rust port.
+//! Unit tests for the log, unstable, storage and progress code, modelled on etcd raft's
+//! log_test.go, log_unstable_test.go, storage_test.go and progress_test.go.
+//!
+//! NOT a verbatim port: the Go module cache of the toolchain (GOPROXY=off) holds the pinned
+//! Consensys etcd v3.3.13-quorum197 module zip with every `_test.go` file stripped (checked:
+//! `unzip -l` lists 0 test files, and no other etcd copy is cached), so these cases were
+//! written from knowledge of the upstream tests. The behaviour evidence for the state machine
+//! is the Go differential in raft_sim.rs, which runs the real etcd code.
 
 use quorum_raft::pb::{ConfState, Entry, HardState, Snapshot, SnapshotMetadata};
 use quorum_raft::raft::log::RaftLog;

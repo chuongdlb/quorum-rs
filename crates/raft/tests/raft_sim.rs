@@ -56,6 +56,7 @@ struct Sim {
     pv: bool,
     maxsize: u64,
     maxinfl: usize,
+    seed: Option<u64>,
     out: String,
 }
 
@@ -66,6 +67,7 @@ impl Sim {
         c.max_inflight_msgs = self.maxinfl;
         c.check_quorum = self.cq;
         c.pre_vote = self.pv;
+        c.timeout_seed = self.seed;
         c
     }
 
@@ -281,6 +283,14 @@ impl Sim {
                     let r = self.nodes.get_mut(&a(1)).unwrap().rn.propose_conf_change(&cc);
                     writeln!(self.out, "E {}", e_str(r)).unwrap();
                 }
+                "seed" => self.seed = Some(a(1)),
+                "tickall" => {
+                    for _ in 0..a(1) {
+                        for n in self.nodes.values_mut() {
+                            n.rn.tick();
+                        }
+                    }
+                }
                 "tickleaders" => {
                     for _ in 0..a(1) {
                         for n in self.nodes.values_mut() {
@@ -349,7 +359,10 @@ fn e_str(r: Result<(), quorum_raft::raft::RaftError>) -> String {
 
 fn rust_trace(script: &str) -> String {
     let mut sim = Sim::default();
+    quiet_panics();
+    SILENT.with(|c| c.set(true));
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sim.run(script)));
+    SILENT.with(|c| c.set(false));
     if r.is_err() {
         sim.out.push_str("PANIC\n");
     }
@@ -370,14 +383,26 @@ fn go_trace(script: &str) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+thread_local! {
+    static SILENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Panics inside a simulated scenario are expected (the Go code panics identically); every other
+/// panic is reported normally.
 fn quiet_panics() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
-    ONCE.call_once(|| std::panic::set_hook(Box::new(|_| {})));
+    ONCE.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |i| {
+            if !SILENT.with(|c| c.get()) {
+                prev(i)
+            }
+        }));
+    });
 }
 
 fn compare(name: &str, script: &str) -> String {
-    quiet_panics();
     let r = rust_trace(script);
     let g = go_trace(script);
     if r != g {
@@ -385,7 +410,6 @@ fn compare(name: &str, script: &str) -> String {
         for i in 0..rl.len().max(gl.len()) {
             if rl.get(i) != gl.get(i) {
                 let lo = i.saturating_sub(6);
-                let _ = std::panic::take_hook();
                 panic!(
                     "{}: traces differ at line {}\n--- context (go)\n{}\n--- go:   {:?}\n--- rust: {:?}\n--- script:\n{}",
                     name,
@@ -421,6 +445,7 @@ fn gen_script(seed: u64, ops: usize) -> String {
     let maxsize = [0u64, 40, 120, 4096][r.below(4) as usize];
     let maxinfl = [1usize, 2, 4, 256][r.below(4) as usize];
     let mut s = String::new();
+    writeln!(s, "seed {}", 1 + r.below(1 << 40)).unwrap();
     writeln!(s, "new {} {} {} {} {}", n0, r.below(2), r.below(2), maxsize, maxinfl).unwrap();
     writeln!(s, "run").unwrap();
     let mut live: Vec<u64> = (1..=n0).collect();
@@ -436,7 +461,8 @@ fn gen_script(seed: u64, ops: usize) -> String {
             }
             25..=34 => writeln!(s, "run").unwrap(),
             35..=39 => writeln!(s, "step").unwrap(),
-            40..=47 => writeln!(s, "tickleaders {}", 1 + r.below(12)).unwrap(),
+            40..=44 => writeln!(s, "tickleaders {}", 1 + r.below(12)).unwrap(),
+            45..=47 => writeln!(s, "tickall {}", 1 + r.below(25)).unwrap(),
             48..=53 => {
                 // only members of the initial configuration can campaign without a nil self
                 // progress (a node that has not applied its own AddNode entry panics in Go too)
@@ -521,6 +547,24 @@ fn handwritten_election_and_replication_matches_go() {
         "membership",
         "new 3 0 0 4096 256\nrun\ncampaign 1\nrun\naddnode 4\nconf 1 learner 4\nrun\naddnode 5\nconf 1 add 5\nrun\nconf 1 add 4\nrun\nconf 1 remove 2\nrun\ntransfer 1 3\nrun\ntickleaders 2\nrun\n",
     );
+}
+
+#[test]
+fn timer_driven_elections_match_go() {
+    if no_go_oracle() {
+        return;
+    }
+    // followers time out and campaign (seeded randomized election timeouts, via the Go overlay)
+    compare(
+        "timer-election",
+        "seed 7\nnew 3 0 0 4096 256\nrun\ntickall 30\nrun\npropose 1 10\npropose 2 10\npropose 3 10\nrun\ntickall 40\nrun\nisolate 1\ntickall 40\nrun\nheal 1\ntickall 5\nrun\n",
+    );
+    compare(
+        "timer-election-prevote-cq",
+        "seed 99\nnew 5 1 1 4096 256\nrun\ntickall 40\nrun\npropose 1 10\nrun\nisolate 2\nisolate 3\ntickall 60\nrun\nheal 2\nheal 3\ntickall 30\nrun\n",
+    );
+    let r = rust_trace("seed 7\nnew 3 0 0 4096 256\nrun\ntickall 30\nrun\n");
+    assert!(r.contains(" lead=") && r.lines().filter(|l| l.starts_with("S ")).any(|l| !l.contains("lead=0")), "an election happened:\n{}", r);
 }
 
 #[test]
