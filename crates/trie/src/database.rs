@@ -90,7 +90,46 @@ pub(crate) struct CachedNode {
     flush_next: u32,
 }
 
+/// The children of a node collected without a heap allocation in the usual case (a full node
+/// has at most 16 hash references; embedded nodes and external children spill to the heap).
+pub(crate) struct Kids {
+    inline: [Hash; 16],
+    n: usize,
+    spill: Vec<Hash>,
+}
+
+impl Kids {
+    fn new() -> Kids {
+        Kids { inline: [Hash::ZERO; 16], n: 0, spill: Vec::new() }
+    }
+    fn push(&mut self, h: Hash) {
+        if self.n < 16 {
+            self.inline[self.n] = h;
+            self.n += 1;
+        } else {
+            self.spill.push(h);
+        }
+    }
+    fn iter(&self) -> impl Iterator<Item = Hash> + '_ {
+        self.inline[..self.n].iter().copied().chain(self.spill.iter().copied())
+    }
+}
+
 impl CachedNode {
+    /// Go `cachedNode.forChilds` (collected into a [`Kids`]).
+    fn children_kids(&self) -> Kids {
+        let mut out = Kids::new();
+        if let Some(c) = &self.children {
+            for k in c.keys() {
+                out.push(*k);
+            }
+        }
+        if !self.blob.is_empty() {
+            gather_children(&self.blob, &mut |h| out.push(h));
+        }
+        out
+    }
+
     /// Go `cachedNode.forChilds`: invokes the callback for all the tracked children of this node,
     /// both the implicit ones from inside the node as well as the explicit ones from outside.
     fn children_list(&self) -> Vec<Hash> {
@@ -290,7 +329,7 @@ impl Database {
             }
         });
         let esize = entry.size;
-        let idx = g.dirties.insert_idx(hash, entry);
+        let idx = g.dirties.insert_new(hash, entry);
         // Update the flush-list endpoints
         if g.oldest == NIL {
             g.oldest = idx;
@@ -495,8 +534,8 @@ impl Database {
         if node.parents == 0 {
             Self::unlink(g, cidx);
             // Dereference all children and delete the node
-            let kids = g.dirties.at(cidx).children_list();
-            for hash in kids {
+            let kids = g.dirties.at(cidx).children_kids();
+            for hash in kids.iter() {
                 Self::dereference_inner(g, hash, child, Some(cidx));
             }
             let node = g.dirties.remove_at(cidx);

@@ -142,6 +142,12 @@ impl Dirties {
             self.slot_mut(i).node = Some(node);
             return i;
         }
+        self.insert_new(h, node)
+    }
+
+    /// Inserts a node whose hash is known to be absent (the caller just looked it up).
+    pub fn insert_new(&mut self, h: Hash, node: CachedNode) -> u32 {
+        debug_assert!(self.find(&h).is_none());
         let idx = self.alloc_slot();
         {
             let s = self.slot_mut(idx);
