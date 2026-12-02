@@ -142,6 +142,17 @@ pub fn new_peer(id: ID, name: &str, caps: Vec<Cap>) -> Arc<Peer> {
     Arc::new(peer)
 }
 
+/// Like [`new_peer`] for an existing node (e.g. one that has a public key, which `new_peer`'s
+/// null-signed node does not). Not in Go, where tests build such peers through a full server.
+pub fn new_peer_with_node(node: crate::enode::Node, name: &str, caps: Vec<Cap>) -> Arc<Peer> {
+    let mut conn = Conn::new(Addr::Pipe, Addr::Pipe, None, node, 0);
+    conn.caps = caps;
+    conn.name = name.to_string();
+    let peer = Peer::from_conn(Arc::new(conn), &[]);
+    peer.closed.fire(); // ensures Disconnect doesn't block
+    Arc::new(peer)
+}
+
 /// Go `NewPeerPipe`: returns a peer for testing purposes. The message pipe given as the last
 /// parameter is closed when Disconnect is called on the peer.
 pub fn new_peer_pipe(id: ID, name: &str, caps: Vec<Cap>, pipe: Arc<crate::message::MsgPipeRW>) -> Arc<Peer> {

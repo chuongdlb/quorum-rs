@@ -154,7 +154,7 @@ async fn handle_message(backend: &Arc<dyn Backend>, peer: &Arc<Peer>) -> Result<
     // Track the amount of time it takes to serve the request and run the handler
     let start = quorum_metrics::enabled().then(std::time::Instant::now);
     let code = msg.code;
-    let r = dispatch(backend, peer, msg).await;
+    let r = dispatch(backend, peer, msg, peer.version() >= ETH66).await;
     if let Some(start) = start {
         let name = format!("p2p/handle/{}/{}/{:#04x}", PROTOCOL_NAME, peer.version(), code);
         quorum_p2p::metrics::histogram(&name).update(start.elapsed().as_micros() as i64);
@@ -162,8 +162,17 @@ async fn handle_message(backend: &Arc<dyn Backend>, peer: &Arc<Peer>) -> Result<
     r
 }
 
-async fn dispatch(backend: &Arc<dyn Backend>, peer: &Arc<Peer>, msg: Msg) -> Result<()> {
-    let eth66 = peer.version() >= ETH66;
+/// Go `ETH_65_FULL_SYNC[msg.Code]`: the handler table of the legacy (`eth/65` style, no request
+/// ids) messages that Quorum's legacy sub-protocols (istanbul/64, istanbul/99) fall through to.
+/// `None` when the table has no handler for the message code.
+pub async fn handle_eth65(backend: &Arc<dyn Backend>, peer: &Arc<Peer>, msg: Msg) -> Option<Result<()>> {
+    match msg.code {
+        GET_BLOCK_HEADERS_MSG | BLOCK_HEADERS_MSG | GET_BLOCK_BODIES_MSG | BLOCK_BODIES_MSG | GET_NODE_DATA_MSG | NODE_DATA_MSG | GET_RECEIPTS_MSG | RECEIPTS_MSG | NEW_BLOCK_HASHES_MSG | NEW_BLOCK_MSG | TRANSACTIONS_MSG | NEW_POOLED_TRANSACTION_HASHES_MSG | GET_POOLED_TRANSACTIONS_MSG | POOLED_TRANSACTIONS_MSG => Some(dispatch(backend, peer, msg, false).await),
+        _ => None,
+    }
+}
+
+async fn dispatch(backend: &Arc<dyn Backend>, peer: &Arc<Peer>, msg: Msg, eth66: bool) -> Result<()> {
     match (msg.code, eth66) {
         (GET_BLOCK_HEADERS_MSG, false) => handlers::handle_get_block_headers(backend, &msg, peer).await,
         (GET_BLOCK_HEADERS_MSG, true) => handlers::handle_get_block_headers66(backend, &msg, peer).await,

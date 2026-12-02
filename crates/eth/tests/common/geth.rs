@@ -203,6 +203,24 @@ impl Drop for Geth {
     }
 }
 
+/// Waits until Go's block number reaches `target`. It fails only when the block number stops
+/// advancing for `stall` (a slow machine is fine as long as Go makes progress); the hard
+/// deadlines of the test body and of the watchdog still bound the total time.
+pub async fn wait_go_block(go: &Geth, target: u64, stall: Duration) {
+    let mut best = go.block_number();
+    let mut last_progress = std::time::Instant::now();
+    while best < target {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let n = go.block_number();
+        if n > best {
+            best = n;
+            last_progress = std::time::Instant::now();
+        } else {
+            assert!(last_progress.elapsed() < stall, "Go stalled at block {best} of {target} for {stall:?}; Go log tail:\n{}", go.log().lines().rev().take(25).collect::<Vec<_>>().join("\n"));
+        }
+    }
+}
+
 /// Runs a live-interop test body on its own runtime. A failing body must not hang the test
 /// binary: after the body ends (or panics) the runtime is shut down with a timeout, abandoning
 /// blocking tasks of an un-stopped p2p server, and the panic is then propagated.

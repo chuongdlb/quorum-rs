@@ -131,11 +131,7 @@ fn d1_go_full_syncs_from_rust() {
             assert_eq!(go.rpc("admin_addPeer", json!([srv.self_node().url_v4()])), json!(true));
             // the freezer boundary (10,122) is crossed
             let target = 12_000u64;
-            let deadline = std::time::Instant::now() + Duration::from_secs(90);
-            while go.block_number() < target {
-                assert!(std::time::Instant::now() < deadline, "Go reached block {} of {target} in 90 s; Go log tail:\n{}", go.block_number(), go.log().lines().rev().take(25).collect::<Vec<_>>().join("\n"));
-                tokio::time::sleep(Duration::from_millis(250)).await;
-            }
+            wait_go_block(&go, target, Duration::from_secs(30)).await;
             let n = go.block_number();
             for k in [1u64, 5_000, 10_121, 10_122, 10_123, n] {
                 let gb = go_block(&go, k);

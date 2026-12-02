@@ -18,6 +18,8 @@ quorum-snapshot = { path = "../snapshot" }
 quorum-ethdb = { path = "../ethdb" }
 quorum-state = { path = "../state" }
 quorum-consensus = { path = "../consensus" }
+quorum-istanbul = { path = "../istanbul" }
+quorum-crypto = { path = "../crypto" }
 getrandom = "0.3"
 hex.workspace = true
 serde_json.workspace = true
@@ -25,4 +27,4 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "sy
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
-quorum-crypto = { path = "../crypto" }
+quorum-clique = { path = "../clique" }
