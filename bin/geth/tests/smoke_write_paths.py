@@ -51,6 +51,12 @@ def run(geth, tag):
         q("eth_getRawTransactionByHash", [h])
         q("eth_getUncleCountByBlockNumber", ["0x2"]); q("eth_getUncleByBlockNumberAndIndex", ["0x2", "0x0"])
         q("eth_getHeaderByHash", ["0x" + "11"*32]); q("eth_getProof", [to, ["0x0"], "0x3"])
+        blk = q("eth_getBlockByNumber", ["0x6", False])
+        for th in (blk or {}).get("transactions", [])[:2]:
+            q("debug_traceTransaction", [th])
+            q("debug_traceTransaction", [th, {"disableStack": True, "disableStorage": True}])
+            q("debug_traceTransaction", [th, {"disableMemory": False, "disableReturnData": True}])
+        q("debug_traceTransaction", ["0x" + "22"*32]); q("debug_traceTransaction", [h])
         q("eth_getTransactionByBlockNumberAndIndex", ["0x5", "0x0"]); q("eth_getRawTransactionByBlockNumberAndIndex", ["0x5", "0x0"])
     finally:
         n.stop()
@@ -62,7 +68,7 @@ def norm(x):
     t = json.dumps(x, sort_keys=True)
     t = re.sub(r"smoke-(go|rs)", "smoke-X", t)
     ids = {}
-    t = re.sub(r"0x[0-9a-f]{31,32}\b", lambda m: "ID", t)
+    t = re.sub(r"0x[0-9a-f]{20,32}\b", lambda m: "ID", t)
     return t
 for x, y in zip(a, b):
     if norm(x) != norm(y):

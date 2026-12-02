@@ -13,7 +13,9 @@ const GEN: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/input
 
 fn skipped(what: &str) -> bool {
     if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
-        eprintln!("SKIPPED {what}: QUORUM_NO_GO_ORACLE=1 (the Go oracle and the datadir archives are not used)");
+        // written to the real stderr so that it shows even though the test harness captures `eprintln!`
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "SKIPPED {what}: QUORUM_NO_GO_ORACLE=1 (the Go oracle and the datadir archives are not used)");
         return true;
     }
     false
@@ -31,7 +33,7 @@ fn replay(id: &str) {
     let out = Command::new("python3").arg(&driver).args(["--id", id, "--candidate"]).arg(geth_dir()).output().expect("run python3");
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "compat replay {id} failed (exit {:?}):\n{stdout}\n{}", out.status.code(), String::from_utf8_lossy(&out.stderr));
-    // the only answer that may differ is debug_traceTransaction (tracers are not part of this crate)
+    // every answer is compared (admin_nodeInfo `protocols` excepted, see the driver), including debug_traceTransaction
     assert!(stdout.contains("\"pass\": true"), "{stdout}");
 }
 
@@ -104,10 +106,25 @@ fn init_matches_go() {
         assert!(ro.status.success(), "rust init: {}", String::from_utf8_lossy(&ro.stderr));
         let go = Command::new(GO_GETH).arg("--datadir").arg(&o).arg("init").arg(&genesis).env("PRIVATE_CONFIG", "ignore").output().unwrap();
         assert!(go.status.success(), "go init: {}", String::from_utf8_lossy(&go.stderr));
-        let hash = |b: &[u8]| String::from_utf8_lossy(b).lines().find(|l| l.contains("Successfully wrote genesis state") && l.contains("chaindata")).map(|l| l.split("hash=").nth(1).unwrap_or("").trim().replace("0x", "")).unwrap_or_default();
-        let (rh, oh) = (hash(&ro.stderr), hash(&go.stdout).to_string() + &hash(&go.stderr));
-        assert!(!rh.is_empty() && oh.starts_with(&rh[..6]), "{g}: genesis hash rust {rh} go {oh}");
-        assert_eq!(inspect(&r), inspect(&o), "{g}: db inspect differs");
+        // the log line prints the (shortened) genesis hash: `hash=1a2629..824f5b`
+        let hash = |b: &[u8]| String::from_utf8_lossy(b).lines().find(|l| l.contains("Successfully wrote genesis state") && l.contains("chaindata")).and_then(|l| l.split("hash=").nth(1)).map(|h| h.split_whitespace().next().unwrap_or("").to_string()).unwrap_or_default();
+        let (rh, oh) = (hash(&ro.stderr), hash(&go.stderr));
+        // Go prints the terminal string (`1a2629..824f5b`), Rust the full hash
+        let full = rh.trim_start_matches("0x");
+        assert!(full.len() == 64 && oh == format!("{}..{}", &full[..6], &full[58..]), "{g}: genesis hash rust {rh:?} go {oh:?}");
+        let (ri, oi) = (inspect(&r), inspect(&o));
+        assert!(ri.lines().count() > 5, "{g}: db inspect printed no table: {ri:?}");
+        assert_eq!(ri, oi, "{g}: db inspect differs");
+        // Go opens the chain the Rust init wrote and serves the same bytes as from its own init
+        let (re, oe) = (tmp("re").with_extension("rlp"), tmp("oe").with_extension("rlp"));
+        for (dir, out) in [(&r, &re), (&o, &oe)] {
+            let e = Command::new(GO_GETH).arg("--datadir").arg(dir).args(["--ipcdisable", "export"]).arg(out).env("PRIVATE_CONFIG", "ignore").output().unwrap();
+            assert!(e.status.success(), "{g}: go export: {}", String::from_utf8_lossy(&e.stderr));
+        }
+        assert!(std::fs::metadata(&re).map(|m| m.len() > 0).unwrap_or(false), "{g}: empty export");
+        assert_eq!(sha(&re), sha(&oe), "{g}: Go exports a different chain from the Rust-initialised datadir");
+        let _ = std::fs::remove_file(&re);
+        let _ = std::fs::remove_file(&oe);
         let _ = std::fs::remove_dir_all(&r);
         let _ = std::fs::remove_dir_all(&o);
     }
@@ -227,6 +244,6 @@ fn write_paths_match_go_except_pending() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let last = stdout.lines().last().unwrap_or("");
     let v: serde_json::Value = serde_json::from_str(last).unwrap_or_else(|e| panic!("{e}: {stdout}"));
-    assert_eq!(v["compared"], 47, "{last}");
+    assert_eq!(v["compared"], 56, "{last}");
     assert_eq!(v["diffs"], serde_json::json!(["eth_call", "eth_createAccessList", "eth_estimateGas", "eth_fillTransaction", "eth_getBalance", "eth_getBlockByNumber"]), "{}", String::from_utf8_lossy(&out.stderr));
 }

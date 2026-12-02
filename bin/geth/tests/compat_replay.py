@@ -18,9 +18,9 @@ sys.path.insert(0, COMPAT)
 import check  # noqa: E402
 from lib import ARCHIVES, GO, PTM, GethProc, extract, run, sha256_file  # noqa: E402
 
-# methods that belong to other crates of the port and are reported, not counted:
-# debug_traceTransaction (tracers: evm agent), admin_nodeInfo "protocols" (the eth/snap/istanbul
-# protocol handlers: networking agent)
+# Answers excused from the comparison: none. (The `protocols` of admin_nodeInfo are normalised
+# below, and counted in the output, because the eth/snap/istanbul protocol handlers are not
+# registered by this node.)
 OTHER_OWNERS = ()
 
 
