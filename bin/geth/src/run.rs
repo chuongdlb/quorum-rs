@@ -7,7 +7,18 @@ use crate::flags::{Cli, Command, Flags};
 use quorum_node::Node;
 use std::sync::Arc;
 
+/// Go `utils.Fatalf`: the message goes to stdout and to stderr, to stderr alone when both are the
+/// same file.
 pub fn fatal(msg: impl std::fmt::Display) -> ! {
+    use std::io::Write;
+    let same = unsafe {
+        let (mut a, mut b): (libc::stat, libc::stat) = (std::mem::zeroed(), std::mem::zeroed());
+        libc::fstat(1, &mut a) == 0 && libc::fstat(2, &mut b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino
+    };
+    if !same {
+        let _ = writeln!(std::io::stdout(), "Fatal: {msg}");
+        let _ = std::io::stdout().flush();
+    }
     eprintln!("Fatal: {msg}");
     std::process::exit(1)
 }
@@ -97,10 +108,30 @@ pub fn run(cli: Cli) -> i32 {
         return 1;
     }
     match &cli.command {
-        Some(Command::Init { genesis }) => cmds::init_genesis(&cli.flags, genesis),
+        Some(Command::Init { args }) => {
+            // Go `initGenesis`: `ctx.Args().First()`; further arguments are ignored
+            match args.first() {
+                Some(p) if !p.is_empty() => cmds::init_genesis(&cli.flags, p),
+                _ => fatal("Must supply path to genesis JSON file"),
+            }
+        }
         Some(Command::Account { cmd }) => cmds::account(&cli.flags, cmd),
-        Some(Command::Import { files }) => cmds::import_chain(&cli.flags, files),
-        Some(Command::Export { file, first, last }) => cmds::export_chain(&cli.flags, file, *first, *last),
+        Some(Command::Import { args }) => cmds::import_chain(&cli.flags, args),
+        Some(Command::Export { args }) => {
+            // Go `exportChain`: fewer than three arguments export everything to the first
+            let Some(file) = args.first() else { fatal("This command requires an argument.") };
+            if args.len() < 3 {
+                cmds::export_chain(&cli.flags, file, None, None)
+            } else {
+                let first = args[1].parse::<i64>();
+                let last = args[2].parse::<i64>();
+                let (Ok(first), Ok(last)) = (first, last) else { fatal("Export error in parsing parameters: block number not an integer\n") };
+                if first < 0 || last < 0 {
+                    fatal("Export error: block number must be greater than 0\n");
+                }
+                cmds::export_chain(&cli.flags, file, Some(first as u64), Some(last as u64))
+            }
+        }
         Some(Command::Version) => cmds::version(),
         Some(Command::Dumpconfig) => cmds::dumpconfig(&cli.flags),
         Some(Command::Removedb) => cmds::removedb(&cli.flags),

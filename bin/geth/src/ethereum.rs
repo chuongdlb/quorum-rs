@@ -525,7 +525,12 @@ impl Ethereum {
             .with_pending(Arc::new(MinerPending {
                 miner: miner.clone(),
                 consensus_feed: if config.raft_mode { Some(consensus_service_pending_logs_feed.clone()) } else { None },
-            }));
+            }))
+            // Quorum `EthAPIBackend.SendTx`: `pcore.ValidateNodeForTxn(b.nodeId, signedTx.From())`
+            .with_send_tx_check({
+                let node_id = quorum_p2p::enode::pubkey_to_id_v4(&node.get_node_key().public_key());
+                Arc::new(move |from: &Address| crate::permission_service::core().validate_node_for_txn(&node_id, from))
+            });
 
         // the protocol manager (Go `newHandler`) and its protocols
         let mut handler = None;
@@ -560,7 +565,8 @@ impl Ethereum {
                 consensus_algorithm: algo,
                 quorum_protocol: Some(consensus.engine.protocol()),
                 mined_blocks: Some(miner.subscribe_mined_blocks()),
-                sync_status_hook: None,
+                // Quorum `core.SetSyncStatus()` of the downloader (permission)
+                sync_status_hook: Some(Arc::new(|| crate::permission_service::core().set_sync_status())),
             })
             .map_err(|e| format!("Failed to create the protocol manager: {e}"))?;
             // Go `Ethereum.Protocols`: snap is served when the snapshot cache is on

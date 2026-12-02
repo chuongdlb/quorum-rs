@@ -3178,20 +3178,20 @@ impl InsertStats {
 
             // Assemble the log context and send it to the logger
             let mut ctx = format!(
-                "blocks={} txs={} mgas={} elapsed={} mgasps={} number={} hash={:x}",
+                "blocks={} txs={} mgas={:.3} elapsed={} mgasps={:.3} number={} hash={}",
                 self.processed,
                 txs,
                 self.used_gas as f64 / 1_000_000.0,
                 PrettyDuration(elapsed.into()),
                 self.used_gas as f64 * 1000.0 / elapsed.as_nanos().max(1) as f64,
                 end.number_u64(),
-                end.hash()
+                end.hash().terminal_string()
             );
             let age = unix_now().saturating_sub(end.time());
             if age > 60 {
                 ctx.push_str(&format!(" age={}", pretty_age_string(Duration::from_secs(age).into())));
             }
-            ctx.push_str(&format!(" dirty={}", StorageSize(dirty)));
+            ctx.push_str(&format!(" dirty={}", StorageSize(dirty).terminal_string()));
 
             if self.queued > 0 {
                 ctx.push_str(&format!(" queued={}", self.queued));

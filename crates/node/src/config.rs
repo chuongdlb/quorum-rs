@@ -360,7 +360,7 @@ impl Config {
     pub fn is_permission_enabled(&self) -> bool {
         let full = Path::new(&self.data_dir).join(PERMISSION_MODEL_CONFIG);
         if let Err(e) = std::fs::metadata(&full) {
-            log::warn!("{} file is missing. Smart-contract-based permission service will be disabled error={}", PERMISSION_MODEL_CONFIG, crate::errors::go_io_error(&e));
+            log::warn!("{} file is missing. Smart-contract-based permission service will be disabled error={}", PERMISSION_MODEL_CONFIG, format!("stat {}: {}", full.display(), crate::errors::go_io_error(&e)));
             return false;
         }
         true

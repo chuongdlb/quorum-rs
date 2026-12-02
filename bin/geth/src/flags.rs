@@ -18,7 +18,7 @@ pub enum Command {
     /// Bootstrap and initialize a new genesis block
     Init {
         /// path of the genesis json file
-        genesis: String,
+        args: Vec<String>,
     },
     /// Manage accounts
     Account {
@@ -28,13 +28,12 @@ pub enum Command {
     /// Import a blockchain file
     Import {
         /// RLP blockchain files
-        files: Vec<String>,
+        args: Vec<String>,
     },
     /// Export blockchain into file
     Export {
-        file: String,
-        first: Option<u64>,
-        last: Option<u64>,
+        /// `<filename> [<blockNumFirst> <blockNumLast>]`
+        args: Vec<String>,
     },
     /// Print version numbers
     Version,
@@ -51,7 +50,7 @@ pub enum AccountCmd {
     /// Create a new account
     New,
     /// Import a private key into a new account
-    Import { keyfile: String },
+    Import { args: Vec<String> },
 }
 
 #[derive(Args, Debug, Default, Clone)]

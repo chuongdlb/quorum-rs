@@ -178,6 +178,16 @@ struct Shared {
     mu: Mutex<(Address, Vec<u8>)>,
     /// `snapshotMu` protects the block snapshot
     snapshot_block: Mutex<Option<Arc<Block>>>,
+    /// The public state of the snapshot and copies of the private states of the PSIs in
+    /// `snapshot_psis`, taken with it. Go's `pending` copies `w.snapshotState` under `snapshotMu`
+    /// and never waits for the worker; here the private state repository belongs to the worker
+    /// thread, so the snapshot keeps the copies for the PSIs asked for. This matters: the
+    /// transaction pool validates a transaction with the permission service, which makes an
+    /// `eth_call` at `pending` while the pool lock is held, and the worker loop may be waiting for
+    /// that lock.
+    snapshot_state: Mutex<Option<(StateDb, HashMap<String, StateDb>)>>,
+    /// the PSIs of which `pending` was asked for (the default one is always taken)
+    snapshot_psis: Mutex<std::collections::HashSet<String>>,
 
     // atomic status counters
     running: AtomicBool, // The indicator whether the consensus engine is running or not.
@@ -209,6 +219,11 @@ pub struct Worker {
     subs: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
     /// false when the worker was created for a raft chain, where no loops run
     active: bool,
+}
+
+thread_local! {
+    /// set on the thread of the worker loop
+    static IN_WORKER_LOOP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The state that only the worker thread touches.
@@ -257,6 +272,8 @@ impl Worker {
             // which races with the first commit)
             mu: Mutex::new((Address::default(), initial_extra)),
             snapshot_block: Mutex::new(None),
+            snapshot_state: Mutex::new(None),
+            snapshot_psis: Mutex::new(std::iter::once(PrivateStateIdentifier::default().0).collect()),
             running: AtomicBool::new(false),
             new_txs: AtomicI32::new(0),
             noempty: AtomicBool::new(false),
@@ -409,6 +426,26 @@ impl Worker {
     /// `pending` returns the pending state and corresponding block.
     pub fn pending(&self, psi: &PrivateStateIdentifier) -> Option<(Arc<Block>, Rc<StateDb>, Rc<StateDb>)> {
         if !self.active {
+            return None;
+        }
+        {
+            let snap = self.shared.snapshot_state.lock().unwrap();
+            if let Some((state, privs)) = snap.as_ref() {
+                if let Some(p) = privs.get(&psi.0) {
+                    let block = self.shared.snapshot_block.lock().unwrap().clone()?;
+                    return Some((block, Rc::new(state.copy()), Rc::new(p.copy())));
+                }
+            }
+        }
+        // Go: `if w.snapshotState == nil { return nil, nil, nil }`
+        if self.shared.snapshot_state.lock().unwrap().is_none() {
+            return None;
+        }
+        // the first request of a PSI goes through the worker; its snapshots keep the PSI from now on
+        self.shared.snapshot_psis.lock().unwrap().insert(psi.0.clone());
+        // the worker thread itself (the state processor's permission check does an `eth_call` at
+        // `pending` while a block is being built) cannot wait for its own loop
+        if IN_WORKER_LOOP.with(|f| f.get()) {
             return None;
         }
         let (tx, rx) = channel();
@@ -650,6 +687,7 @@ impl WorkerCore {
     /// `mainLoop` is a standalone goroutine to regenerate the sealing task based on the
     /// received event (and, here, `resultLoop`).
     fn main_loop(&mut self, rx: Receiver<Msg>) {
+        IN_WORKER_LOOP.with(|f| f.set(true));
         loop {
             let msg = match rx.recv() {
                 Ok(m) => m,
@@ -939,6 +977,13 @@ impl WorkerCore {
         h.gas_used = env.used_gas.get();
         let block = Block::new(&h, &env.txs, &uncles, &env.receipts, &mut quorum_trie::StackTrie::new(None));
         self.snapshot_state = Some(env.state.copy());
+        let mut privs = HashMap::new();
+        for psi in self.shared.snapshot_psis.lock().unwrap().iter() {
+            if let Ok(p) = env.private_state_repo.state_psi(&PrivateStateIdentifier(psi.clone())) {
+                privs.insert(psi.clone(), p.copy());
+            }
+        }
+        *self.shared.snapshot_state.lock().unwrap() = Some((env.state.copy(), privs));
         *self.shared.snapshot_block.lock().unwrap() = Some(Arc::new(block));
     }
 

@@ -460,10 +460,10 @@ pub struct SetupResult {
 }
 
 fn log_info(msg: &str) {
-    eprintln!("INFO  {msg}");
+    log::info!("{msg}");
 }
 fn log_warn(msg: &str) {
-    eprintln!("WARN  {msg}");
+    log::warn!("{msg}");
 }
 
 /// SetupGenesisBlock writes or updates the genesis block in db.

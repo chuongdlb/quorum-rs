@@ -136,7 +136,12 @@ pub struct ChainBackend {
     pending: Option<Arc<dyn PendingProvider>>,
     downloader: Arc<dyn Downloader>,
     gpo: Oracle,
+    /// Quorum `pcore.ValidateNodeForTxn(b.nodeId, signedTx.From())` of `SendTx` (permissioned networks)
+    send_tx_check: Option<SendTxCheck>,
 }
+
+/// The check of `SendTx`: whether the sender of a transaction may send from this node.
+pub type SendTxCheck = Arc<dyn Fn(&Address) -> bool + Send + Sync>;
 
 impl ChainBackend {
     pub fn new(chain: Arc<BlockChain>, db: Arc<dyn Database>, am: Arc<Manager>, cfg: ChainBackendConfig) -> ChainBackend {
@@ -145,7 +150,7 @@ impl ChainBackend {
             gpo.default = Some(cfg.miner_gas_price);
         }
         let gpo = Oracle::new(Arc::new(OracleAdapter(chain.clone())), gpo);
-        ChainBackend { chain, db, am, cfg, pool: None, pending: None, downloader: Arc::new(NoDownloader), gpo }
+        ChainBackend { chain, db, am, cfg, pool: None, pending: None, downloader: Arc::new(NoDownloader), gpo, send_tx_check: None }
     }
 
     pub fn with_tx_pool(mut self, pool: Arc<dyn TxPool>) -> Self {
@@ -155,6 +160,13 @@ impl ChainBackend {
 
     pub fn with_pending(mut self, p: Arc<dyn PendingProvider>) -> Self {
         self.pending = Some(p);
+        self
+    }
+
+    /// Quorum: validation for the node has to happen in `SendTx` and cannot be done as a part of
+    /// the pool's validation, as that happens on every node.
+    pub fn with_send_tx_check(mut self, f: SendTxCheck) -> Self {
+        self.send_tx_check = Some(f);
         self
     }
 
@@ -406,6 +418,12 @@ impl Backend for ChainBackend {
 
     /// `SendTx`
     fn send_tx(&self, _ctx: &CallContext, signed_tx: &Arc<Transaction>) -> Result<(), ApiError> {
+        // Quorum: validation for the node has to happen here
+        if let Some(check) = &self.send_tx_check {
+            if !check(&signed_tx.from()) {
+                return Err(err("cannot send transaction from this node"));
+            }
+        }
         match &self.pool {
             Some(p) => p.add_local(signed_tx.clone()).map_err(err),
             None => Err(err("transaction pool is not available")),

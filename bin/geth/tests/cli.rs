@@ -127,10 +127,11 @@ fn flags_of_missing_features_are_refused() {
         set_eth_config(&cli.flags, &mut cfg.eth).unwrap();
         (cli, cfg)
     };
+    // --permissioned and --exitwhensynced are ported (bin/geth/src/permission_service.rs,
+    // `spawn_exit_when_synced`), so they are no longer refused
     for args in [vec!["--permissioned"], vec!["--exitwhensynced"]] {
         let (cli, cfg) = cfg_of(&args);
-        let e = refuse_unported_flags(&cli.flags, &cfg).expect_err(&format!("{args:?} must be refused"));
-        assert!(e.contains("not supported"), "{args:?}: {e}");
+        assert!(refuse_unported_flags(&cli.flags, &cfg).is_ok(), "{args:?} must not be refused");
     }
     // raft is ported: its flags and a raft node's datadir are no longer refused, only
     // --exitwhensynced with --raft has Go's own message
@@ -145,4 +146,37 @@ fn flags_of_missing_features_are_refused() {
     let (cli, cfg) = cfg_of(&["--datadir", d.to_str().unwrap()]);
     assert!(refuse_unported_flags(&cli.flags, &cfg).is_ok());
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Go `geth()`: `--raft --exitwhensynced` is fatal after the raft service was registered and before the node
+/// starts (so a raft node that has its peers list and is otherwise valid ends with Go's own text, exit 1).
+#[test]
+fn raft_with_exitwhensynced_is_fatal_after_the_raft_service_registration() {
+    let key = "b71c71a67e1177ad4e901695e1b4b9ee17ae16c6668d313eac2f96dbcda3f291";
+    let pubkey = quorum_crypto::hex_to_ecdsa(key).unwrap().public_key();
+    let id = hex::encode(&quorum_crypto::from_ecdsa_pub(&pubkey)[1..]);
+    let dir = std::env::temp_dir().join(format!("quorum-geth-raft-xws-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("static-nodes.json"), format!("[\"enode://{id}@127.0.0.1:30303?discport=0&raftport=50401\"]")).unwrap();
+    let run = |extra: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_geth"))
+            .args(["--datadir", dir.to_str().unwrap(), "--nodekeyhex", key, "--raft", "--port", "0", "--nodiscover", "--ipcdisable", "--nat", "none"])
+            .args(extra)
+            .env("PRIVATE_CONFIG", "ignore")
+            .output()
+            .unwrap()
+    };
+    let out = run(&["--exitwhensynced"]);
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("Fatal: raft consensus does not support --exitwhensynced"), "{stderr}");
+    assert!(stdout.contains("Fatal: raft consensus does not support --exitwhensynced"), "{stdout}");
+    // a raft node without the peers list: the raft service fails first, with its own message
+    let _ = std::fs::remove_file(dir.join("static-nodes.json"));
+    let out = run(&["--exitwhensynced"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr.contains("Raft-based consensus requires either"), "{stderr}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
