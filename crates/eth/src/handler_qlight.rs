@@ -6,7 +6,43 @@
 //! [`Handler::new_qlight_server`]. The pieces of a role that Go leaves nil are simply never
 //! started.
 //!
-//! Differences to Go:
+//! # Wiring for the node (what `eth/backend.go` and `cmd/geth/config.go` do)
+//!
+//! **Client (`--qlight.client`, full sync only, no mining)**
+//! 1. `cache = quorum_qlight::ClientCache::new(db, caching_proxy)` where `caching_proxy` is an
+//!    `Arc<quorum_private::qlightptm::CachingProxyTxManager>`; install the same object as the
+//!    private transaction manager (`quorum_private::set_p(Some(..))`) and give it the RPC client
+//!    of `--qlight.client.serverNodeRPC` (`set_rpc_client_caller`), with `.with_psi(psi)` and, when
+//!    the token is enabled, `.with_http_credentials(..)` backed by `TokenHolder::http_credentials_provider`.
+//! 2. `chain.set_private_state_root_hash_validator(Some(cache.clone()))`.
+//! 3. `tokens = quorum_qlight::TokenHolder::new(psi)` + `set_current_token(value)` when
+//!    `--qlight.client.token.enabled` (otherwise pass `None`; the `client-security-plugin`
+//!    strategy is not supported).
+//! 4. `h = Handler::new_qlight_client(config, QLightClientConfig { psi, private_client_cache: cache, token_holder })`,
+//!    then `h.start_qlight_client()`. The protocols of the p2p server are
+//!    `h.qlight_client_protocols(dns_iterator)` (not `Handler::protocols`).
+//! 5. p2p server: `max_peers = 1`, no listener, `static_nodes = [serverNode]`, `new_transport =
+//!    qlight_transport::new_qlight_client_transport`; with `--qlight.tls` call
+//!    `qlight_transport::set_qlight_tls_config(Some(quorum_qlight::new_tls_config(&TlsConfig { ca_cert_file_name, cert_file_name, key_file_name, server_name: <IP of serverNode>, cipher_suites, .. })?.into_p2p()))`
+//!    before the server starts.
+//! 6. RPC namespace `qlight` (version 1.0, private) only with token enabled and management
+//!    `external`: `quorum_qlight::PrivateQLightApi::new(h.qlight_peer_updater(), Some(rpc_client)).service()`.
+//! 7. Stop: `h.stop().await`, then the p2p server.
+//!
+//! **Server (`--qlight.server`)**: the node runs its normal [`Handler`] as usual, plus
+//! 1. `qh = Handler::new_qlight_server(config, QLightServerConfig { auth_provider: quorum_qlight::new_auth_provider(psm, Some(auth_manager_provider)), private_block_data_resolver: quorum_qlight::new_private_block_data_resolver(psm, ptm) })`
+//!    with the same chain, pool and database as the main handler;
+//! 2. `qh.start_qlight_server(qlight_max_peers).await` (also initializes the auth provider);
+//! 3. a second p2p server (its own port, `--qlight.server.p2p.maxpeers`, netrestrict, optional
+//!    permissioning via `set_is_node_permissioned`) with `protocols = qh.qlight_server_protocols(dns_iterator)`
+//!    and `new_transport = qlight_transport::new_qlight_server_transport`; with `--qlight.tls`
+//!    `set_qlight_tls_config(Some(new_tls_config(&TlsConfig { cert_file_name, key_file_name, client_ca_cert_file_name, client_auth, cipher_suites, .. })?.into_p2p()))`;
+//! 4. stop order (Go `Ethereum.Stop`): `qh.stop().await`, the qlight p2p server, then the main
+//!    handler and the main p2p server.
+//!
+//! The TLS configuration is a process-wide setting (as in Go), a node is either client or server.
+//!
+//! # Differences to Go:
 //! * the client unregisters its peer (peer set, downloader, transaction fetcher) when the
 //!   connection ends. Go's `defer h.removePeer(peer.ID())` only requests a disconnection, so the
 //!   peer stays in the set and, with `maxPeers = 1`, the client can never connect to its server

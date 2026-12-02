@@ -8,6 +8,12 @@
 //! * [`api`]: the `qlight` RPC namespace of the client;
 //! * [`config`]: the TLS configuration of the qlight P2P transport and RPC client.
 //!
+//! The wiring of a node (client and server, stop order) is described in the module documentation
+//! of `quorum_eth::handler_qlight`; the pieces of this crate it uses are [`ClientCache`] (client
+//! cache and private state root validator), [`TokenHolder`], [`PrivateQLightApi`],
+//! [`new_tls_config`] (TLS for the p2p transport and the RPC client), [`new_private_block_data_resolver`]
+//! and [`new_auth_provider`] (server).
+//!
 //! Not ported (plugin system, out of scope per PORTING.md): the token manager plugin
 //! (`client-security-plugin`, `ReloadPlugin`) of the token holder.
 

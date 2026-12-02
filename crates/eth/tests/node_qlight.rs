@@ -101,7 +101,7 @@ fn rust_qlight_client_follows_go_server() {
             let db = quorum_ethdb::rawdb::new_memory_database();
             let cache = client_cache(db.clone());
             let qenode = enode_with_port(&go.enode_url(), qport);
-            let rs = start_rust_qlight_client(&genesis_file, NETWORK, "quorum-rs-qclient", &qenode, "private", "", cache.clone(), Some(cache.clone() as Arc<dyn quorum_qlight::PrivateStateRootHashValidator>), Some(db)).await;
+            let rs = start_rust_qlight_client(&genesis_file, NETWORK, "quorum-rs-qclient", &qenode, "private", "", cache.clone(), Some(cache.clone() as Arc<dyn quorum_qlight::PrivateStateRootHashValidator>), Some(db), None).await;
             wait_rust_block(&rs, before, Duration::from_secs(60), || tail(&go)).await;
             assert_eq!(rs.hash_at(before), hash_of(&go.rpc("eth_getBlockByNumber", json!([format!("{before:#x}"), false]))["hash"]), "synced head hash");
 
@@ -157,7 +157,7 @@ fn go_qlight_client_follows_rust_server() {
             let rs_key = quorum_crypto::generate_key();
             let rs_addr = quorum_crypto::pubkey_to_address(&rs_key.public_key());
             let (genesis_file, _root) = genesis(&rs_addr);
-            let rs = Arc::new(start_rust_qlight_server(&genesis_file, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(AllowAll), Arc::new(NoPrivateData)).await);
+            let rs = Arc::new(start_rust_qlight_server(&genesis_file, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(AllowAll), Arc::new(NoPrivateData), None).await);
 
             // one transaction per block, i is in block i + 1
             let send = {
