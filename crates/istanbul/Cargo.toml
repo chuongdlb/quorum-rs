@@ -22,3 +22,5 @@ log = "0.4"
 
 [dev-dependencies]
 hex.workspace = true
+quorum-core = { path = "../core" }
+quorum-vm = { path = "../vm" }

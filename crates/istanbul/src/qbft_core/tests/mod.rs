@@ -1,4 +1,6 @@
-//! Tests of the QBFT core: the Go `justification_test.go` port and the behaviour tests the Go
-//! package lacks (modelled on `ibft/core/*_test.go`), plus an in-process network simulation.
+//! Tests of the QBFT core: the Go `justification_test.go` port and the unit tests for the
+//! timeout arithmetic. (The behavioural coverage of the core is the lockstep differential
+//! against the Go core in `crate::tests::core_diff`.)
 
-mod backend;
+mod justification;
+mod timeout;

@@ -150,6 +150,10 @@ struct LockBackend {
     chain: Mutex<Vec<(Proposal, Address)>>,
     out: Mutex<Vec<Value>>,
     qbft: bool,
+    /// Called by `commit` (the real-time network test advances the chain from it).
+    on_commit: std::sync::OnceLock<Box<dyn Fn(&Proposal) + Send + Sync>>,
+    /// Called by `broadcast` and `gossip` (the real-time network test relays from it).
+    on_send: std::sync::OnceLock<Box<dyn Fn(bool, u64, &[u8]) + Send + Sync>>,
 }
 
 impl Backend for LockBackend {
@@ -164,10 +168,16 @@ impl Backend for LockBackend {
     }
     fn broadcast(&self, _v: &ValidatorSet, code: u64, payload: &[u8]) -> Result<(), Error> {
         self.out.lock().unwrap().push(json!({"t": "b", "code": code, "payload": hexs(payload)}));
+        if let Some(f) = self.on_send.get() {
+            f(true, code, payload);
+        }
         Ok(())
     }
     fn gossip(&self, _v: &ValidatorSet, code: u64, payload: &[u8]) -> Result<(), Error> {
         self.out.lock().unwrap().push(json!({"t": "g", "code": code, "payload": hexs(payload)}));
+        if let Some(f) = self.on_send.get() {
+            f(false, code, payload);
+        }
         Ok(())
     }
     fn commit(&self, p: &Proposal, seals: &[Vec<u8>], round: &U256) -> Result<(), Error> {
@@ -175,11 +185,17 @@ impl Backend for LockBackend {
         let round = if *round == U256::MAX { "-1".to_string() } else { round.to_string() };
         let seals: Vec<String> = seals.iter().map(|s| hexs(s)).collect();
         self.out.lock().unwrap().push(json!({"t": "c", "code": 0, "hash": hash_hex(&p.hash()), "round": round, "seals": seals}));
+        if let Some(f) = self.on_commit.get() {
+            f(p);
+        }
         Ok(())
     }
     fn verify(&self, p: &Proposal) -> VerifyResult {
         if p.root().as_bytes()[0] == 0xBD {
             return (Duration::ZERO, Err(Error::msg("bad proposal")));
+        }
+        if p.root().as_bytes()[0] == 0xFB {
+            return (Duration::from_secs(3600), Err(quorum_consensus::ERR_FUTURE_BLOCK));
         }
         (Duration::ZERO, Ok(()))
     }
@@ -210,8 +226,8 @@ impl Backend for LockBackend {
     fn parent_validators(&self, _p: &Proposal) -> ValidatorSet {
         new_set(&self.vals, &self.policy)
     }
-    fn has_bad_proposal(&self, _h: &Hash) -> bool {
-        false
+    fn has_bad_proposal(&self, h: &Hash) -> bool {
+        h.as_bytes()[31] < 6
     }
     fn close(&self) -> Result<(), Error> {
         Ok(())
@@ -547,6 +563,8 @@ fn run_scenario(sc: &Scenario) -> Stats {
             chain: Mutex::new(vec![(genesis.clone(), Address::default())]),
             out: Mutex::new(Vec::new()),
             qbft,
+            on_commit: Default::default(),
+            on_send: Default::default(),
         });
         let mut cfg = Config::default();
         cfg.request_timeout = request_timeout;
@@ -727,8 +745,10 @@ fn run_scenario(sc: &Scenario) -> Stats {
             };
             gen_counter += 1;
             let mut root = keccak256(&[sc.seed.to_be_bytes().to_vec(), gen_counter.to_be_bytes().to_vec()].concat());
-            if rng.pct(8) {
-                root.0[0] = 0xBD;
+            match rng.below(100) {
+                0..=6 => root.0[0] = 0xBD,
+                7..=13 => root.0[0] = 0xFB,
+                _ => {}
             }
             let parent = nodes[i].backend.chain.lock().unwrap().last().map(|(p, _)| p.hash()).unwrap_or_default();
             let block: Proposal = Arc::new(Block::new_with_header(&make_header(number, addrs[i], parent, root, &addrs)));
@@ -831,4 +851,127 @@ fn core_lockstep_qbft() {
 #[test]
 fn core_lockstep_ibft() {
     run_kind("ibft", &(1..=24).collect::<Vec<u64>>(), &[4, 5, 7, 6], 2000);
+}
+
+
+// --------------------------------------------------------------------------------------------
+// real threads, real timers: the cores' own event loops (`start` / `stop`) in an in-memory
+// network, one validator down so that the first proposer's absence needs a ROUND-CHANGE.
+
+fn realtime_network(kind: &'static str, down: Option<usize>, heights: u64) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Instant;
+    let qbft = kind == "qbft";
+    let n = 4;
+    let keys: Vec<PrivateKey> = (0..n).map(|i| quorum_crypto::to_ecdsa(&keccak256(&[b'r', i as u8 + 1]).0).unwrap()).collect();
+    let addrs: Vec<Address> = keys.iter().map(|k| quorum_crypto::pubkey_to_address(&k.public_key())).collect();
+    let genesis: Proposal = Arc::new(Block::new_with_header(&make_header(0, Address::default(), Hash::default(), Hash::default(), &addrs)));
+    let policy = ProposerPolicy::new(0);
+    let backends: Vec<Arc<LockBackend>> = (0..n)
+        .map(|i| {
+            Arc::new(LockBackend {
+                key: keys[i].clone(),
+                addr: addrs[i],
+                mux: EventMux::new(),
+                vals: addrs.clone(),
+                policy: policy.clone(),
+                chain: Mutex::new(vec![(genesis.clone(), Address::default())]),
+                out: Mutex::new(Vec::new()),
+                qbft,
+                on_commit: Default::default(),
+                on_send: Default::default(),
+            })
+        })
+        .collect();
+    let muxes: Vec<Arc<EventMux>> = backends.iter().map(|b| b.mux.clone()).collect();
+    let seen: Arc<Mutex<HashSet<(usize, Hash)>>> = Arc::new(Mutex::new(HashSet::new()));
+    let stop = Arc::new(AtomicBool::new(false));
+    for i in 0..n {
+        // relay: the message goes to every other validator that is up (and to itself for a broadcast)
+        let (muxes2, seen2, stop2) = (muxes.clone(), seen.clone(), stop.clone());
+        let _ = backends[i].on_send.set(Box::new(move |is_b, code, payload| {
+            if stop2.load(Ordering::SeqCst) {
+                return;
+            }
+            let h = keccak256(payload);
+            for d in 0..muxes2.len() {
+                if Some(d) == down || (d == i && !is_b) {
+                    continue;
+                }
+                if seen2.lock().unwrap().insert((d, h)) {
+                    let _ = muxes2[d].post(crate::events::MessageEvent { code, payload: payload.to_vec() });
+                }
+            }
+        }));
+        // commit: the block is written to the chain, the head event follows, and the miner asks for the next block
+        let b = backends[i].clone();
+        let addrs2 = addrs.clone();
+        let _ = backends[i].on_commit.set(Box::new(move |p: &Proposal| {
+            let proposer = p.coinbase();
+            b.chain.lock().unwrap().push((p.clone(), proposer));
+            let _ = b.mux.post(crate::events::FinalCommittedEvent {});
+            let next = Arc::new(Block::new_with_header(&make_header(p.number_u64() + 1, b.addr, p.hash(), keccak256(&[b.addr.as_bytes(), &p.number_u64().to_be_bytes()].concat()), &addrs2)));
+            let _ = b.mux.post(RequestEvent { proposal: next });
+        }));
+    }
+    let mut cores: Vec<Arc<dyn crate::backend::Core>> = Vec::new();
+    for i in 0..n {
+        if Some(i) == down {
+            continue;
+        }
+        let mut cfg = Config::default();
+        cfg.request_timeout = 1000;
+        cfg.block_period = 0;
+        cfg.epoch = 30000;
+        cfg.proposer_policy = policy.clone();
+        cfg.ceil2_nby3_block = None;
+        cfg.test_qbft_block = None;
+        let cfg = Arc::new(cfg);
+        let core: Arc<dyn crate::backend::Core> = if qbft { crate::qbft_core::new(backends[i].clone(), cfg) } else { crate::ibft_core::new(backends[i].clone(), cfg) };
+        core.start().unwrap();
+        cores.push(core);
+    }
+    for i in 0..n {
+        if Some(i) != down {
+            let b = Arc::new(Block::new_with_header(&make_header(1, addrs[i], genesis.hash(), keccak256(&[b'q', i as u8]), &addrs)));
+            let _ = muxes[i].post(RequestEvent { proposal: b });
+        }
+    }
+    let started = Instant::now();
+    loop {
+        let done = (0..n).filter(|i| Some(*i) != down).all(|i| backends[i].chain.lock().unwrap().len() as u64 > heights);
+        if done {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(90), "{kind}: no consensus on {heights} blocks in time (down {down:?}): {:?}", (0..n).map(|i| backends[i].chain.lock().unwrap().len()).collect::<Vec<_>>());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    stop.store(true, Ordering::SeqCst);
+    for c in &cores {
+        c.stop().unwrap();
+    }
+    // every validator that is up committed the same blocks
+    let up: Vec<usize> = (0..n).filter(|i| Some(*i) != down).collect();
+    for h in 1..=heights as usize {
+        let first = backends[up[0]].chain.lock().unwrap()[h].0.hash();
+        for &i in &up[1..] {
+            assert_eq!(backends[i].chain.lock().unwrap()[h].0.hash(), first, "{kind}: validators disagree at height {h}");
+        }
+    }
+    if down.is_some() {
+        // the absent validator was the proposer of some height, which needed a ROUND-CHANGE (>= one request timeout)
+        assert!(started.elapsed() >= Duration::from_millis(900), "{kind}: finished faster than one round change timeout");
+    }
+}
+
+#[test]
+fn core_realtime_qbft() {
+    realtime_network("qbft", None, 4);
+    realtime_network("qbft", Some(1), 4);
+}
+
+#[test]
+fn core_realtime_ibft() {
+    realtime_network("ibft", None, 4);
+    realtime_network("ibft", Some(1), 4);
 }

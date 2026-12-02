@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/consensus"
 	"github.com/ethereum/go-ethereum/consensus/istanbul"
 	ibftcore "github.com/ethereum/go-ethereum/consensus/istanbul/ibft/core"
 	qbftcore "github.com/ethereum/go-ethereum/consensus/istanbul/qbft/core"
@@ -79,8 +80,13 @@ func (b *lockBackend) Commit(proposal istanbul.Proposal, seals [][]byte, round *
 	return nil
 }
 func (b *lockBackend) Verify(p istanbul.Proposal) (time.Duration, error) {
-	if blk, ok := p.(*types.Block); ok && blk.Root()[0] == 0xBD {
-		return 0, fmt.Errorf("bad proposal")
+	if blk, ok := p.(*types.Block); ok {
+		if blk.Root()[0] == 0xBD {
+			return 0, fmt.Errorf("bad proposal")
+		}
+		if blk.Root()[0] == 0xFB { // a future block: the core re-treats it after the duration (never in this test)
+			return time.Hour, consensus.ErrFutureBlock
+		}
 	}
 	return 0, nil
 }
@@ -121,7 +127,7 @@ func (b *lockBackend) GetProposer(number uint64) common.Address {
 func (b *lockBackend) ParentValidators(proposal istanbul.Proposal) istanbul.ValidatorSet {
 	return validator.NewSet(b.vals, b.policy)
 }
-func (b *lockBackend) HasBadProposal(hash common.Hash) bool { return false }
+func (b *lockBackend) HasBadProposal(hash common.Hash) bool { return hash[31] < 6 }
 func (b *lockBackend) Close() error                        { return nil }
 func (b *lockBackend) IsQBFTConsensusAt(*big.Int) bool     { return b.qbft }
 func (b *lockBackend) StartQBFTConsensus() error           { return nil }

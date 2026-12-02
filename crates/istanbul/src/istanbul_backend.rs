@@ -60,9 +60,9 @@ type CurrentBlockFn = Arc<dyn Fn() -> Arc<Block> + Send + Sync>;
 type HasBadBlockArc = Arc<dyn Fn(&dyn quorum_ethdb::Reader, &Hash) -> bool + Send + Sync>;
 
 /// A Go `chan *types.Block` with capacity 1 (the commit channel).
-struct CommitChan {
-    tx: SyncSender<Arc<Block>>,
-    rx: Mutex<Receiver<Arc<Block>>>,
+pub(crate) struct CommitChan {
+    pub(crate) tx: SyncSender<Arc<Block>>,
+    pub(crate) rx: Mutex<Receiver<Arc<Block>>>,
 }
 
 impl CommitChan {
@@ -92,8 +92,8 @@ pub struct IstanbulBackend {
     has_bad_block: RwLock<Option<HasBadBlockArc>>,
 
     /// the channel for istanbul engine notifications
-    commit_ch: RwLock<Arc<CommitChan>>,
-    proposed_block_hash: Mutex<Hash>,
+    pub(crate) commit_ch: RwLock<Arc<CommitChan>>,
+    pub(crate) proposed_block_hash: Mutex<Hash>,
     seal_mu: Arc<Mutex<()>>,
     /// guards `core_started` (Go `coreMu` + `coreStarted`)
     core_started: RwLock<bool>,
@@ -105,9 +105,9 @@ pub struct IstanbulBackend {
 
     broadcaster: RwLock<Option<Arc<dyn Broadcaster>>>,
     /// the cache of peer's messages
-    recent_messages: Mutex<Lru<Address, Arc<Mutex<Lru<Hash, bool>>>>>,
+    pub(crate) recent_messages: Mutex<Lru<Address, Arc<Mutex<Lru<Hash, bool>>>>>,
     /// the cache of self messages
-    known_messages: Mutex<Lru<Hash, bool>>,
+    pub(crate) known_messages: Mutex<Lru<Hash, bool>>,
 
     /// qbft consensus
     qbft_consensus_enabled: AtomicBool,
@@ -877,6 +877,11 @@ impl Engine for IstanbulBackend {
                     // if the block hash and the hash from channel are the same,
                     // return the result. Otherwise, keep waiting the next hash.
                     Ok(result) => {
+                        // Go's `select` sees the closed `stop` as soon as it closes; this loop
+                        // polls, so a stop that preceded the commit is honoured here.
+                        if stop.is_closed() {
+                            return;
+                        }
                         if block.hash() == result.hash() {
                             let _ = results.send(result);
                             return;
