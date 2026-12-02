@@ -49,8 +49,12 @@ Known deliberate differences from Go:
 
 * Map iteration order: Go iterates `prs` in random order, the port iterates ascending ids
   (`BTreeMap`). Only the order of messages inside one `Ready` changes.
-* Unknown protobuf fields (`XXX_unrecognized`) are skipped when decoding and are not
-  re-emitted. Go nodes of this version never send any.
+* Unknown protobuf fields (`XXX_unrecognized`) are kept and re-emitted after the known fields
+  by every message except `HardState` and `WalSnapshot` (kept `Copy`; they drop them). A fuzz
+  test against the generated Go code (about 64,000 structured and mutated inputs) checks
+  accept/reject and re-encoding for every type. One generated-code quirk is reproduced: the
+  packed form of `ConfState` bounds its element reads by the whole buffer, not by the packed
+  length.
 * Logging goes through the `log` crate with the same texts for the lines that tests and the
   auditor grep (see the `BecameMinter`/`BecameVerifier`/`TxAccepted` checkpoints).
 

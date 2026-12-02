@@ -78,7 +78,7 @@ impl Snapshotter {
         let fname = format!("{:016x}-{:016x}{}", snapshot.metadata.term, snapshot.metadata.index, SNAP_SUFFIX);
         let b = snapshot.marshal();
         let crc = crc32c::update(0, &b);
-        let d = SnapFile { crc, data: Some(b) }.marshal();
+        let d = SnapFile { crc, data: Some(b), ..Default::default() }.marshal();
         let path = self.dir.join(&fname);
         if let Err(e) = fileutil::write_and_sync_file(&path, &d, 0o666) {
             if std::fs::remove_file(&path).is_err() {

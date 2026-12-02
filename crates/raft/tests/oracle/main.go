@@ -22,6 +22,7 @@ import (
 
 	"github.com/coreos/etcd/raft/raftpb"
 	"github.com/coreos/etcd/snap"
+	"github.com/coreos/etcd/snap/snappb"
 	"github.com/coreos/etcd/wal"
 	"github.com/coreos/etcd/wal/walpb"
 )
@@ -160,6 +161,75 @@ func main() {
 			}
 		}
 		w.Close()
+	case "pb-rt":
+		// stdin lines "kind hex": unmarshal then marshal; prints "ok <hex>" or "err"
+		sc := bufio.NewScanner(os.Stdin)
+		sc.Buffer(make([]byte, 1<<20), 1<<26)
+		out := bufio.NewWriter(os.Stdout)
+		defer out.Flush()
+		for sc.Scan() {
+			fs := strings.Fields(sc.Text())
+			var b []byte
+			if len(fs) > 1 {
+				b, _ = hex.DecodeString(fs[1])
+			}
+			var res []byte
+			var err error
+			switch fs[0] {
+			case "entry":
+				var m raftpb.Entry
+				if err = m.Unmarshal(b); err == nil {
+					res, err = m.Marshal()
+				}
+			case "message":
+				var m raftpb.Message
+				if err = m.Unmarshal(b); err == nil {
+					res, err = m.Marshal()
+				}
+			case "snapshot":
+				var m raftpb.Snapshot
+				if err = m.Unmarshal(b); err == nil {
+					res, err = m.Marshal()
+				}
+			case "hardstate":
+				var m raftpb.HardState
+				if err = m.Unmarshal(b); err == nil {
+					res, err = m.Marshal()
+				}
+			case "confstate":
+				var m raftpb.ConfState
+				if err = m.Unmarshal(b); err == nil {
+					res, err = m.Marshal()
+				}
+			case "confchange":
+				var m raftpb.ConfChange
+				if err = m.Unmarshal(b); err == nil {
+					res, err = m.Marshal()
+				}
+			case "record":
+				var m walpb.Record
+				if err = m.Unmarshal(b); err == nil {
+					res, err = m.Marshal()
+				}
+			case "walsnap":
+				var m walpb.Snapshot
+				if err = m.Unmarshal(b); err == nil {
+					res, err = m.Marshal()
+				}
+			case "snapfile":
+				var m snappb.Snapshot
+				if err = m.Unmarshal(b); err == nil {
+					res, err = m.Marshal()
+				}
+			default:
+				die("unknown kind %s", fs[0])
+			}
+			if err != nil {
+				fmt.Fprintln(out, "err")
+			} else {
+				fmt.Fprintf(out, "ok %s\n", hex.EncodeToString(res))
+			}
+		}
 	case "snap-read":
 		s, err := snap.Read(os.Args[2])
 		if err != nil {

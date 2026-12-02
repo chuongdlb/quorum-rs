@@ -5,8 +5,10 @@
 //! non-nullable scalars and embedded messages are always written (zeros included), `bytes`
 //! fields are written iff they are `Some` (Go: `!= nil`), repeated fields once per element.
 //! Unmarshalling follows the generated `Unmarshal`: unknown fields are skipped (Go keeps them in
-//! `XXX_unrecognized`; Go nodes of this version never send any), a present `bytes` field is
-//! always `Some` even when empty.
+//! `XXX_unrecognized`), a present `bytes` field is
+//! always `Some` even when empty. Unknown fields are kept in `unknown` (`XXX_unrecognized`) and
+//! re-emitted last, as the generated code does, except in `HardState` and `WalSnapshot`
+//! (kept `Copy`): there they are dropped.
 
 use std::fmt;
 
@@ -76,6 +78,13 @@ impl<'a> Reader<'a> {
     pub fn done(&self) -> bool {
         self.pos >= self.buf.len()
     }
+    pub fn pos(&self) -> usize {
+        self.pos
+    }
+    /// The bytes consumed since `start` (a value of `pos()`).
+    pub fn since(&self, start: usize) -> &'a [u8] {
+        &self.buf[start..self.pos]
+    }
     pub fn varint(&mut self) -> Result<u64, PbError> {
         let mut v: u64 = 0;
         let mut shift = 0u32;
@@ -94,6 +103,35 @@ impl<'a> Reader<'a> {
             }
             shift += 7;
         }
+    }
+    /// Reads a length prefix and returns the end position of the body (checked against the
+    /// buffer) without consuming the body.
+    pub fn packed_end(&mut self) -> Result<usize, PbError> {
+        let mut len: i64 = 0;
+        let mut shift = 0u32;
+        loop {
+            if shift >= 64 {
+                return Err(PbError::IntOverflow);
+            }
+            if self.pos >= self.buf.len() {
+                return Err(PbError::UnexpectedEof);
+            }
+            let b = self.buf[self.pos];
+            self.pos += 1;
+            len |= ((b & 0x7f) as i64) << shift;
+            if b < 0x80 {
+                break;
+            }
+            shift += 7;
+        }
+        if len < 0 {
+            return Err(PbError::InvalidLength);
+        }
+        let post = self.pos.checked_add(len as usize).ok_or(PbError::UnexpectedEof)?;
+        if post > self.buf.len() {
+            return Err(PbError::UnexpectedEof);
+        }
+        Ok(post)
     }
     /// A length delimited field body.
     pub fn len_delimited(&mut self) -> Result<&'a [u8], PbError> {
@@ -238,6 +276,8 @@ pub struct Entry {
     pub index: u64,
     pub typ: EntryType,
     pub data: Bytes,
+    /// `XXX_unrecognized`: unknown fields seen while decoding, re-emitted by `marshal`.
+    pub unknown: Vec<u8>,
 }
 
 impl Entry {
@@ -246,7 +286,7 @@ impl Entry {
         if let Some(d) = &self.data {
             n += 1 + d.len() + sov(d.len() as u64);
         }
-        n
+        n + self.unknown.len()
     }
     pub fn marshal_to(&self, out: &mut Vec<u8>) {
         out.push(0x08);
@@ -258,6 +298,7 @@ impl Entry {
         if let Some(d) = &self.data {
             put_bytes(out, 0x22, d);
         }
+        out.extend_from_slice(&self.unknown);
     }
     pub fn marshal(&self) -> Vec<u8> {
         let mut v = Vec::with_capacity(self.size());
@@ -268,6 +309,7 @@ impl Entry {
         let mut e = Entry::default();
         let mut r = Reader::new(buf);
         while !r.done() {
+            let start = r.pos();
             let (f, wt) = r.tag("Entry")?;
             match f {
                 1 => {
@@ -294,7 +336,10 @@ impl Entry {
                     }
                     e.data = Some(r.len_delimited()?.to_vec());
                 }
-                _ => r.skip(wt)?,
+                _ => {
+                    r.skip(wt)?;
+                    e.unknown.extend_from_slice(r.since(start));
+                }
             }
         }
         Ok(e)
@@ -305,11 +350,15 @@ impl Entry {
 pub struct ConfState {
     pub nodes: Vec<u64>,
     pub learners: Vec<u64>,
+    /// `XXX_unrecognized`: unknown fields seen while decoding, re-emitted by `marshal`.
+    pub unknown: Vec<u8>,
 }
 
 impl ConfState {
     pub fn size(&self) -> usize {
-        self.nodes.iter().map(|n| 1 + sov(*n)).sum::<usize>() + self.learners.iter().map(|n| 1 + sov(*n)).sum::<usize>()
+        self.nodes.iter().map(|n| 1 + sov(*n)).sum::<usize>()
+            + self.learners.iter().map(|n| 1 + sov(*n)).sum::<usize>()
+            + self.unknown.len()
     }
     pub fn marshal_to(&self, out: &mut Vec<u8>) {
         for n in &self.nodes {
@@ -320,6 +369,7 @@ impl ConfState {
             out.push(0x10);
             put_varint(out, *n);
         }
+        out.extend_from_slice(&self.unknown);
     }
     pub fn marshal(&self) -> Vec<u8> {
         let mut v = Vec::with_capacity(self.size());
@@ -330,6 +380,7 @@ impl ConfState {
         let mut c = ConfState::default();
         let mut r = Reader::new(buf);
         while !r.done() {
+            let start = r.pos();
             let (f, wt) = r.tag("ConfState")?;
             match f {
                 1 | 2 => {
@@ -337,15 +388,20 @@ impl ConfState {
                     match wt {
                         0 => dst.push(r.varint()?),
                         2 => {
-                            let mut sub = Reader::new(r.len_delimited()?);
-                            while !sub.done() {
-                                dst.push(sub.varint()?);
+                            // Go bounds the element reads by the whole buffer, not by the
+                            // packed length: a last varint may run past it
+                            let post = r.packed_end()?;
+                            while r.pos() < post {
+                                dst.push(r.varint()?);
                             }
                         }
                         _ => return Err(wrong_wt(wt, if f == 1 { "Nodes" } else { "Learners" })),
                     }
                 }
-                _ => r.skip(wt)?,
+                _ => {
+                    r.skip(wt)?;
+                    c.unknown.extend_from_slice(r.since(start));
+                }
             }
         }
         Ok(c)
@@ -357,12 +413,14 @@ pub struct SnapshotMetadata {
     pub conf_state: ConfState,
     pub index: u64,
     pub term: u64,
+    /// `XXX_unrecognized`: unknown fields seen while decoding, re-emitted by `marshal`.
+    pub unknown: Vec<u8>,
 }
 
 impl SnapshotMetadata {
     pub fn size(&self) -> usize {
         let l = self.conf_state.size();
-        1 + l + sov(l as u64) + 1 + sov(self.index) + 1 + sov(self.term)
+        1 + l + sov(l as u64) + 1 + sov(self.index) + 1 + sov(self.term) + self.unknown.len()
     }
     pub fn marshal_to(&self, out: &mut Vec<u8>) {
         out.push(0x0a);
@@ -372,11 +430,13 @@ impl SnapshotMetadata {
         put_varint(out, self.index);
         out.push(0x18);
         put_varint(out, self.term);
+        out.extend_from_slice(&self.unknown);
     }
     pub fn unmarshal(buf: &[u8]) -> Result<SnapshotMetadata, PbError> {
         let mut m = SnapshotMetadata::default();
         let mut r = Reader::new(buf);
         while !r.done() {
+            let start = r.pos();
             let (f, wt) = r.tag("SnapshotMetadata")?;
             match f {
                 1 => {
@@ -397,7 +457,10 @@ impl SnapshotMetadata {
                     }
                     m.term = r.varint()?;
                 }
-                _ => r.skip(wt)?,
+                _ => {
+                    r.skip(wt)?;
+                    m.unknown.extend_from_slice(r.since(start));
+                }
             }
         }
         Ok(m)
@@ -408,6 +471,8 @@ impl SnapshotMetadata {
 pub struct Snapshot {
     pub data: Bytes,
     pub metadata: SnapshotMetadata,
+    /// `XXX_unrecognized`: unknown fields seen while decoding, re-emitted by `marshal`.
+    pub unknown: Vec<u8>,
 }
 
 impl Snapshot {
@@ -417,7 +482,7 @@ impl Snapshot {
             n += 1 + d.len() + sov(d.len() as u64);
         }
         let l = self.metadata.size();
-        n + 1 + l + sov(l as u64)
+        n + 1 + l + sov(l as u64) + self.unknown.len()
     }
     pub fn marshal_to(&self, out: &mut Vec<u8>) {
         if let Some(d) = &self.data {
@@ -426,6 +491,7 @@ impl Snapshot {
         out.push(0x12);
         put_varint(out, self.metadata.size() as u64);
         self.metadata.marshal_to(out);
+        out.extend_from_slice(&self.unknown);
     }
     pub fn marshal(&self) -> Vec<u8> {
         let mut v = Vec::with_capacity(self.size());
@@ -436,6 +502,7 @@ impl Snapshot {
         let mut s = Snapshot::default();
         let mut r = Reader::new(buf);
         while !r.done() {
+            let start = r.pos();
             let (f, wt) = r.tag("Snapshot")?;
             match f {
                 1 => {
@@ -450,7 +517,10 @@ impl Snapshot {
                     }
                     s.metadata = SnapshotMetadata::unmarshal(r.len_delimited()?)?;
                 }
-                _ => r.skip(wt)?,
+                _ => {
+                    r.skip(wt)?;
+                    s.unknown.extend_from_slice(r.since(start));
+                }
             }
         }
         Ok(s)
@@ -471,6 +541,8 @@ pub struct Message {
     pub reject: bool,
     pub reject_hint: u64,
     pub context: Bytes,
+    /// `XXX_unrecognized`: unknown fields seen while decoding, re-emitted by `marshal`.
+    pub unknown: Vec<u8>,
 }
 
 impl Message {
@@ -493,7 +565,7 @@ impl Message {
         if let Some(c) = &self.context {
             n += 1 + c.len() + sov(c.len() as u64);
         }
-        n
+        n + self.unknown.len()
     }
     pub fn marshal_to(&self, out: &mut Vec<u8>) {
         out.push(0x08);
@@ -525,6 +597,7 @@ impl Message {
         if let Some(c) = &self.context {
             put_bytes(out, 0x62, c);
         }
+        out.extend_from_slice(&self.unknown);
     }
     pub fn marshal(&self) -> Vec<u8> {
         let mut v = Vec::with_capacity(self.size());
@@ -535,6 +608,7 @@ impl Message {
         let mut m = Message::default();
         let mut r = Reader::new(buf);
         while !r.done() {
+            let start = r.pos();
             let (f, wt) = r.tag("Message")?;
             let varint_field = |wt: u8, name: &str| -> Result<(), PbError> {
                 if wt != 0 {
@@ -598,7 +672,10 @@ impl Message {
                     }
                     m.context = Some(r.len_delimited()?.to_vec());
                 }
-                _ => r.skip(wt)?,
+                _ => {
+                    r.skip(wt)?;
+                    m.unknown.extend_from_slice(r.since(start));
+                }
             }
         }
         Ok(m)
@@ -630,6 +707,7 @@ impl HardState {
         let mut h = HardState::default();
         let mut r = Reader::new(buf);
         while !r.done() {
+            let start = r.pos();
             let (f, wt) = r.tag("HardState")?;
             match f {
                 1 | 2 | 3 => {
@@ -656,6 +734,8 @@ pub struct ConfChange {
     pub typ: ConfChangeType,
     pub node_id: u64,
     pub context: Bytes,
+    /// `XXX_unrecognized`: unknown fields seen while decoding, re-emitted by `marshal`.
+    pub unknown: Vec<u8>,
 }
 
 impl ConfChange {
@@ -664,7 +744,7 @@ impl ConfChange {
         if let Some(c) = &self.context {
             n += 1 + c.len() + sov(c.len() as u64);
         }
-        n
+        n + self.unknown.len()
     }
     pub fn marshal(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.size());
@@ -677,12 +757,14 @@ impl ConfChange {
         if let Some(c) = &self.context {
             put_bytes(&mut out, 0x22, c);
         }
+        out.extend_from_slice(&self.unknown);
         out
     }
     pub fn unmarshal(buf: &[u8]) -> Result<ConfChange, PbError> {
         let mut c = ConfChange::default();
         let mut r = Reader::new(buf);
         while !r.done() {
+            let start = r.pos();
             let (f, wt) = r.tag("ConfChange")?;
             match f {
                 1 | 2 | 3 => {
@@ -702,7 +784,10 @@ impl ConfChange {
                     }
                     c.context = Some(r.len_delimited()?.to_vec());
                 }
-                _ => r.skip(wt)?,
+                _ => {
+                    r.skip(wt)?;
+                    c.unknown.extend_from_slice(r.since(start));
+                }
             }
         }
         Ok(c)
@@ -718,6 +803,8 @@ pub struct Record {
     pub typ: i64,
     pub crc: u32,
     pub data: Bytes,
+    /// `XXX_unrecognized`: unknown fields seen while decoding, re-emitted by `marshal`.
+    pub unknown: Vec<u8>,
 }
 
 impl Record {
@@ -726,7 +813,7 @@ impl Record {
         if let Some(d) = &self.data {
             n += 1 + d.len() + sov(d.len() as u64);
         }
-        n
+        n + self.unknown.len()
     }
     pub fn marshal_to(&self, out: &mut Vec<u8>) {
         out.push(0x08);
@@ -736,6 +823,7 @@ impl Record {
         if let Some(d) = &self.data {
             put_bytes(out, 0x1a, d);
         }
+        out.extend_from_slice(&self.unknown);
     }
     pub fn marshal(&self) -> Vec<u8> {
         let mut v = Vec::with_capacity(self.size());
@@ -746,6 +834,7 @@ impl Record {
         let mut rec = Record::default();
         let mut r = Reader::new(buf);
         while !r.done() {
+            let start = r.pos();
             let (f, wt) = r.tag("Record")?;
             match f {
                 1 => {
@@ -766,7 +855,10 @@ impl Record {
                     }
                     rec.data = Some(r.len_delimited()?.to_vec());
                 }
-                _ => r.skip(wt)?,
+                _ => {
+                    r.skip(wt)?;
+                    rec.unknown.extend_from_slice(r.since(start));
+                }
             }
         }
         Ok(rec)
@@ -793,6 +885,7 @@ impl WalSnapshot {
         let mut s = WalSnapshot::default();
         let mut r = Reader::new(buf);
         while !r.done() {
+            let start = r.pos();
             let (f, wt) = r.tag("Snapshot")?;
             match f {
                 1 | 2 => {
@@ -821,6 +914,8 @@ impl WalSnapshot {
 pub struct SnapFile {
     pub crc: u32,
     pub data: Bytes,
+    /// `XXX_unrecognized`: unknown fields seen while decoding, re-emitted by `marshal`.
+    pub unknown: Vec<u8>,
 }
 
 impl SnapFile {
@@ -831,12 +926,14 @@ impl SnapFile {
         if let Some(d) = &self.data {
             put_bytes(&mut out, 0x12, d);
         }
+        out.extend_from_slice(&self.unknown);
         out
     }
     pub fn unmarshal(buf: &[u8]) -> Result<SnapFile, PbError> {
         let mut s = SnapFile::default();
         let mut r = Reader::new(buf);
         while !r.done() {
+            let start = r.pos();
             let (f, wt) = r.tag("snapshot")?;
             match f {
                 1 => {
@@ -851,7 +948,10 @@ impl SnapFile {
                     }
                     s.data = Some(r.len_delimited()?.to_vec());
                 }
-                _ => r.skip(wt)?,
+                _ => {
+                    r.skip(wt)?;
+                    s.unknown.extend_from_slice(r.since(start));
+                }
             }
         }
         Ok(s)
@@ -864,11 +964,11 @@ mod tests {
 
     #[test]
     fn entry_roundtrip_and_nil_vs_empty() {
-        let e = Entry { term: 3, index: 300, typ: EntryType::EntryConfChange, data: Some(vec![]) };
+        let e = Entry { term: 3, index: 300, typ: EntryType::EntryConfChange, data: Some(vec![]), ..Default::default() };
         let b = e.marshal();
         assert_eq!(b, vec![0x08, 1, 0x10, 3, 0x18, 0xac, 0x02, 0x22, 0]);
         assert_eq!(Entry::unmarshal(&b).unwrap(), e);
-        let e = Entry { term: 0, index: 0, typ: EntryType::EntryNormal, data: None };
+        let e = Entry { term: 0, index: 0, typ: EntryType::EntryNormal, data: None, ..Default::default() };
         assert_eq!(e.marshal(), vec![0x08, 0, 0x10, 0, 0x18, 0]);
         assert_eq!(e.size(), 6);
     }
@@ -882,12 +982,13 @@ mod tests {
             term: 5,
             log_term: 5,
             index: 77,
-            entries: vec![Entry { term: 5, index: 78, typ: EntryType::EntryNormal, data: Some(b"abc".to_vec()) }],
+            entries: vec![Entry { term: 5, index: 78, typ: EntryType::EntryNormal, data: Some(b"abc".to_vec()), ..Default::default() }],
             commit: 70,
             snapshot: Snapshot::default(),
             reject: true,
             reject_hint: 9,
             context: Some(vec![1, 2]),
+            ..Default::default()
         };
         let b = m.marshal();
         assert_eq!(b.len(), m.size());
@@ -910,13 +1011,15 @@ mod tests {
         let b = [0x78, 0x05, 0x10, 7];
         let e = Entry::unmarshal(&b).unwrap();
         assert_eq!(e.term, 7);
+        // kept as XXX_unrecognized and re-emitted after the known fields
+        assert_eq!(e.marshal(), vec![0x08, 0, 0x10, 7, 0x18, 0, 0x78, 0x05]);
         assert_eq!(Entry::unmarshal(&[0x22, 5, 1]).unwrap_err(), PbError::UnexpectedEof);
         assert!(Entry::unmarshal(&[0x0a, 0]).is_err()); // wrong wire type for Type
     }
 
     #[test]
     fn record_negative_type_is_ten_bytes() {
-        let r = Record { typ: -1, crc: 0, data: None };
+        let r = Record { typ: -1, crc: 0, data: None, ..Default::default() };
         let b = r.marshal();
         assert_eq!(b.len(), 1 + 10 + 2);
         assert_eq!(Record::unmarshal(&b).unwrap(), r);

@@ -394,7 +394,7 @@ impl Wal {
             tmp_count: 0,
         };
         w.save_crc(0)?;
-        w.encode(&mut Record { typ: METADATA_TYPE, crc: 0, data: metadata })?;
+        w.encode(&mut Record { typ: METADATA_TYPE, crc: 0, data: metadata, ..Default::default() })?;
         w.save_snapshot(WalSnapshot::default())?;
         w.rename_wal(&tmpdir)?;
         // directory was renamed; sync the parent dir to persist the rename
@@ -584,7 +584,7 @@ impl Wal {
     }
 
     fn save_crc(&mut self, prev: u32) -> io::Result<()> {
-        self.encode(&mut Record { typ: CRC_TYPE, crc: prev, data: None })
+        self.encode(&mut Record { typ: CRC_TYPE, crc: prev, data: None, ..Default::default() })
     }
 
     fn sync(&mut self) -> io::Result<()> {
@@ -635,7 +635,7 @@ impl Wal {
         self.encoder = Some(Encoder::new(f, prev_crc)?);
         self.save_crc(prev_crc)?;
         let md = self.metadata.clone();
-        self.encode(&mut Record { typ: METADATA_TYPE, crc: 0, data: md })?;
+        self.encode(&mut Record { typ: METADATA_TYPE, crc: 0, data: md, ..Default::default() })?;
         let st = self.state;
         self.save_state(&st)?;
         // atomically move the temp wal file to a wal file
@@ -706,7 +706,7 @@ impl Wal {
 
     fn save_entry(&mut self, e: &Entry) -> io::Result<()> {
         let b = e.marshal();
-        self.encode(&mut Record { typ: ENTRY_TYPE, crc: 0, data: Some(b) })?;
+        self.encode(&mut Record { typ: ENTRY_TYPE, crc: 0, data: Some(b), ..Default::default() })?;
         self.enti = e.index;
         Ok(())
     }
@@ -717,7 +717,7 @@ impl Wal {
         }
         self.state = *s;
         let b = s.marshal();
-        self.encode(&mut Record { typ: STATE_TYPE, crc: 0, data: Some(b) })
+        self.encode(&mut Record { typ: STATE_TYPE, crc: 0, data: Some(b), ..Default::default() })
     }
 
     /// `Save`: appends the entries and the hard state, syncing when raft requires it.
@@ -743,7 +743,7 @@ impl Wal {
     /// `SaveSnapshot`
     pub fn save_snapshot(&mut self, e: WalSnapshot) -> Result<()> {
         let b = e.marshal();
-        self.encode(&mut Record { typ: SNAPSHOT_TYPE, crc: 0, data: Some(b) })?;
+        self.encode(&mut Record { typ: SNAPSHOT_TYPE, crc: 0, data: Some(b), ..Default::default() })?;
         // update enti only when the snapshot is ahead of the last index
         if self.enti < e.index {
             self.enti = e.index;
