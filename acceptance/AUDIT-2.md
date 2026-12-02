@@ -28,9 +28,10 @@ class by key class, and Go reads it back identically.
 | # | Severity | Crate | Finding |
 |---|---|---|---|
 | — | wrong result | — | **None found.** R-1 to R-5 below. |
+| V-5 (AUDIT-1), still open | vacuous test | consensus | `calc_difficulty_basic_tests` (`crates/consensus/src/ethash/tests.rs:287-293`) still prints `skipping` and passes when `BasicTests/difficulty.json` cannot be read. This is the only fail-open path found in the test files of the six crates. Every other skip is the printed `QUORUM_NO_GO_ORACLE=1` opt-out (section 1) |
 | T-1 | weak test (reproducibility) | eth | `tests/go_vectors.rs` (2 of 4 tests) **fails at c7f2fd7**. The test runs a Go oracle binary outside the repo (`gobin/ethvec`). That binary has since been rebuilt for the snap/1 work and now emits 10 `snap/*` messages, so at c7f2fd7 the counts differ (43 vs 33) and `snap/AccountRange` is unknown. The test fails loudly, so rule 11 is not broken, but the evidence cannot be reproduced at a fixed commit. |
 | U-1 | missing tests at c7f2fd7 (F-UNIT) | core, istanbul | At c7f2fd7, 270 of the 305 Go `core` tests have no same-named Rust test, among them all of `blockchain_test`, `blockchain_sethead_test`, `blockchain_repair_test`, `blockchain_snapshot_test`, `tx_pool_test`, `block_validator_test`, `headerchain_test`, `state_processor_test` and `core/mps`. Istanbul `TestVoting`, `TestSaveAndLoad`, `TestJustify*`, the handler tests and the `TestSeal*` tests are also missing. Commits after c7f2fd7 port most of these (67afb6a, d4ab8e5, ae3e612, b736e5f); they are not audited here. R-1 to R-5 cover import, reorg, side chain and SetHead independently. |
-| H-1 | hazard, undeclared (no wrong result in a shipped path) | private, vm | The privacy-marker precompile reaches the PTM through a global hook. The hook must be installed separately (`quorum_private::install_vm_fetcher()`); initialising the PTM connection is not enough, though it is in Go, where the precompile reads `private.P`. Without the hook, every PMT is skipped **silently**: `fetch_private_transaction` returns `Err("private transaction manager not available")`, the precompile turns that into `Ok(empty)`, and nothing is logged. Go logs `Failed to retrieve inner transaction` at Error level. The private state then diverges from Go at the first PMT (R-6: block 45 of the I-PRIV chain). At c7f2fd7 no binary exists. At HEAD, `bin/geth` installs the hook in `make_config_node`. Any other embedder (tests, tools) must remember to install it |
+| H-1 | hazard, undeclared (no wrong result in a shipped path). **Owners: `quorum-private` / `quorum-vm`.** Either make PTM initialisation install the hook (`initialise_connection` calls `install_vm_fetcher`), or make the precompile fail loudly (log at Error, as Go does) when no fetcher is installed. **The fix is shown by a test** that does only `initialise_connection` (no explicit install) and then imports the I-PRIV chain: the private roots must equal Go's at block 45, as `probes/replay/replay_priv_chain.py` checks without the probe's explicit `install_vm_fetcher()`. A second test asserts that the missing-fetcher path logs or errors | private, vm | The privacy-marker precompile reaches the PTM through a global hook. The hook must be installed separately (`quorum_private::install_vm_fetcher()`); initialising the PTM connection is not enough, though it is in Go, where the precompile reads `private.P`. Without the hook, every PMT is skipped **silently**: `fetch_private_transaction` returns `Err("private transaction manager not available")`, the precompile turns that into `Ok(empty)`, and nothing is logged. Go logs `Failed to retrieve inner transaction` at Error level. The private state then diverges from Go at the first PMT (R-6: block 45 of the I-PRIV chain). At c7f2fd7 no binary exists. At HEAD, `bin/geth` installs the hook in `make_config_node`. Any other embedder (tests, tools) must remember to install it |
 | N-1 | not a finding (byte order of Go map iteration) | types, snapshot | Two kinds of values differ in bytes from Go's but not in content: stored MPS receipts (`PSReceipts`) and the snapshot journal. Go writes these lists in Go map iteration order, which is random; Rust writes them sorted. Two Go imports of D6 already differ from each other on 2 of the 10 receipts. Go decodes the Rust values, loads the Rust journal and verifies the state. Worth one line in the README's "Known differences". |
 
 Missing-function check (mechanical symbol comparison, section 2): no undeclared gap. Every
@@ -57,9 +58,16 @@ Run with `CARGO_TARGET_DIR=$S/target-r2 cargo test -j 4 -p <crate>` in `$S/r2-sr
 | quorum-eth | 2 | **2** (T-1) | 0 |
 | all 7 crates | 258 | 2 | 0 |
 
-There is no `#[ignore]` in core, consensus, clique, istanbul, eth or snapshot. The only skip
-path is `QUORUM_NO_GO_ORACLE=1`, an explicit opt-out that prints `SKIPPING ... (nothing was
-verified)`. Without it, a missing oracle fails the test.
+There is no `#[ignore]` in core, consensus, clique, istanbul, eth or snapshot. Every early
+`return` in the test files of these six crates was read.
+
+- They are either the printed `QUORUM_NO_GO_ORACLE=1` opt-out (`oracle_disabled(...)`,
+  `oracle()`; without it, a missing oracle or archive fails by `assert!`), or control flow
+  inside helpers (mock servers, iterators).
+- One exception remains: V-5. The ethash difficulty fixture test still passes when the
+  fixture is missing.
+- Only the fail-open paths were reviewed. The tests were not judged for weak assertions,
+  except T-1.
 
 ## 2. Missing functions (symbol comparison)
 
@@ -132,7 +140,7 @@ Results (`$S/r2-replay/results.json`; D1 in `$S/r2-replay-d1/`):
 
 | Datadir | Blocks inserted by Rust | C lines equal | K keys equal | K differing | Go reads Rust DB | Go export of Rust DB | Go verify-state |
 |---|---|---|---|---|---|---|---|
-| D1 clique + freezer | 100,150 / 100,150 (831 s) | see D1 note | | | | | |
+| D1 clique + freezer | 100,150 / 100,150 (831 s; Go 989 s) | 800,607 = | 93,980 each of header/body/receipts/td/canon, plus all state classes | 6,171 blocks in LevelDB only on Go's side (freezer timing, below); journal (N-1) | identical | = | OK |
 | D2 qbft | 163 / 163 | 1,256 = | 12,174 | journal (N-1) | identical | = chain.rlp | OK |
 | D3 ibft | 163 / 163 | 1,256 = | 12,325 | journal (N-1) | identical | = | OK |
 | D4 raft | 449 / 449 | 3,000 = | 29,159 | journal (N-1) | identical | = | OK |
@@ -143,6 +151,22 @@ Results (`$S/r2-replay/results.json`; D1 in `$S/r2-replay-d1/`):
 | D9 qbft unclean | 154 / 154 | 1,220 = | 12,225 | none | identical | = | n/a |
 | D9b unclean + snapshot | 2 / 2 | 12 = | 85 | none | identical | = | OK |
 | D10 W4 chain | 3,000 / 3,000 | 24,007 = | 251,670 | journal (N-1) | identical | = | OK |
+
+D1 note: C lines cover every canonical block, read through each side's own freezer and
+LevelDB, and all 800,607 are equal.
+
+- 6,171 blocks (header, body, receipts, TD, canonical hash) are still in LevelDB in Go's
+  re-import, but already in the freezer in Rust's.
+- Go's freezer moves blocks in a background loop on a timer. When the import stopped, Go had
+  frozen fewer of the blocks older than 90,000 than Rust had.
+- Where the data sits differs; what is read back does not. Go reads the Rust database
+  identically, and Go `export` of it equals the input file.
+- The freezer files were not compared byte for byte.
+
+The sweeps were deleted for disk space. Their sha256 values are in `$S/r2-sweep-shas.txt`:
+the c7f2fd7 Rust sweep and the Go sweep of the original D1 are the same file (`0dec64fe…`),
+and so are the Go and Rust sweeps of the Rust-written D1 (`f04b2026…`). They are regenerated
+by `probes/replay/run_replay.py --ids D1-clique-freezer`.
 
 The equal K classes are:
 
@@ -196,6 +220,34 @@ re-seals block 50 with the signer's key (so the seal is valid), and writes block
 | bloom | `invalid bloom`; head 49 | same error |
 | gas used | `invalid gas used (remote: 671519 local: 671518)`; head 49 | same error, same values |
 | tx root | `transaction root hash mismatch`; head 49 | same error |
+
+### R-3b Negative controls for Istanbul seals and the clique signer
+
+The question is whether R-1 and R-5 could pass without verifying seals. Tool:
+`probes/replay/sealtamper`, Go, built with `-overlay`. Committed seals are outside the
+Istanbul header hash, so they can be changed without breaking the chain. Block N's committed
+seals are changed, and blocks 1–N are written.
+
+The chains used:
+
+- the live 4-validator QBFT chain of R-5, at block 10 (header validators, 3 seals) and at block
+  60 (contract validators, 2 seals);
+- D3 (IBFT, 1 validator), at block 50.
+
+For clique, `tamper -field signer` re-seals block 50 of W4 with node 1's key, which is not a
+signer.
+
+| Chain, block | Change | Rust | Go `import` |
+|---|---|---|---|
+| QBFT 10 / 60 | none (control) | accepted, head 10 / 60 | accepted |
+| QBFT 10 | 3 → 2 seals (4 validators) | accepted | accepted (same rule: both agree) |
+| QBFT 10 / 60 | 1 seal left | `invalid committed seals`, head 9 / 59 | `invalid block 10/60: invalid committed seals` |
+| QBFT 10 / 60 | last seal = copy of first | `invalid committed seals`, head 9 / 59 | same |
+| QBFT 10 / 60 | one seal byte flipped | `invalid signature`, head 9 / 59 | same |
+| IBFT D3 50 | none (control) | accepted | accepted |
+| IBFT D3 50 | 0 seals | `zero committed seals`, head 49 | same |
+| IBFT D3 50 | seal byte flipped | `invalid committed seals`, head 49 | same |
+| clique W4 50 | sealed by a non-signer | `unauthorized signer`, head 49 | same |
 
 ### R-4 Reorg, side chain and SetHead (blockchain insert/reorg/SetHead)
 
@@ -271,7 +323,30 @@ It diverged at block 45, the first PMT, with every private root from there on st
 
 This shows the probe detects a PMT that is not executed.
 
+**Owner action (R-6): `quorum-core`.** There is no wrong result to fix. What is missing is a
+regression test: the Rust repo has no test that imports a chain with PMTs and compares its
+private roots with Go's. The inputs of this probe could become that test's fixture:
+
+- `$S/interop-runs/priv-for-replay/`: the chain export, and `ptm-store.json`, cut per node as
+  `replay_priv_chain.py` does;
+- the Go private roots per block, from the Go re-import.
+
+The test passes when, for n0, n1 and n2, every `debug_privateStateRoot` equivalent (`P`+root
+key), every receipt and every privacy-metadata root (`PSR2PMDR`+root) equals Go's. It fails
+today if the fetcher hook is not installed (H-1).
+
 ### Not covered by these probes
+
+These were not probed independently in this round:
+
+- tx pool acceptance rules;
+- forkid (its ported Go tests pass);
+- proposer selection;
+- the IBFT/QBFT core state machines;
+- the eth/65+66 handshake;
+- ethash PoW and rewards.
+
+In more detail:
 
 - Tx pool acceptance rules (no node at c7f2fd7).
 - The IBFT/QBFT core state machines beyond what import checks. The worker's lockstep
@@ -288,7 +363,27 @@ The harness is described in `interop/README.md`. CRITERIA §5.4 lists where the 
 from the §5 design, with the reasons. Control results and runtimes are in
 `interop/controls/README.md`.
 
-## 5. Go repository check
+## 5. Disclosures
+
+- **R-4 SetHead.** The Go reference node was started with `--port 0 --maxpeers 0 --nodiscover
+  --nat none` and HTTP on 127.0.0.1. With `--port 0`, Go's p2p listener binds a random port on
+  **all interfaces** for the node's lifetime (two runs of about 5 s each, both stopped by PID).
+  The run should have set `ListenAddr` 127.0.0.1 through TOML, as the interop adapter does.
+- **Harness edits during the control runs.** `run.py` and `lib.py` changed while the first
+  control lanes ran. The edits were:
+  - stall detection;
+  - Go verify-state in sync rows;
+  - I-QLIGHT and I-GUARD;
+  - the comparison after a mining failure;
+  - the PTM dump.
+
+  Results that carry `harness_sha256` ran with the frozen harness (`a77d6db7…`, commit e31a0f4).
+  The rest are listed as earlier versions in `interop/controls/README.md`, and the positive
+  rows were re-run with the frozen harness (`ctl2-*`).
+- **Disk.** For space, the D1 replay databases and the round-1 D1 sweeps were deleted after
+  their results and hashes were recorded (D1 note in R-1), and so were the round-1 target dirs.
+
+## 6. Go repository check
 
 Go repository check: see the end of `interop/controls/README.md` (manifest and `git status`
 after all runs).

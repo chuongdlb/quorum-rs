@@ -773,12 +773,23 @@ its own. It subsumes the mixed-network rows of §1.6 and F-P2P-3.
   server's qlight listener is bound to 127.0.0.1 through TOML `[Node.QP2P]`; the
   `--qlight.server.p2p.port` flag binds all interfaces. The client's private state and its
   per-height private roots must equal the server's.
-- **Broken-peer guard (§5.3).**
-  - The mutant is a whole side built with `-overlay` (ADD costs 4 gas), not a third peer.
-    Every block it seals that contains an ADD has a different state root. A correct
-    implementation on the other side rejects it as a BAD BLOCK and cannot follow, so the row
-    fails.
-  - For a candidate, run `--a mutant --b candidate`. The row must FAIL, and the candidate's log
-    must show the rejection.
-  - The Rust `BlockChain` rejection of wrong root, receipt root, bloom, gas used and tx root is
-    also shown directly by the replay probe on re-sealed clique blocks (AUDIT-2 R-3).
+- **Broken-peer guard (§5.3): row I-GUARD, with a Go referee.** Run `--a mutant --b candidate`.
+  - The mutant (Go geth built with `-overlay`, ADD costs 4 gas) is the only clique signer of a
+    fresh chain, and it seals 1,200 W5 txs.
+  - A fresh candidate node and a fresh Go referee then full-sync from the mutant alone.
+  - PASS iff:
+    - the referee stops below the mutant's head (the guard is live: Go rejects the first block
+      whose state root depends on ADD's cost), and
+    - the candidate's head hash equals the referee's.
+  - Without the referee, the guard does not discriminate: putting the mutant as a whole side of
+    a consensus row makes the row fail whether or not the other side validates, because the
+    mutant rejects the other side's blocks too. That form is kept only as a harness negative
+    control (`neg-mutant-*`).
+  - Controls: Go as candidate PASS; the mutant itself as candidate FAIL (it follows the
+    mutant to its head); the stub FAIL.
+  - The Rust `BlockChain` rejects, at the same block and with the same error as Go:
+    - a wrong state root, receipt root, bloom, gas used or tx root;
+    - a wrong clique signer;
+    - IBFT/QBFT committed seals that are too few, duplicated or corrupted.
+
+    These are shown directly by the replay probe (AUDIT-2 R-3, R-3b).
