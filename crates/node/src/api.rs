@@ -111,7 +111,7 @@ impl PrivateAdminApi {
     }
 
     /// Go `StartHTTP`: starts the HTTP RPC API server.
-    pub async fn start_http(&self, host: Option<String>, port: Option<i64>, cors: Option<String>, apis: Option<String>, vhosts: Option<String>) -> Result<bool, Error> {
+    pub async fn start_http(&self, host: Option<String>, port: Option<isize>, cors: Option<String>, apis: Option<String>, vhosts: Option<String>) -> Result<bool, Error> {
         let node = up(&self.node)?;
         let (host, port, config, tls, auth, rpc_apis, http) = {
             // Hold the node lock like Go does.
@@ -119,7 +119,7 @@ impl PrivateAdminApi {
             let cfg = &node.config;
             // Determine host and port.
             let host = host.unwrap_or_else(|| if cfg.http_host.is_empty() { crate::defaults::DEFAULT_HTTP_HOST.to_string() } else { cfg.http_host.clone() });
-            let port = port.unwrap_or(cfg.http_port);
+            let port = port.map(|p| p as i64).unwrap_or(cfg.http_port);
             // Determine config.
             let mut config = HttpConfig {
                 cors_allowed_origins: cfg.http_cors.clone(),
@@ -148,7 +148,7 @@ impl PrivateAdminApi {
     }
 
     /// Go `StartRPC`: deprecated, use `start_http`.
-    pub async fn start_rpc(&self, host: Option<String>, port: Option<i64>, cors: Option<String>, apis: Option<String>, vhosts: Option<String>) -> Result<bool, Error> {
+    pub async fn start_rpc(&self, host: Option<String>, port: Option<isize>, cors: Option<String>, apis: Option<String>, vhosts: Option<String>) -> Result<bool, Error> {
         log::warn!("Deprecation warning method=admin.StartRPC use-instead=admin.StartHTTP");
         self.start_http(host, port, cors, apis, vhosts).await
     }
@@ -166,13 +166,13 @@ impl PrivateAdminApi {
     }
 
     /// Go `StartWS`: starts the websocket RPC API server.
-    pub async fn start_ws(&self, host: Option<String>, port: Option<i64>, allowed_origins: Option<String>, apis: Option<String>) -> Result<bool, Error> {
+    pub async fn start_ws(&self, host: Option<String>, port: Option<isize>, allowed_origins: Option<String>, apis: Option<String>) -> Result<bool, Error> {
         let node = up(&self.node)?;
         let (host, port, config, tls, auth, rpc_apis) = {
             let guard = node.lock.lock().unwrap();
             let cfg = &node.config;
             let host = host.unwrap_or_else(|| if cfg.ws_host.is_empty() { crate::defaults::DEFAULT_WS_HOST.to_string() } else { cfg.ws_host.clone() });
-            let port = port.unwrap_or(cfg.ws_port);
+            let port = port.map(|p| p as i64).unwrap_or(cfg.ws_port);
             let mut config = WsConfig { modules: cfg.ws_modules.clone(), origins: cfg.ws_origins.clone(), prefix: String::new() };
             if let Some(a) = apis {
                 config.modules = split_trim(&a);
@@ -225,7 +225,7 @@ impl PrivateAdminApi {
         for name in ["startHTTP", "startRPC"] {
             let a = self.clone();
             let deprecated = name == "startRPC";
-            s = s.async_method(name, move |_c: CallContext, host: Option<String>, port: Option<i64>, cors: Option<String>, apis: Option<String>, vhosts: Option<String>| {
+            s = s.async_method(name, move |_c: CallContext, host: Option<String>, port: Option<isize>, cors: Option<String>, apis: Option<String>, vhosts: Option<String>| {
                 let a = a.clone();
                 async move {
                     if deprecated {
@@ -251,7 +251,7 @@ impl PrivateAdminApi {
             });
         }
         let a = self.clone();
-        s = s.async_method("startWS", move |_c: CallContext, host: Option<String>, port: Option<i64>, origins: Option<String>, apis: Option<String>| {
+        s = s.async_method("startWS", move |_c: CallContext, host: Option<String>, port: Option<isize>, origins: Option<String>, apis: Option<String>| {
             let a = a.clone();
             async move { a.start_ws(host, port, origins, apis).await }
         });
@@ -375,28 +375,28 @@ static GC_PERCENT: AtomicI64 = AtomicI64::new(100);
 /// missing feature (listed as a gap).
 fn debug_handler() -> Service {
     let mut s = Service::named("*debug.HandlerT");
-    s = s.method("verbosity", |level: i64| {
-        set_verbosity(level);
+    s = s.method("verbosity", |level: isize| {
+        set_verbosity(level as i64);
         Ok::<_, Error>(())
     });
     s = s.method("vmodule", |pattern: String| validate_vmodule(&pattern));
     s = s.method("backtraceAt", |location: String| validate_backtrace_at(&location));
     s = s.method("stacks", || Ok::<_, Error>(std::backtrace::Backtrace::force_capture().to_string()));
     s = s.method("freeOSMemory", || Ok::<_, Error>(()));
-    s = s.method("setGCPercent", |v: i64| Ok::<_, Error>(GC_PERCENT.swap(v, Ordering::SeqCst)));
+    s = s.method("setGCPercent", |v: isize| Ok::<_, Error>(GC_PERCENT.swap(v as i64, Ordering::SeqCst) as isize));
     s = s.method("memStats", || Err::<(), _>(unsupported("memStats")));
     s = s.method("gcStats", || Err::<(), _>(unsupported("gcStats")));
-    s = s.method("cpuProfile", |_f: String, _n: u64| Err::<(), _>(unsupported("cpuProfile")));
+    s = s.method("cpuProfile", |_f: String, _n: usize| Err::<(), _>(unsupported("cpuProfile")));
     s = s.method("startCPUProfile", |_f: String| Err::<(), _>(unsupported("startCPUProfile")));
     s = s.method("stopCPUProfile", || Err::<(), _>(unsupported("stopCPUProfile")));
-    s = s.method("goTrace", |_f: String, _n: u64| Err::<(), _>(unsupported("goTrace")));
+    s = s.method("goTrace", |_f: String, _n: usize| Err::<(), _>(unsupported("goTrace")));
     s = s.method("startGoTrace", |_f: String| Err::<(), _>(unsupported("startGoTrace")));
     s = s.method("stopGoTrace", || Err::<(), _>(unsupported("stopGoTrace")));
-    s = s.method("blockProfile", |_f: String, _n: u64| Err::<(), _>(unsupported("blockProfile")));
-    s = s.method("setBlockProfileRate", |_r: i64| Err::<(), _>(unsupported("setBlockProfileRate")));
+    s = s.method("blockProfile", |_f: String, _n: usize| Err::<(), _>(unsupported("blockProfile")));
+    s = s.method("setBlockProfileRate", |_r: isize| Err::<(), _>(unsupported("setBlockProfileRate")));
     s = s.method("writeBlockProfile", |_f: String| Err::<(), _>(unsupported("writeBlockProfile")));
-    s = s.method("mutexProfile", |_f: String, _n: u64| Err::<(), _>(unsupported("mutexProfile")));
-    s = s.method("setMutexProfileFraction", |_r: i64| Err::<(), _>(unsupported("setMutexProfileFraction")));
+    s = s.method("mutexProfile", |_f: String, _n: usize| Err::<(), _>(unsupported("mutexProfile")));
+    s = s.method("setMutexProfileFraction", |_r: isize| Err::<(), _>(unsupported("setMutexProfileFraction")));
     s = s.method("writeMutexProfile", |_f: String| Err::<(), _>(unsupported("writeMutexProfile")));
     s = s.method("writeMemProfile", |_f: String| Err::<(), _>(unsupported("writeMemProfile")));
     s
@@ -428,37 +428,47 @@ pub fn verbosity() -> i64 {
     VERBOSITY.load(Ordering::SeqCst)
 }
 
-/// Go `glog.Vmodule` pattern validation: `pattern=N[,pattern=N...]` with a non-empty pattern
-/// that does not contain a path separator problem; errors use Go's texts.
-fn validate_vmodule(value: &str) -> Result<(), Error> {
-    for pat in value.split(',') {
-        if pat.is_empty() {
+/// Go `GlogHandler.Vmodule` rule validation (the filter itself is not applied until
+/// `quorum-log` lands; the accepted syntax and the error text are Go's).
+fn validate_vmodule(ruleset: &str) -> Result<(), Error> {
+    let err = || Error::Other("expect comma-separated list of filename=N".into());
+    for rule in ruleset.split(',') {
+        // Empty strings such as from a trailing comma can be ignored
+        if rule.is_empty() {
             continue;
         }
-        let Some((pattern, lvl)) = pat.split_once('=') else {
-            return Err(Error::Other("syntax error: expect comma-separated list of filename=N".into()));
-        };
-        let (pattern, lvl) = (pattern.trim(), lvl.trim());
-        if pattern.is_empty() {
-            return Err(Error::Other("syntax error: expect comma-separated list of filename=N".into()));
+        // Ensure we have a pattern = level filter rule
+        let parts: Vec<&str> = rule.split('=').collect();
+        if parts.len() != 2 {
+            return Err(err());
         }
-        match lvl.parse::<i64>() {
-            Ok(v) if v >= 0 => {}
-            _ => return Err(Error::Other("syntax error: expect comma-separated list of filename=N".into())),
+        let (pattern, level) = (parts[0].trim(), parts[1].trim());
+        if pattern.is_empty() || level.is_empty() {
+            return Err(err());
+        }
+        // Parse the level (Go strconv.Atoi)
+        if level.parse::<i64>().is_err() {
+            return Err(err());
         }
     }
     Ok(())
 }
 
-/// Go `glog.BacktraceAt`: `file.go:N`.
-fn validate_backtrace_at(value: &str) -> Result<(), Error> {
-    if value.is_empty() {
-        return Ok(());
+/// Go `GlogHandler.BacktraceAt`: `file.go:234`.
+fn validate_backtrace_at(location: &str) -> Result<(), Error> {
+    let err = || Error::Other("expect file.go:234".into());
+    // Ensure the backtrace location contains two non-empty elements
+    let parts: Vec<&str> = location.split(':').collect();
+    if parts.len() != 2 {
+        return Err(err());
     }
-    let bad = || Error::Other("expect file.go:234".into());
-    let (file, line) = value.rsplit_once(':').ok_or_else(bad)?;
-    if file.is_empty() || line.parse::<i64>().map(|l| l < 0).unwrap_or(true) {
-        return Err(bad());
+    let (file, line) = (parts[0].trim(), parts[1].trim());
+    if file.is_empty() || line.is_empty() {
+        return Err(err());
+    }
+    // Ensure the .go prefix is present and the line is valid
+    if !file.ends_with(".go") || line.parse::<i64>().is_err() {
+        return Err(err());
     }
     Ok(())
 }

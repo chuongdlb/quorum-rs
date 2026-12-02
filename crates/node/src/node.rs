@@ -62,8 +62,8 @@ pub struct Node {
     stop: (Mutex<bool>, Condvar),
     start_stop_lock: Mutex<()>,
     pub(crate) lock: Mutex<Inner>,
-    pub(crate) http: Arc<HttpServer>,
-    pub(crate) ws: Arc<HttpServer>,
+    pub http: Arc<HttpServer>,
+    pub ws: Arc<HttpServer>,
     ipc: IpcServer,
     inproc_handler: Arc<RpcServer>,
     eventmux: Arc<TypeMux>,
@@ -452,6 +452,16 @@ impl Node {
             panic!("attempt to register lifecycle {} more than once", lifecycle.type_name());
         }
         inner.lifecycles.push(lifecycle);
+    }
+
+    /// The registered lifecycle set contains `l` (Go tests read `stack.lifecycles`).
+    pub fn has_lifecycle(&self, l: &Arc<dyn Lifecycle>) -> bool {
+        self.lock.lock().unwrap().lifecycles.iter().any(|x| Arc::ptr_eq(x, l))
+    }
+
+    /// The registered RPC APIs (Go tests read `stack.rpcAPIs`).
+    pub fn registered_apis(&self) -> Vec<Api> {
+        self.lock.lock().unwrap().rpc_apis.clone()
     }
 
     /// Go `RegisterProtocols`: adds backend's protocols to the node's p2p server. The server

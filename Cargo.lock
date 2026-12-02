@@ -2000,8 +2000,11 @@ name = "quorum-node"
 version = "24.4.1"
 dependencies = [
  "async-trait",
+ "bytes",
+ "flate2",
  "futures-util",
  "hex",
+ "http",
  "libc",
  "log",
  "quorum-accounts",
