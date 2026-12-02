@@ -5,7 +5,6 @@ use super::error::{ErrKind, Error, Result};
 use super::queue::FetchRequest;
 use super::{MAX_BLOCK_FETCH, MAX_HEADER_FETCH, MAX_RECEIPT_FETCH, MAX_STATE_FETCH, QOS_TUNING_PEERS, RTT_MAX_ESTIMATE, RTT_MIN_ESTIMATE};
 use quorum_common::{Hash, U256};
-use quorum_core::feed::Feed;
 use quorum_p2p::util::BoxFuture;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -323,8 +322,43 @@ enum Kind {
 /// Go `peerSet`: the collection of active peer participating in the chain download procedure.
 pub struct PeerSet {
     peers: Mutex<HashMap<String, Arc<PeerConnection>>>,
-    pub new_peer_feed: Feed<Arc<PeerConnection>>,
-    pub peer_drop_feed: Feed<Arc<PeerConnection>>,
+    new_peer_feed: AsyncFeed<Arc<PeerConnection>>,
+    peer_drop_feed: AsyncFeed<Arc<PeerConnection>>,
+}
+
+/// A one-to-many feed whose subscribers are tokio channels (Go `event.Feed` as used by the
+/// peer set: `SubscribeNewPeers` / `SubscribePeerDrops`). Sends never block.
+pub struct AsyncFeed<T: Clone + Send + 'static> {
+    inner: Arc<Mutex<(u64, Vec<(u64, tokio::sync::mpsc::UnboundedSender<T>)>)>>,
+}
+
+/// A subscription to an [`AsyncFeed`]; dropping it unsubscribes.
+pub struct AsyncSub<T: Clone + Send + 'static> {
+    id: u64,
+    inner: Arc<Mutex<(u64, Vec<(u64, tokio::sync::mpsc::UnboundedSender<T>)>)>>,
+}
+
+impl<T: Clone + Send + 'static> AsyncFeed<T> {
+    fn new() -> Self {
+        AsyncFeed { inner: Arc::new(Mutex::new((0, Vec::new()))) }
+    }
+    fn subscribe(&self) -> (tokio::sync::mpsc::UnboundedReceiver<T>, AsyncSub<T>) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut g = self.inner.lock().unwrap();
+        let id = g.0;
+        g.0 += 1;
+        g.1.push((id, tx));
+        (rx, AsyncSub { id, inner: self.inner.clone() })
+    }
+    fn send(&self, v: T) {
+        self.inner.lock().unwrap().1.retain(|(_, tx)| tx.send(v.clone()).is_ok());
+    }
+}
+
+impl<T: Clone + Send + 'static> Drop for AsyncSub<T> {
+    fn drop(&mut self) {
+        self.inner.lock().unwrap().1.retain(|(id, _)| *id != self.id);
+    }
 }
 
 impl Default for PeerSet {
@@ -336,7 +370,7 @@ impl Default for PeerSet {
 impl PeerSet {
     /// Go `newPeerSet`.
     pub fn new() -> PeerSet {
-        PeerSet { peers: Mutex::new(HashMap::new()), new_peer_feed: Feed::new(), peer_drop_feed: Feed::new() }
+        PeerSet { peers: Mutex::new(HashMap::new()), new_peer_feed: AsyncFeed::new(), peer_drop_feed: AsyncFeed::new() }
     }
 
     /// Go `Reset`: iterates over the current peer set, and resets each of the known peers to
@@ -399,6 +433,16 @@ impl PeerSet {
     /// Go `Peer`: the registered peer with the given id.
     pub fn peer(&self, id: &str) -> Option<Arc<PeerConnection>> {
         self.peers.lock().unwrap().get(id).cloned()
+    }
+
+    /// Go `SubscribeNewPeers`.
+    pub fn subscribe_new_peers(&self) -> (tokio::sync::mpsc::UnboundedReceiver<Arc<PeerConnection>>, AsyncSub<Arc<PeerConnection>>) {
+        self.new_peer_feed.subscribe()
+    }
+
+    /// Go `SubscribePeerDrops`.
+    pub fn subscribe_peer_drops(&self) -> (tokio::sync::mpsc::UnboundedReceiver<Arc<PeerConnection>>, AsyncSub<Arc<PeerConnection>>) {
+        self.peer_drop_feed.subscribe()
     }
 
     /// Go `Len`.

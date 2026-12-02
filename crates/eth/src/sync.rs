@@ -265,6 +265,14 @@ impl Handler {
         rx
     }
 
+    /// Go's test helper `peerToSyncOp(mode, h.peers.peerWithHighestTD())` followed by
+    /// `h.doSync(op)`: runs one sync cycle against the best peer.
+    pub async fn sync_with_best_peer(self: &Arc<Self>, mode: SyncMode) -> std::result::Result<(), String> {
+        let peer = self.peers.peer_with_highest_td().ok_or_else(|| "no peers".to_string())?;
+        let (head, td) = peer.head();
+        self.do_sync(ChainSyncOp { mode, peer, td, head }).await
+    }
+
     /// Go `doSync`: synchronizes the local blockchain with a remote peer.
     pub(crate) async fn do_sync(self: &Arc<Self>, op: ChainSyncOp) -> std::result::Result<(), String> {
         self.sync_cycles.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

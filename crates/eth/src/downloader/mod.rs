@@ -1,8 +1,8 @@
 //! Port of `eth/downloader`: the manual full chain synchronisation.
 //!
-//! Ported: the downloader, its queue, result store and peer set, full sync and the raft
-//! bounded full sync. Not ported yet: fast/snap sync (`statesync.go`, the snap syncer) and the
-//! downloader's `api.go`; a fast or snap sync request fails with an explicit error.
+//! Ported: the downloader, its queue, result store and peer set, full sync, the raft bounded
+//! full sync and fast sync (pivot, receipts, `statesync.go`). Not ported yet: the snap syncer
+//! and the downloader's `api.go`; a snap sync request fails with an explicit error.
 
 pub mod downloader;
 pub mod error;
@@ -11,6 +11,7 @@ pub mod modes;
 pub mod peer;
 pub mod queue;
 pub mod resultstore;
+mod state_sync;
 pub mod types;
 
 pub use downloader::*;

@@ -8,6 +8,7 @@ use super::metrics::metrics;
 use super::modes::SyncMode;
 use super::peer::{Peer, PeerConnection, PeerSet};
 use super::queue::{FetchRequest, FetchResult, Queue, BLOCK_CACHE_INITIAL_ITEMS, BLOCK_CACHE_MAX_ITEMS};
+use super::state_sync::{StateReq, StateSync};
 use super::types::{DataPack, Event, PeerDropFn};
 use super::*;
 use crate::protocols::eth::header_number;
@@ -43,11 +44,13 @@ pub struct SyncProgress {
 }
 
 #[derive(Default)]
-struct SyncStats {
+pub(super) struct SyncStats {
     chain_origin: u64,
     chain_height: u64,
-    state_processed: u64,
-    state_pending: u64,
+    pub(super) state_processed: u64,
+    pub(super) state_pending: u64,
+    pub(super) state_duplicate: u64,
+    pub(super) state_unexpected: u64,
 }
 
 /// A wait group (Go `sync.WaitGroup`) for the fetcher tasks.
@@ -105,19 +108,19 @@ pub struct Downloader {
     /// Scheduler for selecting the hashes to download
     queue: Queue,
     /// Set of active peers from which download can proceed
-    peers: PeerSet,
+    pub(super) peers: PeerSet,
 
     /// Database to state sync into (and deduplicate via)
-    state_db: Arc<dyn Database>,
+    pub(super) state_db: Arc<dyn Database>,
     /// Bloom filter for fast trie node and contract code existence checks
-    state_bloom: Option<Arc<SyncBloom>>,
+    pub(super) state_bloom: Option<Arc<SyncBloom>>,
 
-    stats: RwLock<SyncStats>,
+    pub(super) stats: RwLock<SyncStats>,
 
     blockchain: Arc<BlockChain>,
 
     /// Drops a peer for misbehaving
-    drop_peer: Option<PeerDropFn>,
+    pub(super) drop_peer: Option<PeerDropFn>,
     /// Quorum: called when a sync starts (permissioned nodes track the sync status)
     sync_status_hook: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Maximum chain reorganisation
@@ -128,8 +131,12 @@ pub struct Downloader {
     notified: AtomicU32,
     committed: AtomicU32,
     /// The maximum block number which can be regarded as ancient data.
-    #[allow(dead_code)]
     ancient_limit: AtomicU64,
+    /// Whether the state sync runs through the snap syncer (Go `snapSync`)
+    #[allow(dead_code)]
+    snap_sync: std::sync::atomic::AtomicBool,
+    /// Pivot header is lock protected (Go `pivotHeader` under `pivotLock`)
+    pivot_header: RwLock<Option<Arc<Header>>>,
 
     // Channels
     header_tx: mpsc::Sender<DataPack>,
@@ -144,12 +151,18 @@ pub struct Downloader {
     receipt_wake_rx: tokio::sync::Mutex<mpsc::Receiver<bool>>,
     header_proc_tx: mpsc::Sender<Vec<Arc<Header>>>,
     header_proc_rx: tokio::sync::Mutex<mpsc::Receiver<Vec<Arc<Header>>>>,
+    /// Go `stateSyncStart`: state sync jobs for the state fetcher
+    pub(super) state_sync_start_tx: mpsc::Sender<Arc<StateSync>>,
+    /// Go `trackStateReq`: requests the state sync loop made, for timeout tracking
+    pub(super) track_state_req_tx: mpsc::Sender<StateReq>,
+    /// Go `stateCh`: node state data delivered by peers
+    state_ch_tx: mpsc::Sender<DataPack>,
 
     cancel: Mutex<CancelState>,
     cancel_wg: WaitGroup,
 
     /// Quit signal to signal termination
-    quit: Signal,
+    pub(super) quit: Signal,
 }
 
 /// Which kind of data a `fetch_parts` run downloads.
@@ -170,7 +183,7 @@ impl Part {
     }
 }
 
-fn short(id: &str) -> &str {
+pub(super) fn short(id: &str) -> &str {
     // Tests use short IDs, don't choke on them
     if id.len() < 16 {
         id
@@ -208,12 +221,40 @@ impl Downloader {
         chain: Arc<BlockChain>,
         drop_peer: Option<PeerDropFn>,
     ) -> Arc<Downloader> {
+        Self::new_inner(checkpoint, state_db, state_bloom, chain, drop_peer, None)
+    }
+
+    /// Like `new`, with the Quorum permission hook `core.SetSyncStatus` (called when a sync
+    /// cycle starts).
+    pub fn new_with_sync_status_hook(
+        checkpoint: u64,
+        state_db: Arc<dyn Database>,
+        state_bloom: Option<Arc<SyncBloom>>,
+        chain: Arc<BlockChain>,
+        drop_peer: Option<PeerDropFn>,
+        hook: Arc<dyn Fn() + Send + Sync>,
+    ) -> Arc<Downloader> {
+        Self::new_inner(checkpoint, state_db, state_bloom, chain, drop_peer, Some(hook))
+    }
+
+    fn new_inner(
+        checkpoint: u64,
+        state_db: Arc<dyn Database>,
+        state_bloom: Option<Arc<SyncBloom>>,
+        chain: Arc<BlockChain>,
+        drop_peer: Option<PeerDropFn>,
+        sync_status_hook: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Arc<Downloader> {
         let (header_tx, header_rx) = mpsc::channel(1);
         let (body_tx, body_rx) = mpsc::channel(1);
         let (receipt_tx, receipt_rx) = mpsc::channel(1);
         let (body_wake_tx, body_wake_rx) = mpsc::channel(1);
         let (receipt_wake_tx, receipt_wake_rx) = mpsc::channel(1);
         let (header_proc_tx, header_proc_rx) = mpsc::channel(1);
+        let (state_sync_start_tx, state_sync_start_rx) = mpsc::channel(1);
+        let (track_state_req_tx, track_state_req_rx) = mpsc::channel(1);
+        let (state_ch_tx, state_ch_rx) = mpsc::channel(1);
+        let quit = Signal::new();
         let dl = Arc::new(Downloader {
             rtt_estimate: AtomicU64::new(RTT_MAX_ESTIMATE.as_nanos() as u64),
             rtt_confidence: AtomicU64::new(ONE_MILLION),
@@ -227,13 +268,15 @@ impl Downloader {
             state_bloom,
             blockchain: chain,
             drop_peer,
-            sync_status_hook: None,
+            sync_status_hook,
             // Quorum: reset the value of maxForkAncestry for Quorum based
             full_max_fork_ancestry: quorum_params::get_immutability_threshold(),
             synchronising: AtomicU32::new(0),
             notified: AtomicU32::new(0),
             committed: AtomicU32::new(0),
             ancient_limit: AtomicU64::new(0),
+            snap_sync: std::sync::atomic::AtomicBool::new(false),
+            pivot_header: RwLock::new(None),
             header_tx,
             header_rx: tokio::sync::Mutex::new(header_rx),
             body_tx,
@@ -246,32 +289,16 @@ impl Downloader {
             receipt_wake_rx: tokio::sync::Mutex::new(receipt_wake_rx),
             header_proc_tx,
             header_proc_rx: tokio::sync::Mutex::new(header_proc_rx),
+            state_sync_start_tx,
+            track_state_req_tx,
+            state_ch_tx,
             cancel: Mutex::new(CancelState::default()),
             cancel_wg: WaitGroup::default(),
-            quit: Signal::new(),
+            quit: quit.clone(),
         });
         let weak = Arc::downgrade(&dl);
-        tokio::spawn(Self::qos_tuner(weak));
-        dl
-    }
-
-    /// Like `new`, with the Quorum permission hook `core.SetSyncStatus` (called when a sync
-    /// cycle starts).
-    pub fn new_with_sync_status_hook(
-        checkpoint: u64,
-        state_db: Arc<dyn Database>,
-        state_bloom: Option<Arc<SyncBloom>>,
-        chain: Arc<BlockChain>,
-        drop_peer: Option<PeerDropFn>,
-        hook: Arc<dyn Fn() + Send + Sync>,
-    ) -> Arc<Downloader> {
-        let dl = Self::new(checkpoint, state_db, state_bloom, chain, drop_peer);
-        // `new` has not shared the Arc yet beyond the qos task, which never reads the hook.
-        let dl = Arc::try_unwrap(dl).unwrap_or_else(|_| unreachable!("downloader is not shared yet"));
-        let mut dl = dl;
-        dl.sync_status_hook = Some(hook);
-        let dl = Arc::new(dl);
-        tokio::spawn(Self::qos_tuner(Arc::downgrade(&dl)));
+        tokio::spawn(Self::qos_tuner(weak.clone()));
+        tokio::spawn(Self::state_fetcher(weak, quit, state_sync_start_rx, state_ch_rx, track_state_req_rx));
         dl
     }
 
@@ -378,8 +405,8 @@ impl Downloader {
                 b.close();
             }
         }
-        if mode == SyncMode::FAST_SYNC || mode == SyncMode::SNAP_SYNC {
-            return Err(Error::other("fast and snap sync are not supported by this downloader (state sync is not ported)"));
+        if mode == SyncMode::SNAP_SYNC {
+            return Err(Error::other("snap sync is not supported by this downloader (the snap syncer is not ported)"));
         }
         // Reset the queue, peer set and wake channels to clean any internal leftover state
         self.queue.reset(BLOCK_CACHE_MAX_ITEMS, BLOCK_CACHE_INITIAL_ITEMS);
@@ -425,11 +452,21 @@ impl Downloader {
         while self.header_proc_rx.lock().await.try_recv().is_ok() {}
     }
 
+    /// The number of the current fast sync pivot header (0 without one).
+    fn pivot_number(&self) -> u64 {
+        self.pivot_header.read().unwrap().as_ref().map_or(0, |h| header_number(h))
+    }
+
     fn get_mode(&self) -> SyncMode {
         SyncMode(self.mode.load(Ordering::SeqCst))
     }
 
-    fn cancel_signal(&self) -> Signal {
+    /// The identifier of the peer the current sync cycle runs against (Go `cancelPeer`).
+    pub(super) fn cancel_peer(&self) -> String {
+        self.cancel.lock().unwrap().peer.clone()
+    }
+
+    pub(super) fn cancel_signal(&self) -> Signal {
         // Go reads a possibly nil channel (blocks forever); an unfired signal is equivalent
         self.cancel.lock().unwrap().signal.clone().unwrap_or_default()
     }
@@ -463,7 +500,13 @@ impl Downloader {
         let _terminated = scopeguard(move || quorum_log::debug!("Synchronisation terminated", "elapsed" => format!("{:?}", start.elapsed())));
 
         // Look up the sync boundaries: the common ancestor and the target block
-        let (latest, pivot) = self.fetch_head(p).await?;
+        let (latest, mut pivot) = self.fetch_head(p).await?;
+        if mode == SyncMode::FAST_SYNC && pivot.is_none() {
+            // If no pivot block was returned, the head is below the min full block threshold
+            // (i.e. new chian). In that case we won't really fast sync anyway, but still
+            // need a valid pivot block to avoid some code hitting nil panics on an access.
+            pivot = Some(Arc::new(self.blockchain.current_block().header()));
+        }
         let height = header_number(&latest);
 
         let mut origin = self.find_ancestor(p, &latest).await?;
@@ -474,16 +517,74 @@ impl Downloader {
             }
             s.chain_height = height;
         }
-        let _ = pivot;
+        // Ensure our origin point is below any fast sync pivot point
+        if mode == SyncMode::FAST_SYNC {
+            if height <= FS_MIN_FULL_BLOCKS {
+                origin = 0;
+            } else {
+                let pivot_number = header_number(pivot.as_ref().expect("fast sync pivot"));
+                if pivot_number <= origin {
+                    origin = pivot_number - 1;
+                }
+                // Write out the pivot into the database so a rollback beyond it will
+                // reenable fast sync
+                rawdb::write_last_pivot_number(&*self.state_db, pivot_number);
+            }
+        }
         self.committed.store(1, Ordering::SeqCst);
+        if mode == SyncMode::FAST_SYNC && header_number(pivot.as_ref().expect("fast sync pivot")) != 0 {
+            self.committed.store(0, Ordering::SeqCst);
+        }
+        if mode == SyncMode::FAST_SYNC {
+            // Set the ancient data limitation. If we are running fast sync, all block data
+            // older than ancientLimit will be written to the ancient store. More recent data
+            // will be written to the active database and will wait for the freezer to
+            // migrate.
+            //
+            // If there is a checkpoint available, then calculate the ancientLimit through
+            // that. Otherwise calculate the ancient limit through the advertised height of
+            // the remote peer.
+            //
+            // The reason for picking checkpoint first is that a malicious peer can give us a
+            // fake (very high) height, forcing the ancient limit to also be very high. The
+            // peer would start to feed us valid blocks until head, resulting in all of the
+            // blocks might be written into the ancient store. A following mini-reorg could
+            // cause issues.
+            let max_fork = self.full_max_fork_ancestry;
+            let limit = if self.checkpoint != 0 && self.checkpoint > max_fork + 1 {
+                self.checkpoint
+            } else if height > max_fork + 1 {
+                height - max_fork - 1
+            } else {
+                0
+            };
+            self.ancient_limit.store(limit, Ordering::SeqCst);
+            // Ignore the error here since light client can also hit here.
+            let frozen = self.state_db.ancients().unwrap_or(0);
 
+            // If a part of blockchain data has already been written into active store,
+            // disable the ancient style insertion explicitly.
+            if origin >= frozen && frozen != 0 {
+                self.ancient_limit.store(0, Ordering::SeqCst);
+                quorum_log::info!("Disabling direct-ancient mode", "origin" => origin, "ancient" => frozen - 1);
+            } else if limit > 0 {
+                quorum_log::debug!("Enabling direct-ancient mode", "ancient" => limit);
+            }
+            // Rewind the ancient store and blockchain if reorg happens.
+            if origin + 1 < frozen {
+                let bc = self.blockchain.clone();
+                let r = tokio::task::spawn_blocking(move || bc.set_head(origin + 1)).await.expect("set_head task");
+                if let Err(e) = r {
+                    return Err(Error::other(e.to_string()));
+                }
+            }
+        }
         // Initiate the sync using a concurrent header and content retrieval algorithm
         self.queue.prepare(origin + 1, mode);
         let from = origin + 1;
-        origin = from;
         let this = self.clone();
         let p1 = p.clone();
-        let fetchers: Vec<FetcherFn> = vec![
+        let mut fetchers: Vec<FetcherFn> = vec![
             // Headers are always retrieved
             Box::new({
                 let this = this.clone();
@@ -501,13 +602,21 @@ impl Downloader {
             }),
             Box::new({
                 let this = this.clone();
-                move || Box::pin(async move { this.process_headers(origin, td).await })
-            }),
-            Box::new({
-                let this = this.clone();
-                move || Box::pin(async move { this.process_full_sync_content().await })
+                move || Box::pin(async move { this.process_headers(from, td).await })
             }),
         ];
+        if mode == SyncMode::FAST_SYNC {
+            *self.pivot_header.write().unwrap() = pivot;
+            fetchers.push(Box::new({
+                let this = this.clone();
+                move || Box::pin(async move { this.process_fast_sync_content().await })
+            }));
+        } else if mode == SyncMode::FULL_SYNC {
+            fetchers.push(Box::new({
+                let this = this.clone();
+                move || Box::pin(async move { this.process_full_sync_content().await })
+            }));
+        }
         self.spawn_sync(fetchers).await
     }
 
@@ -550,7 +659,7 @@ impl Downloader {
     /// Go `cancel`: aborts all of the operations and resets the queue. However, cancel does
     /// not wait for the running download tasks to finish. This method should be used when
     /// cancelling the downloads from inside the downloader.
-    fn cancel(&self) {
+    pub(super) fn cancel(&self) {
         // Close the current cancel channel
         if let Some(s) = &self.cancel.lock().unwrap().signal {
             s.fire();
@@ -883,6 +992,7 @@ impl Downloader {
 
         // Create a timeout timer, and the associated header fetcher
         let mut skeleton = true; // Skeleton assembly phase or finishing up
+        let mut pivoting = false; // Whether the next request is pivot verification
         let mut request: Instant; // time of the last skeleton fetch request
         let mut timeout = Timer::stopped(); // timer to dump a non-responsive active peer
         let mut ttl;
@@ -907,6 +1017,20 @@ impl Downloader {
                 }
             }};
         }
+        macro_rules! get_next_pivot {
+            () => {{
+                pivoting = true;
+                request = Instant::now();
+                ttl = self.request_ttl();
+                timeout.reset(ttl);
+
+                let pivot = self.pivot_number();
+                quorum_log::trace!("Fetching next pivot header", "peer" => short(&p.id), "number" => pivot + FS_MIN_FULL_BLOCKS);
+                self.spawn_request(p, move |peer| async move {
+                    let _ = peer.request_headers_by_number(pivot + FS_MIN_FULL_BLOCKS, 2, (FS_MIN_FULL_BLOCKS - 9) as usize, false).await; // move +64 when it's 2x64-8 deep
+                });
+            }};
+        }
         // Start pulling the header chain skeleton until all is done
         let ancestor = from;
         get_headers!(from);
@@ -925,10 +1049,36 @@ impl Downloader {
                     metrics().header_req.update_since(request);
                     timeout.stop();
 
-                    // (Fast sync pivot handling is not ported: the pivot is always 0.)
-                    let pivot: u64 = 0;
-                    let _ = pivot;
+                    // If the pivot is being checked, move if it became stale and run the real retrieval
+                    let pivot: u64 = self.pivot_number();
 
+                    if pivoting {
+                        if packet.items() == 2 {
+                            // Retrieve the headers and do some sanity checks, just in case
+                            let DataPack::Headers { headers, .. } = &packet else { unreachable!() };
+                            let (have, want) = (header_number(&headers[0]), pivot + FS_MIN_FULL_BLOCKS);
+                            if have != want {
+                                quorum_log::warn!("Peer sent invalid next pivot", "have" => have, "want" => want);
+                                return Err(Error::wrap(ErrKind::InvalidChain, format!("next pivot number {have} != requested {want}")));
+                            }
+                            let (have, want) = (header_number(&headers[1]), pivot + 2 * FS_MIN_FULL_BLOCKS - 8);
+                            if have != want {
+                                quorum_log::warn!("Peer sent invalid pivot confirmer", "have" => have, "want" => want);
+                                return Err(Error::wrap(ErrKind::InvalidChain, format!("next pivot confirmer number {have} != requested {want}")));
+                            }
+                            quorum_log::warn!("Pivot seemingly stale, moving", "old" => pivot, "new" => headers[0].number.to_string());
+                            let new_pivot = header_number(&headers[0]);
+                            *self.pivot_header.write().unwrap() = Some(headers[0].clone());
+
+                            // Write out the pivot into the database so a rollback beyond it
+                            // will reenable fast sync and update the state root that the
+                            // state syncer will be downloading.
+                            rawdb::write_last_pivot_number(&*self.state_db, new_pivot);
+                        }
+                        pivoting = false;
+                        get_headers!(from);
+                        continue;
+                    }
                     // If the skeleton's finished, pull any remaining head headers directly
                     // from the origin
                     if skeleton && packet.items() == 0 {
@@ -938,6 +1088,17 @@ impl Downloader {
                     }
                     // If no more headers are inbound, notify the content fetchers and return
                     if packet.items() == 0 {
+                        // Don't abort header fetches while the pivot is downloading
+                        if self.committed.load(Ordering::SeqCst) == 0 && pivot <= from {
+                            quorum_log::debug!("No headers, waiting for pivot commit", "peer" => short(&p.id));
+                            tokio::select! {
+                                _ = sleep(FS_HEADER_CONT_CHECK) => {
+                                    get_headers!(from);
+                                    continue;
+                                }
+                                _ = cancel.wait() => return Err(Error::new(ErrKind::Canceled)),
+                            }
+                        }
                         // Pivot done (or not in fast sync) and no more headers, terminate the process
                         quorum_log::debug!("No more headers available", "peer" => short(&p.id));
                         tokio::select! {
@@ -1000,7 +1161,14 @@ impl Downloader {
                             _ = cancel.wait() => return Err(Error::new(ErrKind::Canceled)),
                         }
                         from += count;
-                        get_headers!(from);
+
+                        // If we're still skeleton filling fast sync, check pivot staleness
+                        // before continuing to the next skeleton filling
+                        if skeleton && pivot > 0 {
+                            get_next_pivot!();
+                        } else {
+                            get_headers!(from);
+                        }
                     } else {
                         // No headers delivered, or all of them being delayed, sleep a bit and retry
                         quorum_log::trace!("All headers delayed, waiting", "peer" => short(&p.id));
@@ -1408,6 +1576,21 @@ impl Downloader {
                         return Err(Error::new(ErrKind::StallingPeer));
                     }
                 }
+                // If fast or light syncing, ensure promised headers are indeed delivered. This is
+                // needed to detect scenarios where an attacker feeds a bad pivot and then
+                // bails out of delivering the post-pivot blocks that would flag the invalid
+                // content.
+                //
+                // This check cannot be executed "as is" for full imports, since blocks may
+                // still be queued for processing when the header download completes. However,
+                // as long as the peer gave us something useful, we're already happy/progressed
+                // (above check).
+                if mode == SyncMode::FAST_SYNC || mode == SyncMode::LIGHT_SYNC {
+                    let head = self.blockchain.current_header();
+                    if td > self.blockchain.get_td(&head.hash(), header_number(&head)).unwrap_or_default() {
+                        return Err(Error::new(ErrKind::StallingPeer));
+                    }
+                }
                 // Disable any rollback and return
                 *rollback = 0;
                 return Ok(());
@@ -1425,6 +1608,39 @@ impl Downloader {
                 let limit = MAX_HEADERS_PROCESS.min(headers.len());
                 let chunk: Vec<Arc<Header>> = headers[..limit].to_vec();
 
+                // In case of header only syncing, validate the chunk immediately
+                if mode == SyncMode::FAST_SYNC || mode == SyncMode::LIGHT_SYNC {
+                    // If we're importing pure headers, verify based on their recentness
+                    let pivot = self.pivot_number();
+
+                    let mut frequency = FS_HEADER_CHECK_FREQUENCY;
+                    if header_number(&chunk[chunk.len() - 1]) + FS_HEADER_FORCE_VERIFY > pivot {
+                        frequency = 1;
+                    }
+                    let bc = self.blockchain.clone();
+                    let c2 = chunk.clone();
+                    let (n, res) = tokio::task::spawn_blocking(move || bc.insert_header_chain(&c2, frequency)).await.expect("insert_header_chain task");
+                    if let Err(err) = res {
+                        *rollback_err = Some(err.to_string());
+
+                        // If some headers were inserted, track them as uncertain
+                        if (mode == SyncMode::FAST_SYNC || frequency > 1) && n > 0 && *rollback == 0 {
+                            *rollback = header_number(&chunk[0]);
+                        }
+                        let bad = &chunk[n.min(chunk.len() - 1)];
+                        quorum_log::warn!("Invalid header encountered", "number" => bad.number.to_string(), "hash" => format!("{:x}", bad.hash()), "parent" => format!("{:x}", bad.parent_hash), "err" => err.to_string());
+                        return Err(Error::wrap(ErrKind::InvalidChain, err));
+                    }
+                    // All verifications passed, track all headers within the alloted limits
+                    if mode == SyncMode::FAST_SYNC {
+                        let head = header_number(&chunk[chunk.len() - 1]);
+                        if head.wrapping_sub(*rollback) > FS_HEADER_SAFETY_NET {
+                            *rollback = head - FS_HEADER_SAFETY_NET;
+                        } else {
+                            *rollback = 1;
+                        }
+                    }
+                }
                 // Unless we're doing light chains, schedule the headers for associated
                 // content retrieval
                 if mode == SyncMode::FULL_SYNC || mode == SyncMode::FAST_SYNC || mode == SyncMode::BOUNDED_FULL_SYNC {
@@ -1472,6 +1688,184 @@ impl Downloader {
             }
             self.import_block_results(results).await?;
         }
+    }
+
+    /// Go `processFastSyncContent`: takes fetch results from the queue and writes them to the
+    /// database. It also controls the synchronisation of state nodes of the pivot block.
+    async fn process_fast_sync_content(self: &Arc<Self>) -> Result<()> {
+        // Start syncing state of the reported head block. This should get us most of the
+        // state of the pivot block.
+        let root = self.pivot_header.read().unwrap().as_ref().expect("pivot header set").root;
+        let mut sync = self.sync_state(root).await;
+        self.close_on_err(&sync);
+
+        let r = self.fast_sync_content_loop(&mut sync).await;
+        // The `sync` object is replaced every time the pivot moves; cancel the very last
+        // active one (Go's deferred closure)
+        let _ = sync.cancel().await;
+        r
+    }
+
+    /// Go's `closeOnErr` closure: wakes up `Results` when the state sync failed.
+    fn close_on_err(self: &Arc<Self>, s: &Arc<StateSync>) {
+        let (this, s) = (self.clone(), s.clone());
+        tokio::spawn(async move {
+            if let Err(e) = s.wait().await {
+                if !e.is(ErrKind::CancelStateFetch) && !e.is(ErrKind::Canceled) {
+                    this.queue.close(); // wake up Results
+                }
+            }
+        });
+    }
+
+    async fn fast_sync_content_loop(self: &Arc<Self>, sync: &mut Arc<StateSync>) -> Result<()> {
+        // To cater for moving pivot points, track the pivot block and subsequently accumulated
+        // download results separately.
+        let mut old_pivot: Option<Arc<FetchResult>> = None; // Locked in pivot block, might change eventually
+        let mut old_tail: Vec<Arc<FetchResult>> = Vec::new(); // Downloaded content after the pivot
+        loop {
+            // Wait for the next batch of downloaded data to be available, and if the pivot
+            // block became stale, move the goalpost
+            let mut results = self.queue.results(old_pivot.is_none()).await; // Block if we're not monitoring pivot staleness
+            if results.is_empty() {
+                // If pivot sync is done, stop
+                if old_pivot.is_none() {
+                    return sync.cancel().await;
+                }
+                // If sync failed, stop
+                if self.cancel_signal().is_fired() {
+                    let _ = sync.cancel().await;
+                    return Err(Error::new(ErrKind::Canceled));
+                }
+            }
+            // If we haven't downloaded the pivot block yet, check pivot staleness
+            // notifications from the header downloader
+            let mut pivot = self.pivot_header.read().unwrap().clone().expect("pivot header set");
+
+            if old_pivot.is_none() {
+                if pivot.root != sync.root {
+                    let _ = sync.cancel().await;
+                    *sync = self.sync_state(pivot.root).await;
+                    self.close_on_err(sync);
+                }
+            } else {
+                let mut all = vec![old_pivot.clone().unwrap()];
+                all.extend(old_tail.iter().cloned());
+                all.extend(results);
+                results = all;
+            }
+            // Split around the pivot block and process the two sides via fast/full sync
+            if self.committed.load(Ordering::SeqCst) == 0 {
+                let latest = results[results.len() - 1].header.clone();
+                // If the height is above the pivot block by 2 sets, it means the pivot become
+                // stale in the network and it was garbage collected, move to a new pivot.
+                //
+                // Note, we have `reorgProtHeaderDelay` number of blocks withheld, Those need
+                // to be taken into account, otherwise we're detecting the pivot move late
+                // and will drop peers due to unavailable state!!!
+                let height = header_number(&latest);
+                if height + REORG_PROT_HEADER_DELAY as u64 >= header_number(&pivot) + 2 * FS_MIN_FULL_BLOCKS {
+                    quorum_log::warn!("Pivot became stale, moving", "old" => header_number(&pivot), "new" => height - FS_MIN_FULL_BLOCKS + REORG_PROT_HEADER_DELAY as u64);
+                    pivot = results[results.len() - 1 - FS_MIN_FULL_BLOCKS as usize + REORG_PROT_HEADER_DELAY].header.clone(); // must exist as lower old pivot is uncommitted
+
+                    *self.pivot_header.write().unwrap() = Some(pivot.clone());
+
+                    // Write out the pivot into the database so a rollback beyond it will
+                    // reenable fast sync
+                    rawdb::write_last_pivot_number(&*self.state_db, header_number(&pivot));
+                }
+            }
+            let (p, before_p, after_p) = split_around_pivot(header_number(&pivot), results);
+            self.commit_fast_sync_data(before_p, sync).await?;
+            if let Some(p) = p {
+                // If new pivot block found, cancel old state retrieval and restart
+                if !old_pivot.as_ref().is_some_and(|o| Arc::ptr_eq(o, &p)) {
+                    let _ = sync.cancel().await;
+                    *sync = self.sync_state(p.header.root).await;
+                    self.close_on_err(sync);
+                    old_pivot = Some(p.clone());
+                }
+                // Wait for completion, occasionally checking for pivot staleness
+                tokio::select! {
+                    _ = sync.done.wait() => {
+                        if let Some(e) = sync.err() {
+                            return Err(e);
+                        }
+                        self.commit_pivot_block(&p).await?;
+                        old_pivot = None;
+                    }
+                    _ = sleep(Duration::from_secs(1)) => {
+                        old_tail = after_p;
+                        continue;
+                    }
+                }
+            }
+            // Fast sync done, pivot commit done, full import
+            self.import_block_results(after_p).await?;
+        }
+    }
+
+    /// Go `commitFastSyncData`.
+    async fn commit_fast_sync_data(self: &Arc<Self>, results: Vec<Arc<FetchResult>>, state_sync: &Arc<StateSync>) -> Result<()> {
+        // Check for any early termination requests
+        if results.is_empty() {
+            return Ok(());
+        }
+        if self.quit.is_fired() {
+            return Err(Error::new(ErrKind::CancelContentProcessing));
+        }
+        if state_sync.done.is_fired() {
+            state_sync.wait().await?;
+        }
+        // Retrieve the a batch of results to import
+        let (first, last) = (&results[0].header, &results[results.len() - 1].header);
+        quorum_log::debug!(
+            "Inserting fast-sync blocks",
+            "items" => results.len(),
+            "firstnum" => first.number.to_string(),
+            "firsthash" => format!("{:x}", first.hash()),
+            "lastnumn" => last.number.to_string(),
+            "lasthash" => format!("{:x}", last.hash())
+        );
+        let (blocks, receipts) = fetch_results_to_blocks(&results);
+        let (bc, limit) = (self.blockchain.clone(), self.ancient_limit.load(Ordering::SeqCst));
+        let (index, res) = tokio::task::spawn_blocking(move || bc.insert_receipt_chain(&blocks, &receipts, limit)).await.expect("insert_receipt_chain task");
+        if let Err(err) = res {
+            let r = &results[index.min(results.len() - 1)];
+            quorum_log::debug!("Downloaded item processing failed", "number" => r.header.number.to_string(), "hash" => format!("{:x}", r.header.hash()), "err" => err.to_string());
+            return Err(Error::wrap(ErrKind::InvalidChain, err));
+        }
+        Ok(())
+    }
+
+    /// Go `commitPivotBlock`.
+    async fn commit_pivot_block(self: &Arc<Self>, result: &Arc<FetchResult>) -> Result<()> {
+        let (blocks, receipts) = fetch_results_to_blocks(std::slice::from_ref(result));
+        let hash = blocks[0].hash();
+        quorum_log::debug!("Committing fast sync pivot as new head", "number" => blocks[0].number_u64(), "hash" => format!("{hash:x}"));
+
+        // Commit the pivot block as the new head, will require full sync from here on
+        let (bc, limit) = (self.blockchain.clone(), self.ancient_limit.load(Ordering::SeqCst));
+        let (_, res) = tokio::task::spawn_blocking(move || {
+            let (_, r) = bc.insert_receipt_chain(&blocks, &receipts, limit);
+            r?;
+            bc.fast_sync_commit_head(&hash)
+        })
+        .await
+        .map(|r| ((), r))
+        .expect("commit pivot task");
+        res.map_err(|e| Error::other(e.to_string()))?;
+        self.committed.store(1, Ordering::SeqCst);
+
+        // If we had a bloom filter for the state sync, deallocate it now. Note, we only
+        // deallocate internally, but keep the empty wrapper. This ensures that if we do a
+        // rollback after committing the pivot and restarting fast sync, we don't end up
+        // using a nil bloom. Empty bloom is fine, it just returns that it does not have the
+        // info we need, so reach down to the database instead.
+        if let Some(b) = &self.state_bloom {
+            b.close();
+        }
+        Ok(())
     }
 
     /// Go `importBlockResults`.
@@ -1535,12 +1929,9 @@ impl Downloader {
     }
 
     /// Go `DeliverNodeData`: injects a new batch of node state data received from a remote
-    /// node. (There is no state syncer to consume it yet: the data is dropped and counted.)
+    /// node.
     pub async fn deliver_node_data(&self, id: &str, data: Vec<Vec<u8>>) -> Result<()> {
-        let pack = DataPack::States { peer_id: id.to_string(), states: data };
-        metrics().state_in.mark(pack.items() as i64);
-        metrics().state_drop.mark(pack.items() as i64);
-        Err(Error::new(ErrKind::NoSyncActive))
+        self.deliver(&self.state_ch_tx, DataPack::States { peer_id: id.to_string(), states: data }, &*metrics().state_in, &*metrics().state_drop).await
     }
 
     /// Go `deliver`: injects a new batch of data received from a remote node.
@@ -1995,4 +2386,40 @@ mod tests {
         assert_eq!(short("abc"), "abc");
         assert_eq!(short("0123456789abcdef0123"), "01234567");
     }
+}
+
+/// Go `splitAroundPivot`.
+fn split_around_pivot(pivot: u64, results: Vec<Arc<FetchResult>>) -> (Option<Arc<FetchResult>>, Vec<Arc<FetchResult>>, Vec<Arc<FetchResult>>) {
+    if results.is_empty() {
+        return (None, Vec::new(), Vec::new());
+    }
+    if header_number(&results[results.len() - 1].header) < pivot {
+        // the pivot is somewhere in the future
+        return (None, results, Vec::new());
+    }
+    // This can also be optimized, but only happens very seldom
+    let (mut p, mut before, mut after) = (None, Vec::new(), Vec::new());
+    for result in results {
+        let num = header_number(&result.header);
+        if num < pivot {
+            before.push(result);
+        } else if num == pivot {
+            p = Some(result);
+        } else {
+            after.push(result);
+        }
+    }
+    (p, before, after)
+}
+
+/// The blocks and receipts of a batch of fetch results.
+fn fetch_results_to_blocks(results: &[Arc<FetchResult>]) -> (Vec<Arc<Block>>, Vec<Vec<quorum_types::Receipt>>) {
+    let mut blocks = Vec::with_capacity(results.len());
+    let mut receipts = Vec::with_capacity(results.len());
+    for r in results {
+        let d = r.data.lock().unwrap();
+        blocks.push(Arc::new(Block::new_with_header(&r.header).with_body(&d.transactions, &d.uncles)));
+        receipts.push(d.receipts.clone());
+    }
+    (blocks, receipts)
 }
