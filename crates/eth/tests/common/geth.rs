@@ -104,11 +104,24 @@ impl Geth {
     /// Starts geth on `datadir` (which must be a private copy), no discovery, listening on a
     /// free 127.0.0.1 port. `extra` are additional command line flags.
     pub fn start_on(datadir: &Path, root: PathBuf, extra: &[&str]) -> Geth {
+        Geth::start_on_ptm(datadir, root, extra, None)
+    }
+
+    /// Like [`Geth::start_on`] with a private transaction manager (`--ptm.url`): `PRIVATE_CONFIG`
+    /// is removed from the environment instead of being `ignore`.
+    pub fn start_on_ptm(datadir: &Path, root: PathBuf, extra: &[&str], ptm_url: Option<&str>) -> Geth {
         let port = free_tcp_port();
         let ipc = root.join("g.ipc");
         let mut cmd = Command::new(geth_path());
-        cmd.env("PRIVATE_CONFIG", "ignore")
-            .args(["--datadir", datadir.to_str().unwrap(), "--nodiscover", "--nat", "none", "--maxpeers", "10", "--verbosity", "4"])
+        match ptm_url {
+            Some(u) => {
+                cmd.env_remove("PRIVATE_CONFIG").args(["--ptm.url", u, "--ptm.timeout", "5"]);
+            }
+            None => {
+                cmd.env("PRIVATE_CONFIG", "ignore");
+            }
+        }
+        cmd.args(["--datadir", datadir.to_str().unwrap(), "--nodiscover", "--nat", "none", "--maxpeers", "10", "--verbosity", "4"])
             .args(["--port", &port.to_string(), "--ipcpath", ipc.to_str().unwrap()])
             .args(extra)
             .stdout(Stdio::null())

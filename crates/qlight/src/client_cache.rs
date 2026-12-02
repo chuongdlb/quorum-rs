@@ -59,6 +59,13 @@ impl ClientCache {
     }
 }
 
+impl ClientCache {
+    /// Not in Go: the private state root (base64) cached for a block hash, if any (tests).
+    pub fn cached_private_state_root(&self, block_hash: &Hash) -> Option<String> {
+        self.private_block_cache.get(&block_hash.to_base64())
+    }
+}
+
 impl PrivateClientCache for ClientCache {
     fn add_private_block(&self, block_private_data: &BlockPrivateData) -> Result<(), String> {
         for pvt_tx in &block_private_data.private_transactions {
