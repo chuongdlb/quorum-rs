@@ -1,0 +1,329 @@
+{
+ "cand": "rust",
+ "geth": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+ "runs": {
+  "plain:A=go,B=rust": {
+   "a": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "b": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+   "marker": false,
+   "txs": [
+    {
+     "kind": "public-transfer",
+     "sent_to": "A",
+     "arrive_at": "B",
+     "hash": "0xe565d3eb6366fcd6c0b040627a9db9b4192e215ae87187df259c0e3f29b6c296",
+     "arrived": true,
+     "to_field": "0x00000000000000000000000000000000000a0d17",
+     "v": "0xff7",
+     "fields_equal": true
+    },
+    {
+     "kind": "public-transfer",
+     "sent_to": "B",
+     "arrive_at": "A",
+     "hash": "0x0616b9b355a8b5082090e99e3d9508a15e2a24688963e8aa049744e4a7eabd14",
+     "arrived": true,
+     "to_field": "0x00000000000000000000000000000000000a0d17",
+     "v": "0xff7",
+     "fields_equal": true
+    },
+    {
+     "kind": "private",
+     "sent_to": "A",
+     "arrive_at": "B",
+     "hash": "0x81b58ac88de56f99c49dfc50776b64ca50afaaef71638a458f5e0903a657c26a",
+     "arrived": true,
+     "to_field": null,
+     "v": "0x26",
+     "fields_equal": true
+    },
+    {
+     "kind": "private",
+     "sent_to": "B",
+     "arrive_at": "A",
+     "hash": "0xd37ce95de0ac9e236f7d76869b2d54bfac91a2c2d0115d039b10c331ef558217",
+     "arrived": true,
+     "to_field": null,
+     "v": "0x25",
+     "fields_equal": true
+    }
+   ],
+   "a_unlock": "unlocked",
+   "a_miner_start": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "a_miner_stop": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "b_unlock": "unlocked",
+   "b_synced": true,
+   "head": [
+    6,
+    "0x88d2a8917698b639c33d93ad3f1cb92eac1edd4f5835566b76270956a3b5ee72"
+   ],
+   "heads_after": [
+    6,
+    6
+   ],
+   "pass": true
+  },
+  "plain:A=rust,B=go": {
+   "a": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+   "b": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "marker": false,
+   "txs": [
+    {
+     "kind": "public-transfer",
+     "sent_to": "A",
+     "arrive_at": "B",
+     "hash": "0xe565d3eb6366fcd6c0b040627a9db9b4192e215ae87187df259c0e3f29b6c296",
+     "arrived": true,
+     "to_field": "0x00000000000000000000000000000000000a0d17",
+     "v": "0xff7",
+     "fields_equal": true
+    },
+    {
+     "kind": "public-transfer",
+     "sent_to": "B",
+     "arrive_at": "A",
+     "hash": "0x0616b9b355a8b5082090e99e3d9508a15e2a24688963e8aa049744e4a7eabd14",
+     "arrived": true,
+     "to_field": "0x00000000000000000000000000000000000a0d17",
+     "v": "0xff7",
+     "fields_equal": true
+    },
+    {
+     "kind": "private",
+     "sent_to": "A",
+     "arrive_at": "B",
+     "hash": "0x81b58ac88de56f99c49dfc50776b64ca50afaaef71638a458f5e0903a657c26a",
+     "arrived": true,
+     "to_field": null,
+     "v": "0x26",
+     "fields_equal": true
+    },
+    {
+     "kind": "private",
+     "sent_to": "B",
+     "arrive_at": "A",
+     "hash": "0xd37ce95de0ac9e236f7d76869b2d54bfac91a2c2d0115d039b10c331ef558217",
+     "arrived": true,
+     "to_field": null,
+     "v": "0x25",
+     "fields_equal": true
+    }
+   ],
+   "a_unlock": "unlocked",
+   "a_miner_start": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "a_miner_stop": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "b_unlock": "unlocked",
+   "b_synced": true,
+   "head": [
+    6,
+    "0xb0b0f244c364afea127d6ec0ecbefad3036f692f48a9492aef5f392cb8912164"
+   ],
+   "heads_after": [
+    6,
+    6
+   ],
+   "pass": true
+  },
+  "pmt:A=go,B=rust": {
+   "a": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "b": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+   "marker": true,
+   "txs": [
+    {
+     "kind": "private-pmt",
+     "sent_to": "A",
+     "arrive_at": "B",
+     "hash": "0x614daf43f772d0a3c8d1001e9dec69f6d67e41eb84bd0087e658ea9bc2923989",
+     "arrived": true,
+     "to_field": "0x000000000000000000000000000000000000007a",
+     "v": "0xff8",
+     "fields_equal": true
+    },
+    {
+     "kind": "private-pmt",
+     "sent_to": "B",
+     "arrive_at": "A",
+     "hash": "0x0949109b5da636f230db7075b4af87e44912aa1ca791e7f73240130309d73eb1",
+     "arrived": true,
+     "to_field": "0x000000000000000000000000000000000000007a",
+     "v": "0xff8",
+     "fields_equal": true
+    }
+   ],
+   "a_unlock": "unlocked",
+   "a_miner_start": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "a_miner_stop": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "b_unlock": "unlocked",
+   "b_synced": true,
+   "head": [
+    6,
+    "0xe470acf100ad24f5a3bcffc55e6be24c2f9c901327a1286a9bc1777542612548"
+   ],
+   "heads_after": [
+    6,
+    6
+   ],
+   "pass": true
+  },
+  "pmt:A=rust,B=go": {
+   "a": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+   "b": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "marker": true,
+   "txs": [
+    {
+     "kind": "private-pmt",
+     "sent_to": "A",
+     "arrive_at": "B",
+     "hash": "0x614daf43f772d0a3c8d1001e9dec69f6d67e41eb84bd0087e658ea9bc2923989",
+     "arrived": true,
+     "to_field": "0x000000000000000000000000000000000000007a",
+     "v": "0xff8",
+     "fields_equal": true
+    },
+    {
+     "kind": "private-pmt",
+     "sent_to": "B",
+     "arrive_at": "A",
+     "hash": "0x0949109b5da636f230db7075b4af87e44912aa1ca791e7f73240130309d73eb1",
+     "arrived": true,
+     "to_field": "0x000000000000000000000000000000000000007a",
+     "v": "0xff8",
+     "fields_equal": true
+    }
+   ],
+   "a_unlock": "unlocked",
+   "a_miner_start": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "a_miner_stop": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "b_unlock": "unlocked",
+   "b_synced": true,
+   "head": [
+    6,
+    "0x8027cd331ac0d4a528017076d021609a699e14f11d3e632c35c1701bdf62e65b"
+   ],
+   "heads_after": [
+    6,
+    6
+   ],
+   "pass": true
+  },
+  "stale:A=go,B=rust": {
+   "a": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "b": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+   "marker": false,
+   "txs": [
+    {
+     "kind": "public-transfer",
+     "sent_to": "A",
+     "arrive_at": "B",
+     "hash": "0xe565d3eb6366fcd6c0b040627a9db9b4192e215ae87187df259c0e3f29b6c296",
+     "arrived": true,
+     "to_field": "0x00000000000000000000000000000000000a0d17",
+     "v": "0xff7",
+     "fields_equal": true
+    }
+   ],
+   "a_unlock": "unlocked",
+   "import_a": true,
+   "a_miner_start": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "a_miner_stop": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "b_unlock": "unlocked",
+   "b_synced": true,
+   "head": [
+    31,
+    "0x9146487284bf2408c47dafc5b71144d1f99d8277ca947075063f6367845d0d2e"
+   ],
+   "heads_after": [
+    31,
+    31
+   ],
+   "arrived_at_b": true,
+   "pass": null
+  },
+  "stale:A=rust,B=go": {
+   "a": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+   "b": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "marker": false,
+   "txs": [
+    {
+     "kind": "public-transfer",
+     "sent_to": "A",
+     "arrive_at": "B",
+     "hash": "0xe565d3eb6366fcd6c0b040627a9db9b4192e215ae87187df259c0e3f29b6c296",
+     "arrived": true,
+     "to_field": "0x00000000000000000000000000000000000a0d17",
+     "v": "0xff7",
+     "fields_equal": true
+    }
+   ],
+   "a_unlock": "unlocked",
+   "import_a": null,
+   "a_miner_start": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "a_miner_stop": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": null
+   },
+   "b_unlock": "unlocked",
+   "b_synced": true,
+   "head": [
+    1,
+    "0xe3abdba79bb6871860d4d37d95b396649229b461066a72fbcdcada212de681ba"
+   ],
+   "heads_after": [
+    1,
+    1
+   ],
+   "arrived_at_b": true,
+   "pass": null
+  }
+ },
+ "pass": true,
+ "stale_arrived_at_b": {
+  "stale:A=go,B=rust": true,
+  "stale:A=rust,B=go": true
+ }
+}

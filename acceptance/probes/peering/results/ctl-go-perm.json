@@ -1,0 +1,23 @@
+{
+ "cand": "go",
+ "geth": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+ "permnodes": {
+  "listed": {
+   "go_connected_seconds_of_25": 24,
+   "cand_peers_at_end": 1,
+   "cand_log_permission_lines": [
+    "WARN [12-02|18:17:11.147] permission-config.json file is missing. Smart-contract-based permission service will be disabled error=\"stat /Users/henry/source/quorum-rs-toolchain/scratch/auditor/r4-peerin",
+    "WARN [12-02|18:17:11.162] permission-config.json file is missing. Smart-contract-based permission service will be disabled error=\"stat /Users/henry/source/quorum-rs-toolchain/scratch/auditor/r4-peerin"
+   ]
+  },
+  "unlisted": {
+   "go_connected_seconds_of_25": 0,
+   "cand_peers_at_end": 0,
+   "cand_log_permission_lines": [
+    "WARN [12-02|18:17:37.034] permission-config.json file is missing. Smart-contract-based permission service will be disabled error=\"stat /Users/henry/source/quorum-rs-toolchain/scratch/auditor/r4-peerin",
+    "WARN [12-02|18:17:37.049] permission-config.json file is missing. Smart-contract-based permission service will be disabled error=\"stat /Users/henry/source/quorum-rs-toolchain/scratch/auditor/r4-peerin"
+   ]
+  },
+  "pass": true
+ }
+}

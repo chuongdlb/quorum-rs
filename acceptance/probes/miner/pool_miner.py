@@ -16,7 +16,12 @@ roots; the block hashes differ (timestamps). Controls: `--a go --b go` must be e
 `--shuffle-b` sends B the ordering txs in a different order and must make `blocks` differ
 (the probe can see an ordering difference).
 
-Usage: pool_miner.py --a LABEL=GETH --b LABEL=GETH --out DIR [--shuffle-b]
+Audit 4 adds `--genesis` and `--battery` (battery2 from txgen2: blocks that split under the gas
+limit, price ordering and replacement), and `--gasprice-enabled`, which writes a copy of the
+genesis with `enableGasPriceBlock` 0.
+
+Usage: pool_miner.py --a LABEL=GETH --b LABEL=GETH --out DIR [--shuffle-b] [--genesis G]
+                     [--battery B] [--gasprice-enabled]
 """
 import argparse
 import json
@@ -34,6 +39,7 @@ INPUTS = os.environ.get("INTEROP_INPUTS", os.path.join(S, "interop-inputs"))
 GO = "/Users/henry/source/quorum-rs-toolchain/gobin/geth"
 GENESIS = os.path.join(INPUTS, "genesis-clique1-w4.json")
 BATTERY = os.path.join(S, "r3-miner", "battery.jsonl")
+NODE_ARGS = []  # --node-args: extra flags for both nodes
 
 
 def free_port():
@@ -72,7 +78,7 @@ class Node:
              "--networkid", str(keys["chainId"]), "--http", "--http.addr", "127.0.0.1", "--http.port", str(self.http),
              "--http.api", "eth,txpool,miner,admin,debug,net,web3", "--keystore", os.path.join(INPUTS, "keystore"),
              "--unlock", signer, "--password", os.path.join(INPUTS, "password.txt"), "--allow-insecure-unlock",
-             "--miner.etherbase", signer, "--verbosity", "3"]
+             "--miner.etherbase", signer, "--verbosity", "3", *NODE_ARGS]
         self.proc = subprocess.Popen(a, stdout=open(self.log, "a"), stderr=subprocess.STDOUT, start_new_session=True)
         for _ in range(600):
             try:
@@ -183,13 +189,26 @@ def compare(a, b):
 
 
 def main():
+    global GENESIS
     ap = argparse.ArgumentParser()
     ap.add_argument("--a", required=True)
     ap.add_argument("--b", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--shuffle-b", action="store_true")
+    ap.add_argument("--genesis", default=GENESIS)
+    ap.add_argument("--battery", default=BATTERY)
+    ap.add_argument("--gasprice-enabled", action="store_true")
+    ap.add_argument("--node-args", default="", help="extra node flags, space separated (e.g. the miner gas limit)")
     o = ap.parse_args()
-    battery = [json.loads(l) for l in open(BATTERY)]
+    os.makedirs(o.out, exist_ok=True)
+    GENESIS = o.genesis
+    NODE_ARGS[:] = o.node_args.split()
+    if o.gasprice_enabled:
+        g = json.load(open(o.genesis))
+        g["config"]["enableGasPriceBlock"] = 0
+        GENESIS = os.path.join(o.out, "genesis-gasprice.json")
+        json.dump(g, open(GENESIS, "w"), indent=1)
+    battery = [json.loads(l) for l in open(o.battery)]
     bat_b = list(battery)
     if o.shuffle_b:
         idx = [i for i, t in enumerate(bat_b) if t["name"].startswith("order-")]
@@ -202,7 +221,7 @@ def main():
     os.makedirs(o.out, exist_ok=True)
     ra = one(la, ga, os.path.join(o.out, "A-" + la), battery)
     rb = one(lb, gb, os.path.join(o.out, "B-" + lb), bat_b)
-    res = {"a": ra, "b": rb, "compare": compare(ra, rb), "shuffle_b": o.shuffle_b}
+    res = {"a": ra, "b": rb, "compare": compare(ra, rb), "shuffle_b": o.shuffle_b, "genesis": GENESIS, "battery": o.battery, "node_args": NODE_ARGS}
     json.dump(res, open(os.path.join(o.out, "result.json"), "w"), indent=1)
     print(json.dumps(res["compare"], indent=1)[:6000])
 

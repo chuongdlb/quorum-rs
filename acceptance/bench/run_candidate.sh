@@ -21,6 +21,9 @@
 #
 # Output: OUTDIR/<workload>.json (all runs), OUTDIR/verdicts.json (compare.py output) and
 # OUTDIR/verdicts.md (one table: workload, metric, Go min/median, Rust max/median, ratio, verdict).
+# The table also has an `instructions` row per workload: retired instructions from
+# `/usr/bin/time -l`, summed over the run's processes. It is information only ("info (no
+# verdict)"); the verdict stays on CPU seconds and peak RSS (CRITERIA §3.3 item 6).
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 GO=${1:?GO_BINDIR}

@@ -1,0 +1,366 @@
+{
+ "a": {
+  "label": "go",
+  "geth": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+  "admission": [
+   {
+    "name": "burn-s2-n0",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "burn-s2-n1",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "burn-s2-n2",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "burn-s2-n3",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "burn-s2-n4",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "price-s3-p",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "price-s4-p",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "price-s5-p",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "price-s6-p",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "price-s7-p",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s0-n0",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s0-n1",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s0-n2",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s1-n0-price0",
+    "accepted": true,
+    "result": "0x877fc966b11925a171ac3134c4627a6d48809ccdad6dd395a1b8d533ed7770e3",
+    "error": null
+   },
+   {
+    "name": "s1-n1-price10",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s1-n1-replace-price10",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s1-n1-replace-price11",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s1-n1-replace-price20",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s8-n0-burn30M",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   }
+  ],
+  "pool_status": {
+   "pending": "0x1",
+   "queued": "0x0"
+  },
+  "pool": {
+   "pending": {
+    "0xcfe00a4a57462e035508f25fc913dd9ec94ac036": [
+     0
+    ]
+   },
+   "queued": {}
+  },
+  "miner_start": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": null
+  },
+  "miner_stop": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": null
+  },
+  "blocks": [
+   {
+    "number": 1,
+    "txs": [
+     "0x877fc966b11925a171ac3134c4627a6d48809ccdad6dd395a1b8d533ed7770e3"
+    ],
+    "gasLimit": "0x29b92700",
+    "gasUsed": "0x5208",
+    "stateRoot": "0x9004e91d9c964a47bcc2d4a6207c4a7fbf7fd39e14b4322508221b26ebfaf65f",
+    "receiptsRoot": "0x056b23fbba480696b65fe5a59b8f2148a1299103c4f57df839233af2cf4ca2d2",
+    "hash": "0x45ea943f7a49f55411d847d175a494e11f839ff566693fd1084f1a046a50e349",
+    "receipts": [
+     [
+      "0x1",
+      "0x5208",
+      null
+     ]
+    ]
+   }
+  ],
+  "head": 5,
+  "pool_after": {
+   "pending": {},
+   "queued": {}
+  },
+  "export_rc": 0,
+  "go_import_rc": 0,
+  "go_import_errors": []
+ },
+ "b": {
+  "label": "go2",
+  "geth": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+  "admission": [
+   {
+    "name": "burn-s2-n0",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "burn-s2-n1",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "burn-s2-n2",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "burn-s2-n3",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "burn-s2-n4",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "price-s3-p",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "price-s4-p",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "price-s5-p",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "price-s6-p",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "price-s7-p",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s0-n0",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s0-n1",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s0-n2",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s1-n0-price0",
+    "accepted": true,
+    "result": "0x877fc966b11925a171ac3134c4627a6d48809ccdad6dd395a1b8d533ed7770e3",
+    "error": null
+   },
+   {
+    "name": "s1-n1-price10",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s1-n1-replace-price10",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s1-n1-replace-price11",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s1-n1-replace-price20",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   },
+   {
+    "name": "s8-n0-burn30M",
+    "accepted": false,
+    "result": null,
+    "error": "Gas price not 0"
+   }
+  ],
+  "pool_status": {
+   "pending": "0x1",
+   "queued": "0x0"
+  },
+  "pool": {
+   "pending": {
+    "0xcfe00a4a57462e035508f25fc913dd9ec94ac036": [
+     0
+    ]
+   },
+   "queued": {}
+  },
+  "miner_start": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": null
+  },
+  "miner_stop": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": null
+  },
+  "blocks": [
+   {
+    "number": 2,
+    "txs": [
+     "0x877fc966b11925a171ac3134c4627a6d48809ccdad6dd395a1b8d533ed7770e3"
+    ],
+    "gasLimit": "0x29b92700",
+    "gasUsed": "0x5208",
+    "stateRoot": "0x9004e91d9c964a47bcc2d4a6207c4a7fbf7fd39e14b4322508221b26ebfaf65f",
+    "receiptsRoot": "0x056b23fbba480696b65fe5a59b8f2148a1299103c4f57df839233af2cf4ca2d2",
+    "hash": "0xfa7e09ca885a8522c9339d89bb79c6be8bc951c1750f9f6858662efd7c61fe84",
+    "receipts": [
+     [
+      "0x1",
+      "0x5208",
+      null
+     ]
+    ]
+   }
+  ],
+  "head": 6,
+  "pool_after": {
+   "pending": {},
+   "queued": {}
+  },
+  "export_rc": 0,
+  "go_import_rc": 0,
+  "go_import_errors": []
+ },
+ "compare": {
+  "admission_accept_equal": true,
+  "admission_diffs": [],
+  "pool_equal": true,
+  "pool_status_equal": true,
+  "blocks_equal": true,
+  "tx_sequence_equal": true,
+  "gas_limits": {
+   "go": [
+    "0x29b92700"
+   ],
+   "go2": [
+    "0x29b92700"
+   ]
+  },
+  "pool_after_equal": true,
+  "go_accepts": {
+   "go": true,
+   "go2": true
+  }
+ },
+ "shuffle_b": false,
+ "genesis": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/interop-inputs/genesis-clique1-w4.json",
+ "battery": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/r3-miner/battery2.jsonl"
+}

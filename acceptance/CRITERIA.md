@@ -579,6 +579,19 @@ rafthttp listener to `0.0.0.0:<raftport>` hard-coded (`raft/handler.go:630`).
    equal to the oracle's. A workload that cannot be run on the candidate is a FAIL, not a
    skip.
 5. All raw records are committed under `acceptance/results/<date>-<candidate-commit>/`.
+6. **Retired instructions** (from `/usr/bin/time -l`) are recorded per run and shown next to
+   CPU time. They do **not** decide the verdict, which stays on user+sys CPU seconds and peak
+   RSS as owned by the criterion. (Acceptance owner decision, 2026-12-02.)
+   - Instructions are stable under load. That makes them useful as an indicator on the shared
+     machine, and for the workers' optimisation loop.
+   - They are not CPU time, though. The criterion is about the CPU a node costs its operator,
+     and the two differ by the instructions-per-cycle ratio. That ratio differs between Go and
+     Rust: GC, memory stalls, the work done by parallel threads, syscalls and spinning all
+     change it.
+   - A candidate could halve instructions without halving cycles, or the other way round.
+   - Using instructions as a stand-in for the verdict would therefore change what is
+     measured, not only the noise. Under load, the instruction ratio is reported as
+     "indicative" and never as PASS.
 
 ## 4. Known weaknesses of these criteria (to be closed or accepted by the owner)
 

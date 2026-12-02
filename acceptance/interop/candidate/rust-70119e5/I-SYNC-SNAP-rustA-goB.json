@@ -1,0 +1,83 @@
+{
+ "checks": {
+  "go-syncer-snapshot-verify-state": {
+   "detail": {
+    "rc": 0,
+    "seconds": 2.4,
+    "tail": [
+     "INFO [12-02|18:43:12.925] Iterated snapshot                        accounts=4017 slots=27046 elapsed=727.606ms",
+     "INFO [12-02|18:43:12.925] Verified the state                       root=2d22fc..1a3176"
+    ]
+   },
+   "pass": true
+  },
+  "head-state-readable-and-equal(proofs,balances,calls)": {
+   "detail": {
+    "n_reads": 22
+   },
+   "pass": true
+  },
+  "header-hash-rebuilt-from-json(go-oracle-code)": {
+   "detail": {
+    "headers": 3001
+   },
+   "pass": true
+  },
+  "same-hash-root-receipts-at-every-height": {
+   "detail": {
+    "heights_compared": 3001
+   },
+   "pass": true
+  },
+  "source-head>=3000": {
+   "detail": 3000,
+   "pass": true
+  },
+  "syncer-peers-only-other-side": {
+   "detail": [
+    "sourceA"
+   ],
+   "pass": true
+  }
+ },
+ "control": null,
+ "date": "2026-12-02 18:43:13",
+ "duration_param": 600.0,
+ "events": [
+  {
+   "seconds": 10.3,
+   "t": 10.4,
+   "what": "source-imported"
+  },
+  {
+   "seconds": 76.1,
+   "t": 90.6,
+   "what": "synced"
+  }
+ ],
+ "extra": {
+  "heights": 3001
+ },
+ "harness_sha256": "a77d6db779702db3781eb764dfaf452585be8e31b4a495e39f68f38fcea51f1c",
+ "impls": {
+  "A": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/rust.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+   "label": "A",
+   "name": "rust",
+   "sha256": "131419f29db3c85a9409666c9cc2838f50beb47d76d7bfd9628d967f2b6e1742"
+  },
+  "B": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "label": "B",
+   "name": "go",
+   "sha256": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  }
+ },
+ "min_sealed": 100,
+ "row": "I-SYNC-SNAP",
+ "runtime_s": 112.5,
+ "verdict": "PASS",
+ "workdir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/r4-interop/I-SYNC-SNAP-rustA-goB"
+}

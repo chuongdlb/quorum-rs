@@ -1,0 +1,994 @@
+{
+ "a": {
+  "label": "go",
+  "geth": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+  "admission": [
+   {
+    "name": "s0-n0-valid",
+    "accepted": true,
+    "result": "0xc2f3d3157335adf7ac53bd515c2034999d599a2dc9ebfce4e72672cc8593e42e",
+    "error": null
+   },
+   {
+    "name": "s0-n0-duplicate",
+    "accepted": false,
+    "result": null,
+    "error": "already known"
+   },
+   {
+    "name": "s0-n0-replacement-same-price",
+    "accepted": false,
+    "result": null,
+    "error": "replacement transaction underpriced"
+   },
+   {
+    "name": "s1-n0-gasprice-1",
+    "accepted": true,
+    "result": "0xde8de27bf17763bd983897602d1c09c0b4c4a2065b3cd68d16d810c8f047296b",
+    "error": null
+   },
+   {
+    "name": "s1-n0-intrinsic-gas-too-low",
+    "accepted": false,
+    "result": null,
+    "error": "intrinsic gas too low"
+   },
+   {
+    "name": "s1-n0-gas-above-block-limit",
+    "accepted": false,
+    "result": null,
+    "error": "exceeds block gas limit"
+   },
+   {
+    "name": "s1-n0-data-65KiB+1",
+    "accepted": false,
+    "result": null,
+    "error": "oversized data"
+   },
+   {
+    "name": "s1-n0-data-60KiB",
+    "accepted": false,
+    "result": null,
+    "error": "replacement transaction underpriced"
+   },
+   {
+    "name": "s2-n2-gap",
+    "accepted": true,
+    "result": "0xa10a769b886510825ac4b81867d89ede7f0fcc86d6b8bf4bbb34cc5f6b44f44f",
+    "error": null
+   },
+   {
+    "name": "s2-n0",
+    "accepted": true,
+    "result": "0x585560288ff428b7934fe87f0fcb9d2552d9efdc29a34a0535d46d2c40ec0d54",
+    "error": null
+   },
+   {
+    "name": "s3-n0-insufficient-funds",
+    "accepted": false,
+    "result": null,
+    "error": "insufficient funds for gas * price + value"
+   },
+   {
+    "name": "s4-n0-unprotected",
+    "accepted": false,
+    "result": null,
+    "error": "only replay-protected (EIP-155) transactions allowed over RPC"
+   },
+   {
+    "name": "s4-n0-wrong-chainid",
+    "accepted": false,
+    "result": null,
+    "error": "invalid chain id for signer"
+   },
+   {
+    "name": "s3-n0-valid",
+    "accepted": true,
+    "result": "0xd94beb9c1591b9ab26ccd6d8054ddbbd155f4f3068aef4b295278df060a87654",
+    "error": null
+   },
+   {
+    "name": "s5-n0-create",
+    "accepted": true,
+    "result": "0x446e04281713fcb3fcd8452e2ebb20495599fc6aec72811da0b22eed36916042",
+    "error": null
+   },
+   {
+    "name": "order-s6-n0",
+    "accepted": true,
+    "result": "0xcb32d09c5f138899f450a9cc47cd106a3b505320b0483125ee1acd9a3cfc4816",
+    "error": null
+   },
+   {
+    "name": "order-s8-n0",
+    "accepted": true,
+    "result": "0x733854a11b25f328af401867224ab16568da9358f176df5a11ec7f572c210f43",
+    "error": null
+   },
+   {
+    "name": "order-s9-n0",
+    "accepted": true,
+    "result": "0x692bed0c5b031b0c0f5e31ba74ff0d8ff708a49b8b707c1bb652f6fbcc0d8adb",
+    "error": null
+   },
+   {
+    "name": "order-s6-n1",
+    "accepted": true,
+    "result": "0x038a21533213f9a17115ae803b96546ed35f6140b38fef9b73d1848d367f5e34",
+    "error": null
+   },
+   {
+    "name": "order-s7-n1",
+    "accepted": true,
+    "result": "0x70190154864361c1b39d30a6d7d2bce1db76af516e7c7b5beef5e100859f10ec",
+    "error": null
+   },
+   {
+    "name": "order-s8-n1",
+    "accepted": true,
+    "result": "0x10c3edcfcc28d3f238cb26abdcfaa78e3a890496908e45cfe3792b22d53b646e",
+    "error": null
+   },
+   {
+    "name": "order-s9-n1",
+    "accepted": true,
+    "result": "0x1a811fe8ab0d9ac2b495bfde60e6fd08a2edced7b00fb5014702dfc08e8986c9",
+    "error": null
+   },
+   {
+    "name": "order-s6-n2",
+    "accepted": true,
+    "result": "0xd4445edd68759ca5df2d1dc782db1c94498a04e74b3556ffdd907ec69801210b",
+    "error": null
+   },
+   {
+    "name": "order-s7-n2",
+    "accepted": true,
+    "result": "0x6dbcab0b15937ad2111ae29466d0842b78293840d0f2cf934caec81d80f454ed",
+    "error": null
+   },
+   {
+    "name": "order-s8-n2",
+    "accepted": true,
+    "result": "0x2419ca3fe0c009d34ff77d70b2b849e9f125115927188de2da152cd9685ca798",
+    "error": null
+   },
+   {
+    "name": "order-s9-n2",
+    "accepted": true,
+    "result": "0x1c44a4c34cd34dee81cf536e77e36edb87625f7cd140075c1a468f6aa8dfb56d",
+    "error": null
+   },
+   {
+    "name": "order-s6-n3",
+    "accepted": true,
+    "result": "0x3863233a35407baf9bba9b10deb46856fafcf2e3e4113bc234cd8aadc328edb0",
+    "error": null
+   },
+   {
+    "name": "order-s7-n3",
+    "accepted": true,
+    "result": "0x2043e8b20dcbe81f00393359d3d71545999a612ba4575ba5d3d6ddbc53073136",
+    "error": null
+   },
+   {
+    "name": "order-s8-n3",
+    "accepted": true,
+    "result": "0x36e14e610cfe3124b96fa60888ac0bc3117e422ca7d7bb571b4c20bba47470c1",
+    "error": null
+   },
+   {
+    "name": "order-s9-n3",
+    "accepted": true,
+    "result": "0x807e460c7eb604420f93032ba1802ff314edc3cedcbf389b22f828a7d2d51945",
+    "error": null
+   },
+   {
+    "name": "order-s6-n4",
+    "accepted": true,
+    "result": "0x61461b796c816def56940f7ef9c346563ed73dc92669e62fa7ea8fd3cdebca40",
+    "error": null
+   },
+   {
+    "name": "order-s7-n4",
+    "accepted": true,
+    "result": "0xab102edd1c29fe799826f6ced3dcb5b5a7dae42b7cffca2d95dc32d52f95618d",
+    "error": null
+   },
+   {
+    "name": "order-s8-n4",
+    "accepted": true,
+    "result": "0xf891e18dbd5ee48b533bd0579aab1cae91741c5573e0f7fab5c2ac7bf2a357b9",
+    "error": null
+   },
+   {
+    "name": "order-s9-n4",
+    "accepted": true,
+    "result": "0xa1bab3a75542be993973e020d4f6ece6a7194248a52e5b6f3c52ed160cc69eff",
+    "error": null
+   },
+   {
+    "name": "order-s7-n0-late",
+    "accepted": true,
+    "result": "0xa94bc00e8a348244ffa1e883185fddb0b1fa443a6317b30ac88be217bb8ec57f",
+    "error": null
+   },
+   {
+    "name": "s9-n5-big-gas",
+    "accepted": true,
+    "result": "0xf836c8b00eb1e2e57544556b1f92fd623384a44c4b8a12bf8d9b953b4a163baa",
+    "error": null
+   },
+   {
+    "name": "s8-n5-after-big",
+    "accepted": true,
+    "result": "0x07892b2d4a426cf2ec3b4331b11e22083237bc3ba4c3108d18e220bbd594479c",
+    "error": null
+   }
+  ],
+  "pool_status": {
+   "pending": "0x1b",
+   "queued": "0x1"
+  },
+  "pool": {
+   "pending": {
+    "0x0c9dc47767e2a4fc29f4beb7b70365b77be61cd6": [
+     0
+    ],
+    "0x159431455e305611921786f8f15b6970223d0633": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "0x23ce84a13069213c15c333e932e0f38d64fbca79": [
+     0
+    ],
+    "0x4821535a49a82e871088aaa86b12726e2f243fc4": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "0x508d78879f02c9b7faae0bee99ed0e669a10c2da": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "0x6d0dad6f48f767add2ae263534fca1f1e47d5e89": [
+     0
+    ],
+    "0x9932a9f7c54c8f9babf42357896f2bbaf8e3d494": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "0xbbc9500c78ace77bd9aa0f2597ee85a136c66977": [
+     0
+    ],
+    "0xcfe00a4a57462e035508f25fc913dd9ec94ac036": [
+     0
+    ]
+   },
+   "queued": {
+    "0xbbc9500c78ace77bd9aa0f2597ee85a136c66977": [
+     2
+    ]
+   }
+  },
+  "miner_start": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": null
+  },
+  "miner_stop": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": null
+  },
+  "blocks": [
+   {
+    "number": 2,
+    "txs": [
+     "0xde8de27bf17763bd983897602d1c09c0b4c4a2065b3cd68d16d810c8f047296b",
+     "0xc2f3d3157335adf7ac53bd515c2034999d599a2dc9ebfce4e72672cc8593e42e",
+     "0x585560288ff428b7934fe87f0fcb9d2552d9efdc29a34a0535d46d2c40ec0d54",
+     "0xd94beb9c1591b9ab26ccd6d8054ddbbd155f4f3068aef4b295278df060a87654",
+     "0x446e04281713fcb3fcd8452e2ebb20495599fc6aec72811da0b22eed36916042",
+     "0xcb32d09c5f138899f450a9cc47cd106a3b505320b0483125ee1acd9a3cfc4816",
+     "0x733854a11b25f328af401867224ab16568da9358f176df5a11ec7f572c210f43",
+     "0x692bed0c5b031b0c0f5e31ba74ff0d8ff708a49b8b707c1bb652f6fbcc0d8adb",
+     "0x038a21533213f9a17115ae803b96546ed35f6140b38fef9b73d1848d367f5e34",
+     "0x10c3edcfcc28d3f238cb26abdcfaa78e3a890496908e45cfe3792b22d53b646e",
+     "0x1a811fe8ab0d9ac2b495bfde60e6fd08a2edced7b00fb5014702dfc08e8986c9",
+     "0xd4445edd68759ca5df2d1dc782db1c94498a04e74b3556ffdd907ec69801210b",
+     "0x2419ca3fe0c009d34ff77d70b2b849e9f125115927188de2da152cd9685ca798",
+     "0x1c44a4c34cd34dee81cf536e77e36edb87625f7cd140075c1a468f6aa8dfb56d",
+     "0x3863233a35407baf9bba9b10deb46856fafcf2e3e4113bc234cd8aadc328edb0",
+     "0x36e14e610cfe3124b96fa60888ac0bc3117e422ca7d7bb571b4c20bba47470c1",
+     "0x807e460c7eb604420f93032ba1802ff314edc3cedcbf389b22f828a7d2d51945",
+     "0x61461b796c816def56940f7ef9c346563ed73dc92669e62fa7ea8fd3cdebca40",
+     "0xf891e18dbd5ee48b533bd0579aab1cae91741c5573e0f7fab5c2ac7bf2a357b9",
+     "0xa1bab3a75542be993973e020d4f6ece6a7194248a52e5b6f3c52ed160cc69eff",
+     "0xa94bc00e8a348244ffa1e883185fddb0b1fa443a6317b30ac88be217bb8ec57f",
+     "0x70190154864361c1b39d30a6d7d2bce1db76af516e7c7b5beef5e100859f10ec",
+     "0x6dbcab0b15937ad2111ae29466d0842b78293840d0f2cf934caec81d80f454ed",
+     "0x2043e8b20dcbe81f00393359d3d71545999a612ba4575ba5d3d6ddbc53073136",
+     "0xab102edd1c29fe799826f6ced3dcb5b5a7dae42b7cffca2d95dc32d52f95618d",
+     "0xf836c8b00eb1e2e57544556b1f92fd623384a44c4b8a12bf8d9b953b4a163baa",
+     "0x07892b2d4a426cf2ec3b4331b11e22083237bc3ba4c3108d18e220bbd594479c"
+    ],
+    "gasLimit": "0x29b92700",
+    "gasUsed": "0x92481",
+    "stateRoot": "0xff960f57e3f16fc09f2e398800901bdb02aef8b6fdd88d0821f6bb63c006df0d",
+    "receiptsRoot": "0xd5e2dcecc49f44aba23d7b56ac2c9affc33cdd083bb3921332bee5bc557336fa",
+    "hash": "0x6279f8d311de9ee835c57c5c2e7fd9f06105f1e2f484e70fc49e0a3cda614085",
+    "receipts": [
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0xcfb1",
+      "0x92b67c381f8c1e515a1e1d7a63052c8d1927cae4"
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ]
+    ]
+   }
+  ],
+  "head": 6,
+  "pool_after": {
+   "pending": {},
+   "queued": {
+    "0xbbc9500c78ace77bd9aa0f2597ee85a136c66977": [
+     2
+    ]
+   }
+  },
+  "export_rc": 0,
+  "go_import_rc": 0,
+  "go_import_errors": []
+ },
+ "b": {
+  "label": "go2",
+  "geth": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+  "admission": [
+   {
+    "name": "s0-n0-valid",
+    "accepted": true,
+    "result": "0xc2f3d3157335adf7ac53bd515c2034999d599a2dc9ebfce4e72672cc8593e42e",
+    "error": null
+   },
+   {
+    "name": "s0-n0-duplicate",
+    "accepted": false,
+    "result": null,
+    "error": "already known"
+   },
+   {
+    "name": "s0-n0-replacement-same-price",
+    "accepted": false,
+    "result": null,
+    "error": "replacement transaction underpriced"
+   },
+   {
+    "name": "s1-n0-gasprice-1",
+    "accepted": true,
+    "result": "0xde8de27bf17763bd983897602d1c09c0b4c4a2065b3cd68d16d810c8f047296b",
+    "error": null
+   },
+   {
+    "name": "s1-n0-intrinsic-gas-too-low",
+    "accepted": false,
+    "result": null,
+    "error": "intrinsic gas too low"
+   },
+   {
+    "name": "s1-n0-gas-above-block-limit",
+    "accepted": false,
+    "result": null,
+    "error": "exceeds block gas limit"
+   },
+   {
+    "name": "s1-n0-data-65KiB+1",
+    "accepted": false,
+    "result": null,
+    "error": "oversized data"
+   },
+   {
+    "name": "s1-n0-data-60KiB",
+    "accepted": false,
+    "result": null,
+    "error": "replacement transaction underpriced"
+   },
+   {
+    "name": "s2-n2-gap",
+    "accepted": true,
+    "result": "0xa10a769b886510825ac4b81867d89ede7f0fcc86d6b8bf4bbb34cc5f6b44f44f",
+    "error": null
+   },
+   {
+    "name": "s2-n0",
+    "accepted": true,
+    "result": "0x585560288ff428b7934fe87f0fcb9d2552d9efdc29a34a0535d46d2c40ec0d54",
+    "error": null
+   },
+   {
+    "name": "s3-n0-insufficient-funds",
+    "accepted": false,
+    "result": null,
+    "error": "insufficient funds for gas * price + value"
+   },
+   {
+    "name": "s4-n0-unprotected",
+    "accepted": false,
+    "result": null,
+    "error": "only replay-protected (EIP-155) transactions allowed over RPC"
+   },
+   {
+    "name": "s4-n0-wrong-chainid",
+    "accepted": false,
+    "result": null,
+    "error": "invalid chain id for signer"
+   },
+   {
+    "name": "s3-n0-valid",
+    "accepted": true,
+    "result": "0xd94beb9c1591b9ab26ccd6d8054ddbbd155f4f3068aef4b295278df060a87654",
+    "error": null
+   },
+   {
+    "name": "s5-n0-create",
+    "accepted": true,
+    "result": "0x446e04281713fcb3fcd8452e2ebb20495599fc6aec72811da0b22eed36916042",
+    "error": null
+   },
+   {
+    "name": "order-s6-n0",
+    "accepted": true,
+    "result": "0xcb32d09c5f138899f450a9cc47cd106a3b505320b0483125ee1acd9a3cfc4816",
+    "error": null
+   },
+   {
+    "name": "order-s8-n0",
+    "accepted": true,
+    "result": "0x733854a11b25f328af401867224ab16568da9358f176df5a11ec7f572c210f43",
+    "error": null
+   },
+   {
+    "name": "order-s9-n0",
+    "accepted": true,
+    "result": "0x692bed0c5b031b0c0f5e31ba74ff0d8ff708a49b8b707c1bb652f6fbcc0d8adb",
+    "error": null
+   },
+   {
+    "name": "order-s6-n1",
+    "accepted": true,
+    "result": "0x038a21533213f9a17115ae803b96546ed35f6140b38fef9b73d1848d367f5e34",
+    "error": null
+   },
+   {
+    "name": "order-s7-n1",
+    "accepted": true,
+    "result": "0x70190154864361c1b39d30a6d7d2bce1db76af516e7c7b5beef5e100859f10ec",
+    "error": null
+   },
+   {
+    "name": "order-s8-n1",
+    "accepted": true,
+    "result": "0x10c3edcfcc28d3f238cb26abdcfaa78e3a890496908e45cfe3792b22d53b646e",
+    "error": null
+   },
+   {
+    "name": "order-s9-n1",
+    "accepted": true,
+    "result": "0x1a811fe8ab0d9ac2b495bfde60e6fd08a2edced7b00fb5014702dfc08e8986c9",
+    "error": null
+   },
+   {
+    "name": "order-s6-n2",
+    "accepted": true,
+    "result": "0xd4445edd68759ca5df2d1dc782db1c94498a04e74b3556ffdd907ec69801210b",
+    "error": null
+   },
+   {
+    "name": "order-s7-n2",
+    "accepted": true,
+    "result": "0x6dbcab0b15937ad2111ae29466d0842b78293840d0f2cf934caec81d80f454ed",
+    "error": null
+   },
+   {
+    "name": "order-s8-n2",
+    "accepted": true,
+    "result": "0x2419ca3fe0c009d34ff77d70b2b849e9f125115927188de2da152cd9685ca798",
+    "error": null
+   },
+   {
+    "name": "order-s9-n2",
+    "accepted": true,
+    "result": "0x1c44a4c34cd34dee81cf536e77e36edb87625f7cd140075c1a468f6aa8dfb56d",
+    "error": null
+   },
+   {
+    "name": "order-s6-n3",
+    "accepted": true,
+    "result": "0x3863233a35407baf9bba9b10deb46856fafcf2e3e4113bc234cd8aadc328edb0",
+    "error": null
+   },
+   {
+    "name": "order-s7-n3",
+    "accepted": true,
+    "result": "0x2043e8b20dcbe81f00393359d3d71545999a612ba4575ba5d3d6ddbc53073136",
+    "error": null
+   },
+   {
+    "name": "order-s8-n3",
+    "accepted": true,
+    "result": "0x36e14e610cfe3124b96fa60888ac0bc3117e422ca7d7bb571b4c20bba47470c1",
+    "error": null
+   },
+   {
+    "name": "order-s9-n3",
+    "accepted": true,
+    "result": "0x807e460c7eb604420f93032ba1802ff314edc3cedcbf389b22f828a7d2d51945",
+    "error": null
+   },
+   {
+    "name": "order-s6-n4",
+    "accepted": true,
+    "result": "0x61461b796c816def56940f7ef9c346563ed73dc92669e62fa7ea8fd3cdebca40",
+    "error": null
+   },
+   {
+    "name": "order-s7-n4",
+    "accepted": true,
+    "result": "0xab102edd1c29fe799826f6ced3dcb5b5a7dae42b7cffca2d95dc32d52f95618d",
+    "error": null
+   },
+   {
+    "name": "order-s8-n4",
+    "accepted": true,
+    "result": "0xf891e18dbd5ee48b533bd0579aab1cae91741c5573e0f7fab5c2ac7bf2a357b9",
+    "error": null
+   },
+   {
+    "name": "order-s9-n4",
+    "accepted": true,
+    "result": "0xa1bab3a75542be993973e020d4f6ece6a7194248a52e5b6f3c52ed160cc69eff",
+    "error": null
+   },
+   {
+    "name": "order-s7-n0-late",
+    "accepted": true,
+    "result": "0xa94bc00e8a348244ffa1e883185fddb0b1fa443a6317b30ac88be217bb8ec57f",
+    "error": null
+   },
+   {
+    "name": "s9-n5-big-gas",
+    "accepted": true,
+    "result": "0xf836c8b00eb1e2e57544556b1f92fd623384a44c4b8a12bf8d9b953b4a163baa",
+    "error": null
+   },
+   {
+    "name": "s8-n5-after-big",
+    "accepted": true,
+    "result": "0x07892b2d4a426cf2ec3b4331b11e22083237bc3ba4c3108d18e220bbd594479c",
+    "error": null
+   }
+  ],
+  "pool_status": {
+   "pending": "0x1b",
+   "queued": "0x1"
+  },
+  "pool": {
+   "pending": {
+    "0x0c9dc47767e2a4fc29f4beb7b70365b77be61cd6": [
+     0
+    ],
+    "0x159431455e305611921786f8f15b6970223d0633": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "0x23ce84a13069213c15c333e932e0f38d64fbca79": [
+     0
+    ],
+    "0x4821535a49a82e871088aaa86b12726e2f243fc4": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "0x508d78879f02c9b7faae0bee99ed0e669a10c2da": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "0x6d0dad6f48f767add2ae263534fca1f1e47d5e89": [
+     0
+    ],
+    "0x9932a9f7c54c8f9babf42357896f2bbaf8e3d494": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "0xbbc9500c78ace77bd9aa0f2597ee85a136c66977": [
+     0
+    ],
+    "0xcfe00a4a57462e035508f25fc913dd9ec94ac036": [
+     0
+    ]
+   },
+   "queued": {
+    "0xbbc9500c78ace77bd9aa0f2597ee85a136c66977": [
+     2
+    ]
+   }
+  },
+  "miner_start": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": null
+  },
+  "miner_stop": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": null
+  },
+  "blocks": [
+   {
+    "number": 2,
+    "txs": [
+     "0xde8de27bf17763bd983897602d1c09c0b4c4a2065b3cd68d16d810c8f047296b",
+     "0xc2f3d3157335adf7ac53bd515c2034999d599a2dc9ebfce4e72672cc8593e42e",
+     "0x585560288ff428b7934fe87f0fcb9d2552d9efdc29a34a0535d46d2c40ec0d54",
+     "0xd94beb9c1591b9ab26ccd6d8054ddbbd155f4f3068aef4b295278df060a87654",
+     "0x446e04281713fcb3fcd8452e2ebb20495599fc6aec72811da0b22eed36916042",
+     "0xcb32d09c5f138899f450a9cc47cd106a3b505320b0483125ee1acd9a3cfc4816",
+     "0x733854a11b25f328af401867224ab16568da9358f176df5a11ec7f572c210f43",
+     "0x692bed0c5b031b0c0f5e31ba74ff0d8ff708a49b8b707c1bb652f6fbcc0d8adb",
+     "0x038a21533213f9a17115ae803b96546ed35f6140b38fef9b73d1848d367f5e34",
+     "0x10c3edcfcc28d3f238cb26abdcfaa78e3a890496908e45cfe3792b22d53b646e",
+     "0x1a811fe8ab0d9ac2b495bfde60e6fd08a2edced7b00fb5014702dfc08e8986c9",
+     "0xd4445edd68759ca5df2d1dc782db1c94498a04e74b3556ffdd907ec69801210b",
+     "0x2419ca3fe0c009d34ff77d70b2b849e9f125115927188de2da152cd9685ca798",
+     "0x1c44a4c34cd34dee81cf536e77e36edb87625f7cd140075c1a468f6aa8dfb56d",
+     "0x3863233a35407baf9bba9b10deb46856fafcf2e3e4113bc234cd8aadc328edb0",
+     "0x36e14e610cfe3124b96fa60888ac0bc3117e422ca7d7bb571b4c20bba47470c1",
+     "0x807e460c7eb604420f93032ba1802ff314edc3cedcbf389b22f828a7d2d51945",
+     "0x61461b796c816def56940f7ef9c346563ed73dc92669e62fa7ea8fd3cdebca40",
+     "0xf891e18dbd5ee48b533bd0579aab1cae91741c5573e0f7fab5c2ac7bf2a357b9",
+     "0xa1bab3a75542be993973e020d4f6ece6a7194248a52e5b6f3c52ed160cc69eff",
+     "0xa94bc00e8a348244ffa1e883185fddb0b1fa443a6317b30ac88be217bb8ec57f",
+     "0x70190154864361c1b39d30a6d7d2bce1db76af516e7c7b5beef5e100859f10ec",
+     "0x6dbcab0b15937ad2111ae29466d0842b78293840d0f2cf934caec81d80f454ed",
+     "0x2043e8b20dcbe81f00393359d3d71545999a612ba4575ba5d3d6ddbc53073136",
+     "0xab102edd1c29fe799826f6ced3dcb5b5a7dae42b7cffca2d95dc32d52f95618d",
+     "0xf836c8b00eb1e2e57544556b1f92fd623384a44c4b8a12bf8d9b953b4a163baa",
+     "0x07892b2d4a426cf2ec3b4331b11e22083237bc3ba4c3108d18e220bbd594479c"
+    ],
+    "gasLimit": "0x29b92700",
+    "gasUsed": "0x92481",
+    "stateRoot": "0xff960f57e3f16fc09f2e398800901bdb02aef8b6fdd88d0821f6bb63c006df0d",
+    "receiptsRoot": "0xd5e2dcecc49f44aba23d7b56ac2c9affc33cdd083bb3921332bee5bc557336fa",
+    "hash": "0xfafd192754991a31422eff53897c99e6a263a3361ae590e4d811683b913a7593",
+    "receipts": [
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0xcfb1",
+      "0x92b67c381f8c1e515a1e1d7a63052c8d1927cae4"
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ],
+     [
+      "0x1",
+      "0x5208",
+      null
+     ]
+    ]
+   }
+  ],
+  "head": 6,
+  "pool_after": {
+   "pending": {},
+   "queued": {
+    "0xbbc9500c78ace77bd9aa0f2597ee85a136c66977": [
+     2
+    ]
+   }
+  },
+  "export_rc": 0,
+  "go_import_rc": 0,
+  "go_import_errors": []
+ },
+ "compare": {
+  "admission_accept_equal": true,
+  "admission_diffs": [],
+  "pool_equal": true,
+  "pool_status_equal": true,
+  "blocks_equal": true,
+  "tx_sequence_equal": true,
+  "gas_limits": {
+   "go": [
+    "0x29b92700"
+   ],
+   "go2": [
+    "0x29b92700"
+   ]
+  },
+  "pool_after_equal": true,
+  "go_accepts": {
+   "go": true,
+   "go2": true
+  }
+ },
+ "shuffle_b": false,
+ "genesis": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/r4-miner/b1gp-ctl/genesis-gasprice.json",
+ "battery": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/r3-miner/battery.jsonl"
+}

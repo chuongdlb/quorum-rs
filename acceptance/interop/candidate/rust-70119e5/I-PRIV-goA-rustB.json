@@ -1,0 +1,201 @@
+{
+ "checks": {
+  "every-node-has-other-side-peer": {
+   "detail": {
+    "n0A": [
+     "n1B",
+     "n2A-nonparty"
+    ],
+    "n1B": [
+     "n0A",
+     "n2A-nonparty"
+    ],
+    "n2A-nonparty": [
+     "n0A",
+     "n1B"
+    ]
+   },
+   "pass": true
+  },
+  "genesis-hash-equal": {
+   "detail": "0x7e9c1bb0ad087c5c0519d5be0bb7e106a886980024da28035e0c4be124d74d31",
+   "pass": true
+  },
+  "header-hash-rebuilt-from-json(go-oracle-code)": {
+   "detail": {
+    "hash_mismatch": [],
+    "headers": 61,
+    "seal_errors": []
+   },
+   "pass": true
+  },
+  "pmt-inner-tx-and-receipt-equal-on-parties,absent-on-nonparty": {
+   "detail": {
+    "0x299d04c0111de44f9aabbe7044c8d87064b34d373467a2491f8475fe914c3c80": {
+     "n0A": "0xc9e49f14ac5b59ea2ac9aa85d4550874cd7d7ead0b119bcdf9058b1ee4f5a5b7",
+     "n1B": "0xc9e49f14ac5b59ea2ac9aa85d4550874cd7d7ead0b119bcdf9058b1ee4f5a5b7",
+     "n2A-nonparty": null
+    },
+    "0x4a96558730324af039ff5de5b5d7e4a975ef496afe219d25ec9c367d9bca0f34": {
+     "n0A": "0x45fc1660a326566ba8996aa21b51b86c0c8af95a134b477e5d4efc66f49cbf42",
+     "n1B": "0x45fc1660a326566ba8996aa21b51b86c0c8af95a134b477e5d4efc66f49cbf42",
+     "n2A-nonparty": null
+    }
+   },
+   "pass": true
+  },
+  "private-state-equal-on-parties,absent-elsewhere": {
+   "detail": [
+    {
+     "addr": "0xf149e1282c175467a02b109cc206b0af9f4ff3d2",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+     ]
+    },
+    {
+     "addr": "0x273c3bb362e3493b82004aeea4c4ae163d05b8ff",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+     ]
+    },
+    {
+     "addr": "0x6cb5df98fb2c0c78e1a1476020775b4a83b805ff",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+     ]
+    },
+    {
+     "addr": "0x76dc168734412c54d55aea1a16a36f30cb8104fb",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+     ]
+    },
+    {
+     "addr": "0x1cc6d9c6446675266748888c6fdd760dd3ac89af",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+     ]
+    },
+    {
+     "addr": "0xdd83d29df234980dec4fa7ff51d80fbd1dde2f06",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+     ]
+    },
+    {
+     "addr": "0x429a008b4e6e8469d24c34cea690071647fb7765",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000000000000000000000000000000"
+     ]
+    },
+    {
+     "addr": "0x456949dcdc4387e5015d8304eec66ca523fbde40",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+     ]
+    }
+   ],
+   "pass": true
+  },
+  "private-state-root-equal-at-every-height(party pairs)": {
+   "detail": {
+    "heights": 61,
+    "pairs": 1
+   },
+   "pass": true
+  },
+  "ptm-request-multisets-equal(mirrored ops)": {
+   "detail": {
+    "n0": 38,
+    "n1": 32,
+    "only_n0": [],
+    "only_n1": []
+   },
+   "pass": false
+  },
+  "same-blocks-at-every-height": {
+   "detail": {
+    "heights_compared": 61
+   },
+   "pass": true
+  },
+  "same-receipts-at-every-height(parties)": {
+   "detail": {
+    "heights_compared": 61
+   },
+   "pass": true
+  },
+  "sealed-blocks-per-side>=20": {
+   "detail": {
+    "per_side": {
+     "A": 30,
+     "B": 30
+    },
+    "unattributed": 0
+   },
+   "pass": true
+  }
+ },
+ "control": null,
+ "date": "2026-12-02 18:40:18",
+ "duration_param": 600.0,
+ "events": [
+  {
+   "n": 18,
+   "t": 37.9,
+   "what": "phase1-private-txs"
+  }
+ ],
+ "extra": {
+  "contracts": [
+   "0xf149e1282c175467a02b109cc206b0af9f4ff3d2",
+   "0x273c3bb362e3493b82004aeea4c4ae163d05b8ff",
+   "0x6cb5df98fb2c0c78e1a1476020775b4a83b805ff",
+   "0x76dc168734412c54d55aea1a16a36f30cb8104fb",
+   "0x1cc6d9c6446675266748888c6fdd760dd3ac89af",
+   "0xdd83d29df234980dec4fa7ff51d80fbd1dde2f06",
+   "0x429a008b4e6e8469d24c34cea690071647fb7765",
+   "0x456949dcdc4387e5015d8304eec66ca523fbde40"
+  ],
+  "heights": 61,
+  "private_txs": 22
+ },
+ "harness_sha256": "a77d6db779702db3781eb764dfaf452585be8e31b4a495e39f68f38fcea51f1c",
+ "impls": {
+  "A": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "label": "A",
+   "name": "go",
+   "sha256": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  },
+  "B": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/rust.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+   "label": "B",
+   "name": "rust",
+   "sha256": "131419f29db3c85a9409666c9cc2838f50beb47d76d7bfd9628d967f2b6e1742"
+  }
+ },
+ "min_sealed": 100,
+ "row": "I-PRIV",
+ "runtime_s": 61.5,
+ "verdict": "FAIL",
+ "workdir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/r4-interop/I-PRIV-goA-rustB"
+}

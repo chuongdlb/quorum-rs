@@ -135,7 +135,7 @@ Scope revision 2026-12-02 (CRITERIA §1.5): error texts, arity messages, GraphQL
 |---|---|---|---|
 | Private tx via Tessera HTTP + unix socket, Constellation, PRIVATE_CONFIG=ignore | partial (unverified; `crates/private`) | F-QUORUM (mock PTM) | |
 | Privacy enhancements (PSV/PP) | partial | F-QUORUM | Not F-QUORUM, which needs a node. The Rust `BlockChain` re-executes a live Go chain with flag 0, 1 and 3 txs, as each party and as the non-party. Private roots, privacy-metadata roots, receipts and trie nodes are equal to Go's (AUDIT-2 R-6, `c7f2fd7`). D5 also replays identically (R-1) |
-| Privacy marker transactions | partial | F-QUORUM | Not F-QUORUM, which needs a node. The 4 PMTs of a live Go chain are re-executed identically to Go by the parties and the non-party (AUDIT-2 R-6, `c7f2fd7`), provided `install_vm_fetcher()` is called (AUDIT-2 H-1). H-1 fixed in `b903142` (`set_p` installs the hook) and verified at `bc30e6f` by the same replay without the explicit call: all equal (AUDIT-3). Mining: the Rust node (`bc30e6f`, `--privacymarker.enable`) mines the same PMT/private txs as Go, byte-identical hashes and equal roots, and Go reads its chain with Go's private roots (AUDIT-3 B.2); `debug_privateStateRoot` is missing (M-2) |
+| Privacy marker transactions | partial | F-QUORUM | Not F-QUORUM, which needs a node. The 4 PMTs of a live Go chain are re-executed identically to Go by the parties and the non-party (AUDIT-2 R-6, `c7f2fd7`), provided `install_vm_fetcher()` is called (AUDIT-2 H-1). H-1 fixed in `b903142` (`set_p` installs the hook) and verified at `bc30e6f` by the same replay without the explicit call: all equal (AUDIT-3). Mining: the Rust node (`bc30e6f`, `--privacymarker.enable`) mines the same PMT/private txs as Go, byte-identical hashes and equal roots, and Go reads its chain with Go's private roots (AUDIT-3 B.2); `debug_privateStateRoot` exists since `70119e5` (M-2 fixed) and is equal Go↔Rust at every height in I-PRIV. A PMT propagates both ways between Go and Rust (AUDIT-4 B) |
 | Multiple private states, mpsdbupgrade | partial | F-QUORUM | Not F-QUORUM, which needs a node. D6 (MPS) replays with the same per-PSI roots and receipts as Go; stored PSReceipts differ only in list order (AUDIT-2 R-1, N-1, `c7f2fd7`). mpsdbupgrade has not been checked |
 | Permissioning v1 / v2 | no | F-QUORUM | |
 | Contract extension | no | F-QUORUM | |
@@ -176,24 +176,25 @@ results in `compat/candidate/<build>/`):
 | 2026-12-02 | `bc30e6f` | D4 raft | raft_* methods missing, no minting in C | missing feature: raft (raft owner); the node starts anyway with `--raft` ignored (AUDIT-3 H-2) |
 | 2026-12-02 | `109ef9f` (HEAD) | 0 / 11 | unchanged: on the 10 non-raft datadirs the only differing answer is `admin_nodeInfo.protocols` in B, B′ and D; C, D reexec and E pass | missing feature: eth handler not wired into `bin/geth` |
 | 2026-12-02 | `109ef9f` (HEAD), D4 re-run alone | D4 raft | as at `bc30e6f`: no minting in C, raft methods missing | raft not ported; H-2 unchanged |
+| 2026-12-02 | `70119e5` (HEAD; protocol manager wired, `52a36d5`) | **10 / 11** | D1, D2, D3, D5, D6, D7, D8, D9, D9b and D10 pass every phase. D4 fails: in B `raft_role`, `raft_leader` and `raft_cluster` do not exist; C does not mint (AUDIT-4 A.1) | missing feature: raft (H-2 still open) |
 
 | Datadir | Ported | Check | Evidence |
 |---|---|---|---|
-| D1-clique-freezer | no | C-COMPAT A–E | `bc30e6f`: all phases pass except the nodeInfo protocols answer (AUDIT-3 A.1) |
-| D2-qbft-full-snap | no | C-COMPAT A–E | `bc30e6f`: as D1 (nodeInfo protocols only) |
-| D3-ibft | no | C-COMPAT A–E | `bc30e6f`: as D1 (nodeInfo protocols only) |
-| D4-raft | no | C-COMPAT A–E (0.0.0.0 raft bind approved by the lead 2026-12-02 for oracle and candidate; the D4 archive built with `gobin-raftlo` stays as recorded) | `bc30e6f`: raft not ported (C fails) |
-| D5-private-pe | no | C-COMPAT A–E | `bc30e6f`: as D1 (nodeInfo protocols only) |
-| D6-mps | no | C-COMPAT A–E | `bc30e6f`: as D1 (nodeInfo protocols only) |
-| D7-qbft-archive | no | C-COMPAT A–E | `bc30e6f`: as D1 (nodeInfo protocols only) |
-| D8-qbft-nosnap | no | C-COMPAT A–E | `bc30e6f`: as D1 (nodeInfo protocols only) |
-| D9-qbft-unclean | no | C-COMPAT A–E | `bc30e6f`: as D1 (nodeInfo protocols only) |
-| D9b-qbft-unclean-snap | no | C-COMPAT A–E | `bc30e6f`: as D1 (nodeInfo protocols only) |
-| D10-keystore-txjournal | no | C-COMPAT A–E | `bc30e6f`: as D1 (nodeInfo protocols only) |
+| D1-clique-freezer | yes (`70119e5`) | C-COMPAT A–E | `70119e5`: every phase passes (AUDIT-4 A.1; `compat/candidate/rust-70119e5/`) |
+| D2-qbft-full-snap | yes (`70119e5`) | C-COMPAT A–E | `70119e5`: every phase passes (AUDIT-4 A.1; `compat/candidate/rust-70119e5/`) |
+| D3-ibft | yes (`70119e5`) | C-COMPAT A–E | `70119e5`: every phase passes (AUDIT-4 A.1; `compat/candidate/rust-70119e5/`) |
+| D4-raft | no | C-COMPAT A–E (0.0.0.0 raft bind approved by the lead 2026-12-02 for oracle and candidate; the D4 archive built with `gobin-raftlo` stays as recorded) | `70119e5`: raft not ported (B: raft_* methods missing; C fails) |
+| D5-private-pe | yes (`70119e5`) | C-COMPAT A–E | `70119e5`: every phase passes (AUDIT-4 A.1; `compat/candidate/rust-70119e5/`) |
+| D6-mps | yes (`70119e5`) | C-COMPAT A–E | `70119e5`: every phase passes (AUDIT-4 A.1; `compat/candidate/rust-70119e5/`) |
+| D7-qbft-archive | yes (`70119e5`) | C-COMPAT A–E | `70119e5`: every phase passes (AUDIT-4 A.1; `compat/candidate/rust-70119e5/`) |
+| D8-qbft-nosnap | yes (`70119e5`) | C-COMPAT A–E | `70119e5`: every phase passes (AUDIT-4 A.1; `compat/candidate/rust-70119e5/`) |
+| D9-qbft-unclean | yes (`70119e5`) | C-COMPAT A–E | `70119e5`: every phase passes (AUDIT-4 A.1; `compat/candidate/rust-70119e5/`) |
+| D9b-qbft-unclean-snap | yes (`70119e5`) | C-COMPAT A–E | `70119e5`: every phase passes (AUDIT-4 A.1; `compat/candidate/rust-70119e5/`) |
+| D10-keystore-txjournal | yes (`70119e5`) | C-COMPAT A–E | `70119e5`: every phase passes (AUDIT-4 A.1; `compat/candidate/rust-70119e5/`) |
 
 ## Interoperability: Go and Rust nodes in one network (CRITERIA §5, added 2026-12-02)
 
-A Rust `geth` exists (`bc30e6f`) but registers no p2p subprotocols, so every row stops at peering or sync (table below). The
+Since `70119e5` the Rust `geth` peers with Go. Eight rows pass, I-QBFT-CONTRACT shows a wrong behaviour (W-3), and I-PRIV fails one harness check (L-1). See the dated table below. Before that (`bc30e6f`), the node registered no p2p subprotocols. The
 harness is written (`interop/run.py`, `interop/README.md`, CRITERIA §5.4). Go+Go controls:
 I-CLIQUE, I-QBFT, I-RAFT, I-SYNC-FULL (both directions), I-QLIGHT and I-GUARD pass full-length.
 I-IBFT, I-QBFT-CONTRACT, I-SYNC-SNAP, I-PRIV and I-MPS pass only 120 s smoke runs. Stub,
@@ -212,24 +213,28 @@ Candidate runs (dated; adapter `interop/adapters/rust.py`; results in
 | 2026-12-02 | `bc30e6f` | I-QBFT, I-IBFT | peering | same |
 | 2026-12-02 | `bc30e6f` | I-RAFT, I-QLIGHT, I-PRIV, I-MPS, I-SYNC-SNAP | not run | raft / qlight not ported; others need the eth handler first |
 | 2026-12-02 | `109ef9f` (HEAD, after the eth protocol manager landed in `crates/eth`) | I-CLIQUE | peering, unchanged: `bin/geth` does not use `quorum-eth`, so the node still registers no subprotocols | wiring the eth handler into `bin/geth` (chain/eth agents); the other rows were stopped as they cannot differ |
+| 2026-12-02 | `70119e5` | I-SYNC-FULL (both directions), I-GUARD, I-CLIQUE, I-QBFT, I-IBFT, I-MPS, I-SYNC-SNAP (Rust snap/1 server → Go snap syncer) | **PASS** | — |
+| 2026-12-02 | `70119e5` | I-QBFT-CONTRACT (2 Go + 2 Rust) | **stalls at block 20**, the contract transition. Blocks 0–20 are equal on all nodes. **Wrong behaviour (AUDIT-4 W-3)**: Rust validators have no istanbul `ContractCaller` (`no contract caller`) | `bin/geth` wiring (chain agent) |
+| 2026-12-02 | `70119e5` | I-PRIV | FAIL on `ptm-request-multisets-equal` only: Rust probes `/upcheck`, `/version` and `/version/api` once per start, Go twice. All chain, private-state, private-root and PMT checks pass (AUDIT-4 L-1) | private (PTM client start-up) |
+| 2026-12-02 | `70119e5` | I-SYNC-SNAP Go→Rust, I-RAFT, I-QLIGHT | not implemented (not run) | snap/fast syncer, raft, qlight |
 
 | Check | Ported | Evidence |
 |---|---|---|
-| I-CLIQUE (2 Go + 2 Rust signers) | no | |
-| I-IBFT (2 + 2 validators, round change) | no | |
-| I-QBFT (2 + 2, IBFT→QBFT transition, validator contract) | no | |
+| I-CLIQUE (2 Go + 2 Rust signers) | yes (`70119e5`) | AUDIT-4 A.2 |
+| I-IBFT (2 + 2 validators, round change) | yes (`70119e5`) | AUDIT-4 A.2 |
+| I-QBFT (2 + 2, IBFT→QBFT transition, validator contract) | partial | I-QBFT passes; I-QBFT-CONTRACT stalls at the contract transition (W-3) |
 | I-RAFT (2 Go + 1 Rust and 1 + 2, membership, leader kill) | no | |
-| I-SYNC-FULL (Go from Rust, Rust from Go) | no | |
-| I-SYNC-SNAP (snap/1 both ways) | no | |
-| I-PRIV (private txs Go↔Rust via mock PTM, PE, PMT, non-party) | no | |
-| I-MPS (per-PSI roots across implementations) | no | |
+| I-SYNC-FULL (Go from Rust, Rust from Go) | yes (`70119e5`) | AUDIT-4 A.2; also sync through a reorg, bad-block drop and handshake rejection (AUDIT-4 B) |
+| I-SYNC-SNAP (snap/1 both ways) | partial | Rust serves snap/1 to a Go snap syncer (`70119e5`). The Rust snap syncer is not ported |
+| I-PRIV (private txs Go↔Rust via mock PTM, PE, PMT, non-party) | no (L-1 only) | All state checks pass; the row fails on the PTM start-up probe count (AUDIT-4 L-1). Private tx and PMT propagation both ways: AUDIT-4 B |
+| I-MPS (per-PSI roots across implementations) | yes (`70119e5`) | AUDIT-4 A.2 |
 | I-QLIGHT (server/client both ways) | no | |
 
 ## Footprint (CRITERIA §3; decided only from interleaved runs, `bench/compare.py`)
 
 Thresholds and workloads are unchanged by the 2026-12-02 scope revision. The Rust node may use different flags or config for the same workload; the flags used are recorded with each result (CRITERIA §3.2).
 
-Decision run: `bench/run_candidate.sh GO_BINDIR RUST_BINDIR` on a quiet machine (refuses at 1-min load > 2.0).
+Decision run: `bench/run_candidate.sh GO_BINDIR RUST_BINDIR` on a quiet machine (refuses at 1-min load > 2.0). Its table also has a retired-instructions row (`/usr/bin/time -l`). That row is information only; the verdict stays on CPU and RSS (CRITERIA §3.3 item 6).
 
 | Workload | Candidate runs? | CPU verdict | RSS verdict | Evidence |
 |---|---|---|---|---|
@@ -237,8 +242,8 @@ Decision run: `bench/run_candidate.sh GO_BINDIR RUST_BINDIR` on a quiet machine 
 | W2a evm run CPU loop | no | | | |
 | W2b evm run 256 MiB memory | no | | | |
 | W3-clique idle 120 s | no | | | |
-| W3-ibft idle 120 s | dry run only | | | Rust exits at start: etherbase not forced to the node key (AUDIT-3 W-2); digest FAIL |
-| W3-qbft idle 120 s | dry run only | | | as W3-ibft (W-2) |
+| W3-ibft idle 120 s | dry run only (`70119e5`, 1 run, load 15–55) | indicative: 0.90 s vs 0.86 s (ratio 1.05) | indicative: 0.279 | digest equal to Go's (W-2 fixed). Instructions 1.31e9 vs 2.01e9 (0.65, info). `bench/results-indicative/W3-*-1run-rust-70119e5.json` |
+| W3-qbft idle 120 s | dry run only (`70119e5`, 1 run) | indicative: 1.08 s vs 1.30 s (0.83) | indicative: 0.256 | digest equal. Instructions 1.09e9 vs 1.71e9 (0.64, info) |
 | W3-raft idle 120 s | no | | | |
 | W4 geth import 3,000 blocks / 12,003 txs | indicative only (loaded machine) | not judgeable (Go spread 1.69; Rust 7.4–15.7 s across sessions) | FAIL indicative: max/min 0.533 (3-run session 0.511) | `bench/results-indicative/W4-*-rust-bc30e6f.json`, AUDIT-3 C |
 | W5 single QBFT node, 6,000 txs @ 50/s + reads | no | | | |

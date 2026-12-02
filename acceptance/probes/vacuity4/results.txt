@@ -1,0 +1,36 @@
+== baseline net_contract_validators_mixed 18:06:47
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 49.40s
+== baseline net_ceil2nby3_after_fork_stalls_mixed 18:15:48
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 45.14s
+== baseline net_ceil2nby3_before_fork_progresses_mixed 18:16:34
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 54.25s
+== M3-always-2F+1 net_contract_validators_mixed 18:17:29
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 43.13s
+== M3-always-2F+1 net_ceil2nby3_after_fork_stalls_mixed 18:18:44
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 44.37s
+== M3-always-2F+1 net_ceil2nby3_before_fork_progresses_mixed 18:19:29
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 45.53s
+== M3b-always-ceil net_contract_validators_mixed 18:20:15
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 57.82s
+== M3b-always-ceil net_ceil2nby3_after_fork_stalls_mixed 18:21:55
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 71.49s
+== M3b-always-ceil net_ceil2nby3_before_fork_progresses_mixed 18:23:12
+thread 'tests::net_diff::net_ceil2nby3_before_fork_progresses_mixed' (112243528) panicked at crates/istanbul/src/tests/net_diff.rs:875:13:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 61.98s
+== M4-first-contract-sticks net_contract_validators_mixed 18:24:15
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 45.19s
+== M4-first-contract-sticks net_ceil2nby3_after_fork_stalls_mixed 18:26:00
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 45.29s
+== M4-first-contract-sticks net_ceil2nby3_before_fork_progresses_mixed 18:26:46
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 54.44s
+done
+== M4b-first-contract-sticks(get_validator_contract_address) net_contract_validators_mixed 18:28:20
+thread 'tests::net_diff::net_contract_validators_mixed' (112308266) panicked at crates/istanbul/src/tests/net_diff.rs:531:13:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 30.10s
+done
+== M3-always-2F+1 core_lockstep_ibft 18:31:24
+thread 'tests::core_diff::core_lockstep_ibft' (112350914) panicked at crates/istanbul/src/tests/core_diff.rs:635:9:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 23.53s
+== M3-always-2F+1 core_realtime_ibft 18:32:49
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 2.12s
+done

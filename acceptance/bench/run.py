@@ -61,7 +61,10 @@ def proc_summary(results):
     rss = [r.get("max_rss_bytes", 0) for r in results]
     return {"cpu_s": round(cpu, 3), "rss_max_bytes": max(rss) if rss else 0, "rss_sum_bytes": sum(rss),
             "wall_s": round(sum(r.get("wall_s", 0) for r in results), 3),
-            "all_exit_zero": all(r.get("exit_code") == 0 for r in results)}
+            "all_exit_zero": all(r.get("exit_code") == 0 for r in results),
+            # retired instructions (`/usr/bin/time -l`): reported next to CPU time because they are
+            # stable under load; the verdict stays on cpu_s and rss_max_bytes (CRITERIA 3.3)
+            "instructions": sum(r.get("instructions", 0) or 0 for r in results)}
 
 
 # ---------------------------------------------------------------- W1
