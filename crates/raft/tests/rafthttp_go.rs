@@ -405,7 +405,7 @@ fn recorded_go_streams_replay_byte_identically() {
     assert_eq!(hh.get("X-Min-Cluster-Version"), "3.0.0");
     assert_eq!(hh.get("X-Etcd-Cluster-ID"), "1000");
     assert_eq!(hh.get("Content-Type"), "application/protobuf");
-    assert_eq!(hh.get("X-PeerURLs"), "", "Quorum sets no Transport.URLs");
+    assert_eq!(hh.get("X-PeerURLs"), "", "the oracle node set no Transport.URLs");
     let st = go.collect_until(Duration::from_secs(3), |g| g.iter().any(|l| l.starts_with("SNAP")));
     assert!(st.iter().any(|l| l == "SNAP 2 1"), "Go reports snapshot finish: {:?}", st);
 }
@@ -726,4 +726,68 @@ fn random_msgapp_streams_match_go_encoder() {
     }
     let hb_free: Vec<u8> = out2;
     assert_eq!(hex_enc(&hb_free), hex_enc(&out), "Rust encoder on the source messages");
+}
+
+/// A newcomer (no peers) learns the Go node only from `X-PeerURLs` (Quorum's `setLocalAddress`
+/// sets `Transport.URLs`): the Rust transport adds a remote from the header and can answer.
+#[test]
+fn newcomer_answers_through_remote_from_peer_urls_header() {
+    if no_go_oracle() {
+        return;
+    }
+    let (go_id, rust_id) = (1u64, 2u64);
+    let mut go = GoNode::start(go_id, CID);
+    let raft = Arc::new(TestRaft::default());
+    let tr = Transport::new(rust_id, CID, raft.clone());
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let rport = l.local_addr().unwrap().port();
+    let srv = tr.serve(l).unwrap();
+    go.cmd(&format!("urls {}", go.url()));
+    go.cmd(&format!("addpeer {:x} http://127.0.0.1:{}", rust_id, rport));
+    // Go -> Rust: the stream dial (404, sender not found) and the pipeline carry X-PeerURLs
+    let m1 = Message { typ: MessageType::MsgApp, from: go_id, to: rust_id, term: 2, log_term: 1, index: 5, commit: 4, entries: vec![entry(6, 2, 7)], ..Default::default() };
+    go.send(&m1);
+    assert!(wait_for(Duration::from_secs(15), || !raft.got.lock().unwrap().is_empty()), "Go message did not reach the newcomer");
+    assert_eq!(raft.got.lock().unwrap()[0].marshal(), m1.marshal());
+    assert!(!tr.has_peer(go_id), "a remote is not a peer");
+    // Rust -> Go through the remote
+    let m2 = Message { typ: MessageType::MsgAppResp, from: rust_id, to: go_id, term: 2, index: 6, ..Default::default() };
+    tr.send(&[m2.clone()]);
+    let lines = go.collect_until(Duration::from_secs(15), |g| g.iter().any(|l| l.starts_with("RECV")));
+    assert!(lines.iter().any(|l| l == &format!("RECV {}", hex_enc(&m2.marshal()))), "{:?}", lines);
+    // a snapshot to a remote also goes through (it is how a newcomer gets its state)
+    let big = snap_message(rust_id, go_id, 100_000);
+    tr.send(&[big.clone()]);
+    let lines = go.collect_until(Duration::from_secs(15), |g| g.iter().any(|l| l.starts_with("RECV") && l.len() > 100_000));
+    assert!(lines.iter().any(|l| l == &format!("RECV {}", hex_enc(&big.marshal()))));
+    srv.stop();
+    tr.stop();
+}
+
+/// The reverse: a Go newcomer (no peers) and a Rust node that advertises its URL.
+#[test]
+fn go_newcomer_answers_through_remote_from_rust_peer_urls_header() {
+    if no_go_oracle() {
+        return;
+    }
+    let (go_id, rust_id) = (3u64, 1u64);
+    let mut go = GoNode::start(go_id, CID);
+    let raft = Arc::new(TestRaft::default());
+    let tr = Transport::new(rust_id, CID, raft.clone());
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let rport = l.local_addr().unwrap().port();
+    let srv = tr.serve(l).unwrap();
+    tr.set_urls(vec![format!("http://127.0.0.1:{}", rport)]);
+    tr.add_peer(go_id, &[go.url()]);
+    // Rust -> Go: the Go server adds a remote for 1 from X-PeerURLs
+    let m1 = Message { typ: MessageType::MsgHeartbeat, from: rust_id, to: go_id, term: 2, ..Default::default() };
+    tr.send(&[m1.clone()]);
+    let lines = go.collect_until(Duration::from_secs(15), |g| g.iter().any(|l| l.starts_with("RECV")));
+    assert!(lines.iter().any(|l| l == &format!("RECV {}", hex_enc(&m1.marshal()))), "{:?}", lines);
+    // Go -> Rust through its remote
+    let m2 = Message { typ: MessageType::MsgHeartbeatResp, from: go_id, to: rust_id, term: 2, ..Default::default() };
+    go.send(&m2);
+    assert!(wait_for(Duration::from_secs(15), || raft.got.lock().unwrap().iter().any(|m| m.marshal() == m2.marshal())), "remote reply did not arrive");
+    srv.stop();
+    tr.stop();
 }

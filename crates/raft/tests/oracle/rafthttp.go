@@ -107,6 +107,9 @@ func runRafthttp(id, cid types.ID, listen string, in *bufio.Scanner, out *bufio.
 		case "addpeer":
 			u := types.MustNewURLs([]string{f[2]})
 			tr.AddPeer(mustID(f[1]), u.StringSlice())
+		case "urls":
+			// Quorum's setLocalAddress: advertised in X-PeerURLs to every recipient
+			tr.URLs = types.MustNewURLs(strings.Split(f[1], ","))
 		case "removepeer":
 			tr.RemovePeer(mustID(f[1]))
 		case "removed":
