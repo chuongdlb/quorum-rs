@@ -54,19 +54,19 @@ fn word_addr(a: &Address) -> [u8; 32] {
 }
 
 /// A contract of the tests (`contract`).
-struct Contract {
+pub(crate) struct Contract {
     name: &'static str,
     bytecode: Vec<u8>,
 }
 
-enum Arg {
+pub(crate) enum Arg {
     Uint(u64),
     Addr(Address),
 }
 
 impl Contract {
     /// `create(args...)`: the bytecode followed by the packed constructor arguments.
-    fn create(&self, args: &[Arg]) -> Vec<u8> {
+    pub(crate) fn create(&self, args: &[Arg]) -> Vec<u8> {
         let mut out = self.bytecode.clone();
         for a in args {
             match a {
@@ -78,14 +78,14 @@ impl Contract {
     }
 
     /// `set(value)`
-    fn set(&self, value: u64) -> Vec<u8> {
+    pub(crate) fn set(&self, value: u64) -> Vec<u8> {
         let mut out = SELECTOR_SET.to_vec();
         out.extend_from_slice(&word_u64(value));
         out
     }
 }
 
-fn c1() -> Contract {
+pub(crate) fn c1() -> Contract {
     Contract { name: "c1", bytecode: hex(C1_BYTECODE) }
 }
 

@@ -55,6 +55,12 @@ pub(crate) struct MockPtm {
     pub groups: Vec<PrivacyGroup>,
     /// `Receive(hash)` returns these managed parties and payload
     pub rules: Vec<(EncryptedPayloadHash, Vec<String>, Vec<u8>)>,
+    /// rules added while the mock is installed
+    pub dynamic: StdMutex<Vec<(EncryptedPayloadHash, Vec<String>, Vec<u8>)>>,
+    /// `Receive` of the zero hash returns a nil payload (instead of the zero hash bytes)
+    pub zero_nil: bool,
+    /// `HasFeature(MultiplePrivateStates)`
+    pub mps: bool,
 }
 
 impl Ptm for MockPtm {
@@ -62,7 +68,7 @@ impl Ptm for MockPtm {
         "mock".into()
     }
     fn has_feature(&self, f: Feature) -> bool {
-        f == MULTIPLE_PRIVATE_STATES
+        f == MULTIPLE_PRIVATE_STATES && (self.mps || !self.groups.is_empty())
     }
     fn send(&self, _: &[u8], _: &str, _: &[String], _: &PtmExtra) -> Result<(String, Vec<String>, EncryptedPayloadHash), PtmError> {
         unimplemented!()
@@ -75,10 +81,16 @@ impl Ptm for MockPtm {
     }
     fn receive(&self, data: &EncryptedPayloadHash) -> Result<(String, Vec<String>, Option<Vec<u8>>, Option<PtmExtra>), PtmError> {
         if *data == EncryptedPayloadHash::default() {
+            if self.zero_nil {
+                return Ok((String::new(), Vec::new(), None, None));
+            }
             // `Receive(common.EncryptedPayloadHash{})`: returns the zero hash bytes
             return Ok((String::new(), Vec::new(), Some(EncryptedPayloadHash::default().bytes().to_vec()), None));
         }
         if let Some((_, parties, payload)) = self.rules.iter().find(|(h, _, _)| h == data) {
+            return Ok((String::new(), parties.clone(), Some(payload.clone()), None));
+        }
+        if let Some((_, parties, payload)) = self.dynamic.lock().unwrap().iter().find(|(h, _, _)| h == data) {
             return Ok((String::new(), parties.clone(), Some(payload.clone()), None));
         }
         Ok((String::new(), self.parties.clone(), Some(hex(TEST_CODE)), None))
@@ -109,13 +121,15 @@ impl Ptm for MockPtm {
 /// Installs the mock as `private.P` for the lifetime of the value.
 pub(crate) struct PtmGuard {
     _lock: std::sync::MutexGuard<'static, ()>,
+    pub ptm: Arc<MockPtm>,
 }
 
 impl PtmGuard {
     pub(crate) fn install(ptm: MockPtm) -> PtmGuard {
         let lock = P_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        quorum_private::set_p(Some(Arc::new(ptm)));
-        PtmGuard { _lock: lock }
+        let ptm = Arc::new(ptm);
+        quorum_private::set_p(Some(ptm.clone()));
+        PtmGuard { _lock: lock, ptm }
     }
 }
 
@@ -151,7 +165,7 @@ pub(crate) fn build_test_chain(n: usize, config: &ChainConfig) -> (Vec<Arc<Block
     (blocks, blockm, blockchain)
 }
 
-fn psi(s: &str) -> PrivateStateIdentifier {
+pub(crate) fn psi(s: &str) -> PrivateStateIdentifier {
     PrivateStateIdentifier(s.to_string())
 }
 
@@ -225,15 +239,15 @@ fn test_default_resolver() {
 
 // ------------------------------------------------------------------------- multiple_psm_test.go
 
-fn psi1_psm() -> Arc<PrivateStateMetadata> {
+pub(crate) fn psi1_psm() -> Arc<PrivateStateMetadata> {
     Arc::new(PrivateStateMetadata::new(psi("psi1"), "psi1", "private state 1", PrivateStateType::Resident, Vec::new()))
 }
 
-fn psi2_psm() -> Arc<PrivateStateMetadata> {
+pub(crate) fn psi2_psm() -> Arc<PrivateStateMetadata> {
     Arc::new(PrivateStateMetadata::new(psi("psi2"), "psi2", "private state 2", PrivateStateType::Resident, Vec::new()))
 }
 
-fn pg(type_: &str, name: &str, id: &str, desc: &str, members: &[&str]) -> PrivacyGroup {
+pub(crate) fn pg(type_: &str, name: &str, id: &str, desc: &str, members: &[&str]) -> PrivacyGroup {
     PrivacyGroup {
         type_: type_.into(),
         name: name.into(),
@@ -244,7 +258,7 @@ fn pg(type_: &str, name: &str, id: &str, desc: &str, members: &[&str]) -> Privac
     }
 }
 
-fn b64(s: &str) -> String {
+pub(crate) fn b64(s: &str) -> String {
     const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let b = s.as_bytes();
     let mut out = String::new();

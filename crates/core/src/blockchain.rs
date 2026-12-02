@@ -354,6 +354,8 @@ impl BlockChain {
     ) -> Result<Arc<BlockChain>, Error> {
         let cache_config = cache_config.unwrap_or_default();
         let quorum_chain_config = quorum_chain_config.unwrap_or_default();
+        // Quorum: the privacy marker precompile fetches the inner private transaction
+        crate::private::install_privacy_marker_fetcher();
 
         let state_cache = StateDatabase::with_config(
             db.clone(),
@@ -3247,3 +3249,9 @@ mod blockchain_psm_tests;
 #[cfg(test)]
 #[path = "blockchain_cache_provider_tests.rs"]
 mod blockchain_cache_provider_tests;
+#[cfg(test)]
+#[path = "blockchain_prefetch_tests.rs"]
+mod blockchain_prefetch_tests;
+#[cfg(test)]
+#[path = "blockchain_upgrade_db_tests.rs"]
+mod blockchain_upgrade_db_tests;

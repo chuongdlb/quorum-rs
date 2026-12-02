@@ -131,6 +131,11 @@ impl BlockGen {
         self.receipts.push(receipt);
     }
 
+    /// The receipts of the transactions added so far (tests).
+    pub fn receipts(&self) -> &[Receipt] {
+        &self.receipts
+    }
+
     /// GetBalance returns the balance of the given address at the generated block.
     pub fn get_balance(&self, addr: &Address) -> U256 {
         self.statedb.get_balance(addr)
