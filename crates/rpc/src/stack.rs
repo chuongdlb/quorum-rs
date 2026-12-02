@@ -16,14 +16,14 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode};
 use hyper::service::service_fn;
-use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::rt::TokioIo;
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write;
 use std::net::IpAddr;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -207,14 +207,14 @@ impl HttpServer {
             st.running = Some(Running { local_addr, shutdown: shutdown.clone(), active: active.clone() });
         }
         let srv = self.clone();
-        let conn_handler: ConnHandler = Arc::new(move |req, remote| {
+        let conn_handler: ConnHandler = Arc::new(move |req, remote, timers| {
             let srv = srv.clone();
             Box::pin(async move {
                 let handler: HttpHandler = Arc::new(move |req| {
                     let srv = srv.clone();
                     Box::pin(async move { srv.route(req).await })
                 });
-                handle_request(handler, req, remote, timeouts).await
+                handle_request(handler, req, remote, timers).await
             })
         });
         tokio::spawn(accept_loop(conn_handler, listener, acceptor, timeouts, shutdown, active));
@@ -420,42 +420,210 @@ impl HttpServer {
 
 /// A request handler working on one connection of the HTTP listener.
 type ConnHandler = Arc<
-    dyn Fn(Request<Incoming>, String) -> futures_util::future::BoxFuture<'static, Result<Response<Full<Bytes>>, std::io::Error>>
+    dyn Fn(Request<Incoming>, String, Option<Arc<ConnTimers>>) -> futures_util::future::BoxFuture<'static, Result<Response<Full<Bytes>>, std::io::Error>>
         + Send
         + Sync,
 >;
 
-/// Reads the body of a request (at most 5MB are used) with the read timeout, attaches the
-/// peer address and hands the buffered request to `handler` under the write timeout.
+/// The deadlines of one connection, Go's `net/http` server semantics for `ReadTimeout`,
+/// `WriteTimeout` and `IdleTimeout` (`http.Server.Serve`, `conn.readRequest`):
+/// * a new connection and every request start with the read deadline `ReadTimeout` from the first byte
+///   (from the accept for the first request): the request line, the headers and the body have to arrive
+///   within it; a silent expiry in the headers closes the connection, an expiry in the body hands the part
+///   that arrived to the handler (the JSON parse error of Go) and the response closes the connection;
+/// * once the headers are parsed the write deadline `WriteTimeout` runs; the handler is not interrupted, a
+///   response that is not written when it expires is never sent and the connection is closed;
+/// * after the response the connection waits for the next request for `IdleTimeout`;
+/// * an upgraded (WebSocket) connection has no deadline.
+pub struct ConnTimers {
+    t: HttpTimeouts,
+    st: Mutex<TimerState>,
+}
+
+struct TimerState {
+    /// the deadline of the request line and headers (`None` once they are parsed)
+    read_deadline: Option<std::time::Instant>,
+    /// the deadline of the response (`None` between requests)
+    write_deadline: Option<std::time::Instant>,
+    /// waiting for the first byte of the next request
+    idle: bool,
+    /// when the current request started
+    request_start: std::time::Instant,
+}
+
+impl ConnTimers {
+    fn new(t: HttpTimeouts) -> Arc<ConnTimers> {
+        let now = std::time::Instant::now();
+        Arc::new(ConnTimers { t, st: Mutex::new(TimerState { read_deadline: Some(now + t.read_timeout), write_deadline: None, idle: false, request_start: now }) })
+    }
+
+    fn on_bytes(&self) {
+        let mut st = self.st.lock().unwrap();
+        if st.idle {
+            let now = std::time::Instant::now();
+            st.idle = false;
+            st.request_start = now;
+            st.read_deadline = Some(now + self.t.read_timeout);
+        }
+    }
+
+    /// The headers are parsed: the body has until the end of `ReadTimeout`, the response until `WriteTimeout`
+    /// from now. Returns the end of the read timeout.
+    fn headers_read(&self, upgrade: bool) -> std::time::Instant {
+        let mut st = self.st.lock().unwrap();
+        st.read_deadline = None;
+        st.write_deadline = if upgrade { None } else { Some(std::time::Instant::now() + self.t.write_timeout) };
+        st.request_start + self.t.read_timeout
+    }
+
+    /// The handler returned: the connection is idle until the next request.
+    fn response_ready(&self) {
+        let mut st = self.st.lock().unwrap();
+        st.idle = true;
+        st.read_deadline = Some(std::time::Instant::now() + self.t.idle_timeout);
+    }
+
+    fn deadlines(&self) -> (Option<std::time::Instant>, Option<std::time::Instant>) {
+        let st = self.st.lock().unwrap();
+        (st.read_deadline, st.write_deadline)
+    }
+}
+
+/// One armed `tokio` timer that follows a changing deadline.
+struct Deadline {
+    sleep: std::pin::Pin<Box<tokio::time::Sleep>>,
+    armed: Option<std::time::Instant>,
+}
+
+impl Deadline {
+    fn new() -> Deadline {
+        Deadline { sleep: Box::pin(tokio::time::sleep(std::time::Duration::from_secs(0))), armed: None }
+    }
+
+    /// Whether `d` has passed; registers the waker of the task otherwise.
+    fn expired(&mut self, d: Option<std::time::Instant>, cx: &mut std::task::Context<'_>) -> bool {
+        let Some(d) = d else {
+            self.armed = None;
+            return false;
+        };
+        if std::time::Instant::now() >= d {
+            return true;
+        }
+        if self.armed != Some(d) {
+            self.sleep.as_mut().reset(tokio::time::Instant::from_std(d));
+            self.armed = Some(d);
+        }
+        std::future::Future::poll(self.sleep.as_mut(), cx).is_ready()
+    }
+}
+
+/// The IO of a connection with the deadlines of its [`ConnTimers`].
+struct DeadlineIo<I> {
+    inner: I,
+    timers: Option<Arc<ConnTimers>>,
+    read: Deadline,
+    write: Deadline,
+}
+
+fn timed_out(what: &str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::TimedOut, format!("i/o timeout ({what})"))
+}
+
+impl<I: AsyncRead + Unpin> AsyncRead for DeadlineIo<I> {
+    fn poll_read(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        let this = &mut *self;
+        let before = buf.filled().len();
+        match std::pin::Pin::new(&mut this.inner).poll_read(cx, buf) {
+            std::task::Poll::Pending => {}
+            std::task::Poll::Ready(r) => {
+                if r.is_ok() && buf.filled().len() > before {
+                    if let Some(t) = &this.timers {
+                        t.on_bytes();
+                    }
+                }
+                return std::task::Poll::Ready(r);
+            }
+        }
+        if let Some(t) = &this.timers {
+            if this.read.expired(t.deadlines().0, cx) {
+                return std::task::Poll::Ready(Err(timed_out("read")));
+            }
+        }
+        std::task::Poll::Pending
+    }
+}
+
+impl<I: AsyncWrite + Unpin> AsyncWrite for DeadlineIo<I> {
+    /// A write after the write deadline fails; a write that blocks is bounded by it. (The deadline is
+    /// only looked at when something is written or blocked: hyper polls the IO while the handler runs.)
+    fn poll_write(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+        let this = &mut *self;
+        let deadline = this.timers.as_ref().and_then(|t| t.deadlines().1);
+        if deadline.map_or(false, |d| std::time::Instant::now() >= d) {
+            return std::task::Poll::Ready(Err(timed_out("write")));
+        }
+        match std::pin::Pin::new(&mut this.inner).poll_write(cx, buf) {
+            std::task::Poll::Pending if this.write.expired(deadline, cx) => std::task::Poll::Ready(Err(timed_out("write"))),
+            r => r,
+        }
+    }
+
+    fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        let this = &mut *self;
+        let deadline = this.timers.as_ref().and_then(|t| t.deadlines().1);
+        match std::pin::Pin::new(&mut this.inner).poll_flush(cx) {
+            std::task::Poll::Pending if this.write.expired(deadline, cx) => std::task::Poll::Ready(Err(timed_out("write"))),
+            r => r,
+        }
+    }
+
+    fn poll_shutdown(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+/// Reads the body of a request (at most 5MB are used) within the read timeout, attaches the peer
+/// address and hands the buffered request to `handler`. The handler is not interrupted by the write
+/// timeout (see [`ConnTimers`]).
 async fn handle_request(
     handler: HttpHandler,
     req: Request<Incoming>,
     remote: String,
-    timeouts: Option<HttpTimeouts>,
+    timers: Option<Arc<ConnTimers>>,
 ) -> Result<Response<Full<Bytes>>, std::io::Error> {
     let (mut parts, body) = req.into_parts();
     let upgrade = is_websocket(&parts.headers);
+    let read_deadline = timers.as_ref().map(|t| t.headers_read(upgrade));
+    let mut cut_short = false;
     let bytes = if upgrade || crate::http::content_length(&parts.headers) > MAX_REQUEST_CONTENT_LENGTH as i64 {
         // The 413 is produced by the RPC handler from the declared length.
         Bytes::new()
     } else {
-        let read = read_limited(body, MAX_REQUEST_CONTENT_LENGTH);
-        match timeouts {
-            Some(t) => tokio::time::timeout(t.read_timeout, read)
-                .await
-                .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))??,
+        let mut buf: Vec<u8> = Vec::new();
+        let read = read_limited(body, &mut buf, MAX_REQUEST_CONTENT_LENGTH);
+        match read_deadline {
+            Some(d) => match tokio::time::timeout_at(tokio::time::Instant::from_std(d), read).await {
+                Ok(r) => r?,
+                // Go: the body read fails with `i/o timeout`, the part that arrived is parsed
+                // (a parse error) and the connection is closed after the response
+                Err(_) => cut_short = true,
+            },
             None => read.await?,
         }
+        Bytes::from(buf)
     };
     parts.extensions.insert(RemoteAddr(remote));
     let req = Request::from_parts(parts, bytes);
-    let resp = match timeouts {
-        Some(t) if !upgrade => tokio::time::timeout(t.write_timeout, handler(req))
-            .await
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "write timeout"))?,
-        _ => handler(req).await,
-    };
-    let (parts, body) = resp.into_parts();
+    let resp = handler(req).await;
+    let (mut parts, body) = resp.into_parts();
+    if cut_short {
+        parts.headers.insert(hyper::http::header::CONNECTION, HeaderValue::from_static("close"));
+    }
+    if let Some(t) = &timers {
+        if !upgrade {
+            t.response_ready();
+        }
+    }
     Ok(Response::from_parts(parts, Full::new(body)))
 }
 
@@ -488,16 +656,15 @@ pub fn serve_handler(listener: TcpListener, handler: HttpHandler) -> std::io::Re
     let addr = listener.local_addr()?;
     let shutdown = CancellationToken::new();
     let active = Arc::new(ActiveConns::default());
-    let conn_handler: ConnHandler = Arc::new(move |req, remote| {
+    let conn_handler: ConnHandler = Arc::new(move |req, remote, timers| {
         let handler = handler.clone();
-        Box::pin(async move { handle_request(handler, req, remote, None).await })
+        Box::pin(async move { handle_request(handler, req, remote, timers).await })
     });
     tokio::spawn(accept_loop(conn_handler, listener, None, None, shutdown.clone(), active));
     Ok(HandlerServer { addr, shutdown })
 }
 
-async fn read_limited(mut body: Incoming, limit: usize) -> Result<Bytes, std::io::Error> {
-    let mut buf: Vec<u8> = Vec::new();
+async fn read_limited(mut body: Incoming, buf: &mut Vec<u8>, limit: usize) -> Result<(), std::io::Error> {
     while buf.len() < limit {
         match body.frame().await {
             None => break,
@@ -510,7 +677,7 @@ async fn read_limited(mut body: Incoming, limit: usize) -> Result<Bytes, std::io
             }
         }
     }
-    Ok(Bytes::from(buf))
+    Ok(())
 }
 
 /// Go `isWebsocket`: checks the headers of an http request for a websocket upgrade request.
@@ -648,15 +815,14 @@ async fn serve_conn<I>(io: I, remote: String, srv: ConnHandler, timeouts: Option
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let timers = timeouts.map(ConnTimers::new);
+    let svc_timers = timers.clone();
     let svc = service_fn(move |req: Request<Incoming>| {
-        let (srv, remote) = (srv.clone(), remote.clone());
-        async move { srv(req, remote).await }
+        let (srv, remote, timers) = (srv.clone(), remote.clone(), svc_timers.clone());
+        async move { srv(req, remote, timers).await }
     });
-    let mut builder = hyper::server::conn::http1::Builder::new();
-    if let Some(t) = timeouts {
-        // The idle timeout bounds the wait for the next request of a keep-alive connection.
-        builder.timer(TokioTimer::new()).header_read_timeout(t.idle_timeout);
-    }
+    let io = DeadlineIo { inner: io, timers, read: Deadline::new(), write: Deadline::new() };
+    let builder = hyper::server::conn::http1::Builder::new();
     let conn = builder.serve_connection(TokioIo::new(io), svc).with_upgrades();
     tokio::pin!(conn);
     tokio::select! {
