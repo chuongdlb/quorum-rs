@@ -406,3 +406,11 @@ fn go_datadir_d9_qbft_unclean() {
 fn go_datadir_d9b_qbft_unclean_snap() {
     check_archive("D9b-qbft-unclean-snap");
 }
+#[test]
+fn go_datadir_d5_private_pe() {
+    check_archive("D5-private-pe");
+}
+#[test]
+fn go_datadir_d6_mps() {
+    check_archive("D6-mps");
+}
