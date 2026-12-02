@@ -23,7 +23,8 @@ fn value(i: u64) -> Vec<u8> {
 
 fn lap(t: &mut std::time::Instant, what: &str) {
     if std::env::var("BENCH_PHASES").is_ok() {
-        eprintln!("{what:>10}: {:?}", t.elapsed());
+        let rss = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        eprintln!("{what:>10}: {:?}  rss={rss}KB", t.elapsed());
     }
     *t = std::time::Instant::now();
 }
