@@ -11,4 +11,6 @@ from go import start_cmd as _go_start  # noqa: E402
 
 def start_cmd(n):
     argv, env = _go_start(n)
+    env = dict(env or {})
+    env.update(getattr(n, "extra_env", {}))
     return argv + list(getattr(n, "extra_args", [])), env

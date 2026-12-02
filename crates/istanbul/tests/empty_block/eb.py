@@ -121,7 +121,7 @@ def kv(msg, key):
 # ------------------------------------------------------------------ the network
 
 class Net:
-    def __init__(self, tag, kinds, period, empty, req_timeout, node_flags=None, bins=None, workroot=None):
+    def __init__(self, tag, kinds, period, empty, req_timeout, node_flags=None, bins=None, workroot=None, rust_env=None):
         self.tag, self.kinds = tag, kinds
         self.period, self.empty, self.req_timeout = period, empty, req_timeout
         self.dir = os.path.join(workroot or os.path.join(WORK, "runs"), tag)
@@ -137,6 +137,7 @@ class Net:
         for i, k in enumerate(kinds):
             n = lib.Node(self.impls[k], i, self.dir, self.genesis, "qbft", validator=(i < NVAL), name=f"n{i}{k}")
             n.s.extra_args = list((node_flags or {}).get(i, [])) + list((node_flags or {}).get("all", []))
+            n.s.extra_env = dict(rust_env or {}) if k == "r" else {}
             self.nodes.append(n)
         for n in self.nodes:
             n.s.static_peers = [o.enode() for o in self.nodes if o is not n]
@@ -149,8 +150,9 @@ class Net:
     def write_genesis(self):
         g = json.load(open(os.path.join(BASE_INPUTS, "genesis-qbft4.json")))
         g["config"]["qbft"] = {"policy": 0, "epochlength": 30000, "ceil2Nby3Block": 0, "testQBFTBlock": 0,
-                               "blockperiodseconds": self.period, "emptyblockperiodseconds": self.empty,
-                               "requesttimeoutseconds": self.req_timeout}
+                               "blockperiodseconds": self.period, "emptyblockperiodseconds": self.empty}
+        if self.req_timeout:   # 0: leave it out, as the owner's genesis does (Go's default is then 10 s)
+            g["config"]["qbft"]["requesttimeoutseconds"] = self.req_timeout
         g["timestamp"] = hex(int(time.time()) - 100)
         p = os.path.join(self.dir, "genesis.json")
         json.dump(g, open(p, "w"), indent=1)
@@ -272,7 +274,9 @@ class Net:
     def collect(self, upto):
         """per-height rows from every node; all must agree on hash and author"""
         views = []
-        for n in self.nodes:
+        self.live = [i for i, n in enumerate(self.nodes) if n.alive()]
+        for i in self.live:
+            n = self.nodes[i]
             r = n.rpc(timeout=60)
             bl = r.batch([("eth_getBlockByNumber", [hex(h), False]) for h in range(upto + 1)])
             views.append(bl)
@@ -283,7 +287,7 @@ class Net:
             keys = {(b["hash"], b["miner"].lower()) for b in blk if isinstance(b, dict) and "hash" in b}
             if len(keys) != 1:
                 agree = False
-            b = blk[4]
+            b = blk[self.live.index(4)]
             t = int(b["timestamp"], 16)
             row = {"n": h, "t": t, "dt": (t - prev_t) if prev_t is not None else None, "txs": len(b["transactions"]),
                    "proposer": self.addr_idx.get(b["miner"].lower(), -1) if h > 0 else None,
@@ -371,7 +375,8 @@ class Net:
                 "request_timeout": self.req_timeout, "agree": agree, "t0": self.t0, "mesh_seconds": self.mesh_seconds, "rows": rows, "warnings": warns,
                 "sent": [(round(t - self.t0, 3), h) for t, h in self.sent],
                 "events": [(round(t - self.t0, 3), s) for t, s in self.events],
-                "logs": {i: {"timeouts": [round(e["t"] - self.t0, 3) for e in l["events"] if e["ev"] == "timeout"],
+                "logs": {i: {"rounds": [[round(e["t"] - self.t0, 3), e["seq"], e["round"]] for e in l["events"] if e["ev"] == "newround"],
+                             "timeouts": [round(e["t"] - self.t0, 3) for e in l["events"] if e["ev"] == "timeout"],
                              "future": [round(e["t"] - self.t0, 3) for e in l["events"] if e["ev"] == "future"]}
                          for i, l in logs.items()},
                 "bins": {k: self.bins[k] for k in "gr"}, **(extra or {})}
@@ -400,7 +405,7 @@ def steps_for(period, empty):
     return s
 
 
-def run_timing(net, steps, tail_blocks=3):
+def run_timing(net, steps, tail_blocks=3, swap=None):
     """The scripted load, then silence for `tail_blocks` blocks."""
     net.load_txs()
     net.observe()
@@ -426,6 +431,139 @@ def run_timing(net, steps, tail_blocks=3):
         if not net.wait_new_head(net.head(), 4 * net.empty + 60):
             raise lib.HarnessFail("stalled in the silent tail")
     return {}
+
+
+def swap_node(net, i, to_kind, at, t_head):
+    """stop node i (SIGINT, as a pod restart) `at` seconds after t_head and start it again as `to_kind` on the same
+    data directory and keystore"""
+    time.sleep(max(0.0, t_head + at - time.time()))
+    n = net.nodes[i]
+    t_stop = time.time()
+    n.stop(kill=False, grace=30)
+    stopped = time.time() - t_stop
+    n.impl = net.impls[to_kind]
+    n.s.bin = net.bins[to_kind]
+    net.kinds[i] = to_kind
+    t_start = time.time()
+    n.start()
+    info = {"swap_node": i, "swap_to": to_kind, "swap_after_head": round(t_stop - t_head, 2), "stop_took": round(stopped, 2),
+            "start_took": round(time.time() - t_start, 2), "swap_at": round(t_start - net.t0, 2)}
+    net.note(f"node {i} stopped in {info['stop_took']} s, restarted as {to_kind} (RPC after {info['start_took']} s), {at} s after the head")
+    return info
+
+
+def run_swap(net, steps, swap_node_idx, to_kind, at, head_before, tail_heads):
+    """the deployment case: scripted txs for a few blocks, then, `at` seconds into the wait for the block after
+    head `head_before`, one validator is replaced by a node of the other kind on the same datadir"""
+    net.load_txs()
+    net.observe()
+    if not net.wait_head(1, 15 * net.empty + 60):
+        raise lib.HarnessFail("no block 1")
+    last = net.head()
+    for label, d, count, spacing in steps:
+        if not net.wait_new_head(last, 4 * net.empty + 60):
+            raise lib.HarnessFail(f"stalled before step '{label}' at head {last}")
+        last = net.head()
+        time.sleep(max(0.0, net.heads[last] + d - time.time()))
+        for k in range(count):
+            net.send_tx()
+            if spacing and k + 1 < count:
+                time.sleep(spacing)
+        net.note(f"step '{label}': {count} tx at head {last} + {d}s")
+    while net.head() < head_before:
+        net.wait_new_head(net.head(), 4 * net.empty + 60)
+    h = net.head()
+    info = swap_node(net, swap_node_idx, to_kind, at, net.heads[h])
+    info["swap_head"] = h
+    if not net.wait_head(h + tail_heads, (tail_heads + 2) * net.empty + 120):
+        raise lib.HarnessFail(f"network did not reach {h + tail_heads} after the swap (head {net.head()})")
+    return info
+
+
+def tail_has(path, offset, needle):
+    with open(path, errors="replace") as f:
+        f.seek(offset)
+        return needle in f.read()
+
+
+def run_down(net, victim, blocks, with_tx, stall_s, back=None, back_after=4, tx_for=0, tx_every=3.0, back_when="rc", back_delay=3.0):
+    """The deployment state with no spare validator: validator `victim` is stopped (SIGINT) after block 2 and
+    stays down for `blocks` blocks (every fourth of them is its turn and needs a round change among the
+    remaining three). With `with_tx` one transaction every 3 s keeps blocks non-empty. With `back` ('g' or 'r') the
+    validator is restarted as that kind on the same datadir `back_after` blocks later, one second after a
+    surviving validator's round-change timer fired (i.e. in the middle of a round change). A stall of
+    `stall_s` seconds without a new head ends the run (the wedge)."""
+    net.load_txs()
+    net.observe()
+    if not net.wait_head(2, 15 * net.empty + 60):
+        raise lib.HarnessFail("no block 2")
+    stop_tx = threading.Event()
+    info = {"victim": victim, "victim_kind": net.kinds[victim], "with_tx": with_tx, "stalled": False, "tx_for": tx_for, "tx_every": tx_every}
+
+    def feeder():
+        t_feed = time.time()
+        while not stop_tx.is_set():
+            time.sleep(tx_every)
+            if tx_for and time.time() - t_feed > tx_for:
+                net.note(f"transactions stopped after {tx_for} s")
+                info["tx_stopped_at"] = round(time.time() - net.t0, 1)
+                return
+            try:
+                live = [i for i, n in enumerate(net.nodes) if n.alive()]
+                net.send_tx(nodes=live)
+            except Exception:  # noqa: BLE001
+                pass
+    if with_tx:
+        threading.Thread(target=feeder, daemon=True).start()
+    h0 = net.head()
+    t_stop = time.time()
+    net.nodes[victim].stop(kill=False, grace=30)
+    net.note(f"validator {victim} ({net.kinds[victim]}) stopped at head {h0}")
+    info["down_head"] = h0
+    probe = net.nodes[(victim + 1) % NVAL]
+    offset = os.path.getsize(probe.logfile)
+    target = h0 + blocks
+    last_head, last_move = net.head(), time.time()
+    restarted = back is None
+    last_poll = 0.0
+    while net.head() < target:
+        time.sleep(0.2)
+        if net.head() != last_head:
+            last_head, last_move = net.head(), time.time()
+        if time.time() - last_move > stall_s:
+            info["stalled"] = True
+            net.note(f"STALL: no new block for {stall_s} s at head {net.head()}")
+            break
+        if not restarted and net.head() >= h0 + back_after:
+            go = False
+            if back_when == "rc":
+                go = tail_has(probe.logfile, offset, "TIMER CHANGING ROUND")
+                if go:
+                    time.sleep(1.0)
+            elif time.time() - last_poll >= 1.0:
+                last_poll = time.time()
+                hd = net.head()
+                nxt = next_proposer(net, hd + 1, timeout=2)
+                want_own = back_when == "own"
+                if nxt is not None and (nxt == victim) == want_own and time.time() >= net.heads[hd] + back_delay:
+                    go = True
+            if go:
+                n = net.nodes[victim]
+                n.impl = net.impls[back]
+                n.s.bin = net.bins[back]
+                net.kinds[victim] = back
+                t0 = time.time()
+                hd = net.head()
+                n.start()
+                info.update({"back_kind": back, "back_when": back_when, "back_head": hd, "back_start_took": round(time.time() - t0, 2),
+                             "back_at": round(t0 - net.t0, 2), "back_after_head_s": round(t0 - net.heads[hd], 1)})
+                net.note(f"validator {victim} restarted as {back} at head {hd} + {info['back_after_head_s']} s ({back_when})")
+                restarted = True
+        if not restarted and net.head() < h0 + back_after:
+            offset = os.path.getsize(probe.logfile)   # only a round change at or after block h0 + back_after counts
+    stop_tx.set()
+    info["down_seconds"] = round(time.time() - t_stop, 1)
+    return info
 
 
 def next_proposer(net, seq, timeout=15):
@@ -489,7 +627,8 @@ def run_net(args):
     if args.flag:
         flags["all"] = args.flag.split()
     net = Net(args.tag, list(kinds), args.period, args.empty, args.timeout, node_flags=flags,
-              bins=json.loads(args.bins) if args.bins else None)
+              bins=json.loads(args.bins) if args.bins else None,
+              rust_env=dict(e.split("=", 1) for e in args.env) if args.env else None)
     atexit.register(lib.cleanup)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     t = time.time()
@@ -499,9 +638,14 @@ def run_net(args):
             steps = steps_for(args.period, args.empty)
             if args.steps:
                 steps = steps[:args.steps]
-            info = run_timing(net, steps)
+            info = run_timing(net, steps, tail_blocks=args.tail)
         elif args.scenario == "kill":
             info = run_kill(net, args.victim, args.at)
+        elif args.scenario == "down":
+            info = run_down(net, args.victim_idx, args.blocks, args.tx, args.stall, args.back, args.back_after, args.tx_for, args.tx_every, args.back_when, args.back_delay)
+        elif args.scenario == "swap":
+            steps = steps_for(args.period, args.empty)[:args.steps or 2]
+            info = run_swap(net, steps, args.swap_node, args.swap_to, args.at, args.swap_head, args.tail_heads)
         elif args.scenario == "restart":
             info = run_kill(net, args.victim, args.at, restart=True, restart_after=args.restart_after)
         else:
@@ -514,7 +658,8 @@ def run_net(args):
         # a clean start: the first proposal reached every validator (the static-peer mesh was complete) and
         # the chain was at block 2 or below when the script began; otherwise the run says nothing about
         # the empty-block period and is kept aside
-        bad = [r["n"] for r in res["rows"][1:3] if r["round"] != 0]
+        limit = 3 if args.scenario == "timing" else 2   # blocks 1..limit-1 must be round 0
+        bad = [r["n"] for r in res["rows"][1:limit] if r["round"] != 0]
         out = os.path.join(WORK, "results", args.tag + (".invalid" if bad else "") + ".json")
         res["invalid"] = f"round change in block(s) {bad} at start-up" if bad else None
         json.dump(res, open(out, "w"), indent=1)
@@ -667,6 +812,67 @@ def audit(paths):
             print(f"      x{v} {k[:170]}")
 
 
+def divergence(res, min_s=1.0):
+    """Intervals during which two validators were at the same sequence but in different rounds (from the
+    `start new round` lines). Returns [(seq, rounds {node: round}, start, seconds)] longer than min_s, and
+    the same for pairs that mix a Rust and a Go node."""
+    ev = []
+    for i, l in res["logs"].items():
+        for t, seq, rnd in l["rounds"]:
+            ev.append((t, int(i), seq, rnd))
+    ev.sort()
+    state, out = {}, []
+    kinds = res["net"]
+    for k, (t, i, seq, rnd) in enumerate(ev):
+        state[i] = (seq, rnd)
+        if k + 1 < len(ev):
+            dur = ev[k + 1][0] - t
+        else:
+            continue
+        bysq = {}
+        for n, (sq, rd) in state.items():
+            bysq.setdefault(sq, {})[n] = rd
+        for sq, nodes in bysq.items():
+            if len(set(nodes.values())) > 1 and dur > 0:
+                out.append((sq, dict(nodes), t, dur))
+    # merge consecutive intervals with the same picture
+    merged = []
+    for sq, nodes, t, dur in out:
+        if merged and merged[-1][0] == sq and merged[-1][1] == nodes and abs(merged[-1][2] + merged[-1][3] - t) < 1e-6:
+            merged[-1] = (sq, nodes, merged[-1][2], merged[-1][3] + dur)
+        else:
+            merged.append((sq, nodes, t, dur))
+    long = [m for m in merged if m[3] >= min_s]
+    mixed = [m for m in long if len({kinds[n] for n in m[1]}) > 1]
+    return long, mixed
+
+
+def rounds_report(paths):
+    for r in load(paths):
+        long, mixed = divergence(r)
+        print(f"== {r['tag']} net={r['net']}: round disagreements of >= 1 s between validators at the same sequence: {len(long)}"
+              f" (between Go and Rust nodes: {len(mixed)})")
+        for sq, nodes, t, d in long[:12]:
+            print(f"   seq {sq} at +{t:.1f}s for {d:.1f}s: rounds " + ", ".join(f"n{n}{r['net'][n]}={rd}" for n, rd in sorted(nodes.items())))
+
+
+def down_report(paths):
+    for r in load(paths):
+        rows = [x for x in r["rows"] if x["n"] > r.get("down_head", 0)]
+        rcs = [x for x in rows if x["round"]]
+        print(f"== {r['tag']} net={r['net']} P={r['period']} E={r['empty']} T={r['request_timeout']} tx={r.get('with_tx')} stalled={r.get('stalled')} "
+              f"blocks after the stop: {len(rows)}, with a round change: {len(rcs)}")
+        for x in rcs:
+            print(f"   block {x['n']}: round {x['round']}, proposer n{x['proposer']}, committed {x['seen'] - x['t']:+.1f} s after its timestamp, dt={x['dt']}")
+        if r.get("back_kind"):
+            print(f"   validator back as {r['back_kind']} at head {r['back_head']} (start took {r['back_start_took']} s)")
+            later = [x for x in r["rows"] if x["n"] > r["back_head"]]
+            print("   proposers after the return:", [x["proposer"] for x in later])
+        odd = {k: v for k, v in r["warnings"].items() if any(w in k for w in ("justification", "digest", "invalid"))}
+        for k, v in sorted(odd.items()):
+            print(f"   x{v} {k[:160]}")
+
+
 def kill_report(paths):
     """for kill / restart runs: the moments (relative to the parent's timestamp) at which each surviving
     validator's round-change timer fired, and when the block after the kill committed"""
@@ -695,13 +901,30 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("--tag", required=True)
     r.add_argument("--net", choices=sorted(NETS), required=True)
-    r.add_argument("--scenario", choices=["timing", "kill", "restart"], default="timing")
+    r.add_argument("--scenario", choices=["timing", "kill", "restart", "swap", "down"], default="timing")
     r.add_argument("--period", type=int, default=2)
     r.add_argument("--empty", type=int, default=6)
     r.add_argument("--timeout", type=int, default=30, help="requesttimeoutseconds of the genesis")
+    r.add_argument("--env", action="append", default=[], help="KEY=VALUE for the environment of every Rust node (mutants)")
     r.add_argument("--flag", default="", help="extra command-line flags for every node")
     r.add_argument("--bins", default="", help='JSON {"r": path, "g": path} overriding the binaries')
     r.add_argument("--steps", type=int, default=0, help="only the first N scripted steps")
+    r.add_argument("--tail", type=int, default=3, help="silent blocks at the end of a timing run")
+    r.add_argument("--swap-to", default="r", dest="swap_to", help="swap scenario: kind (g/r) the node becomes")
+    r.add_argument("--swap-node", type=int, default=0, dest="swap_node")
+    r.add_argument("--swap-head", type=int, default=3, dest="swap_head", help="swap scenario: swap after this head")
+    r.add_argument("--tail-heads", type=int, default=4, dest="tail_heads")
+    r.add_argument("--blocks", type=int, default=40, help="down scenario: blocks to run with the validator down")
+    r.add_argument("--tx-for", type=int, default=0, dest="tx_for", help="down scenario: stop the transactions after this many seconds")
+    r.add_argument("--tx-every", type=float, default=3.0, dest="tx_every")
+    r.add_argument("--tx", action="store_true", help="down scenario: one transaction every 3 s")
+    r.add_argument("--stall", type=int, default=240, help="down scenario: seconds without a block that count as a wedge")
+    r.add_argument("--back", default=None, help="down scenario: restart the validator as g or r in the middle of a round change")
+    r.add_argument("--back-when", default="rc", choices=["rc", "own", "other"], dest="back_when",
+                   help="down scenario: restart during a round change, during round 0 of the victim's own turn, or on another validator's turn")
+    r.add_argument("--back-delay", type=float, default=3.0, dest="back_delay", help="seconds after the head for own/other")
+    r.add_argument("--back-after", type=int, default=4, dest="back_after")
+    r.add_argument("--victim-idx", type=int, default=3, dest="victim_idx")
     r.add_argument("--victim", default="r", help="kind (g or r) of the proposer to kill / restart")
     r.add_argument("--at", type=float, default=3.0, help="seconds after the head the victim is stopped")
     r.add_argument("--restart-after", type=float, default=1.0, dest="restart_after")
@@ -709,11 +932,19 @@ def main():
     c.add_argument("paths", nargs="+")
     k = sub.add_parser("kills")
     k.add_argument("paths", nargs="+")
+    rr = sub.add_parser("rounds")
+    rr.add_argument("paths", nargs="+")
+    dd = sub.add_parser("down")
+    dd.add_argument("paths", nargs="+")
     u = sub.add_parser("audit")
     u.add_argument("paths", nargs="+")
     a = ap.parse_args()
     if a.cmd == "run":
         run_net(a)
+    elif a.cmd == "rounds":
+        rounds_report(a.paths)
+    elif a.cmd == "down":
+        down_report(a.paths)
     elif a.cmd == "kills":
         kill_report(a.paths)
     elif a.cmd == "audit":
