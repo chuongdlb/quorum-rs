@@ -1,0 +1,15 @@
+[package]
+name = "quorum-metrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "quorum_metrics"
+
+[dependencies]
+quorum-log = { path = "../log" }
+libc = "0.2"
+
+[dev-dependencies]
+serde_json.workspace = true
