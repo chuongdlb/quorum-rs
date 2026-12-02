@@ -27,3 +27,5 @@ pub mod state_processor;
 pub mod tx_cacher;
 pub mod chain_makers;
 pub mod bloombits;
+pub mod bloom_indexer;
+pub mod chain_indexer;
