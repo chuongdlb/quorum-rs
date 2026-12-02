@@ -88,6 +88,76 @@ fixture_test!(fixture_fail_map_g1, "fail-blsMapG1.json", bls12381::map_fp_to_g1)
 fixture_test!(fixture_fail_map_g2, "fail-blsMapG2.json", bls12381::map_fp2_to_g2);
 
 // ---------------------------------------------------------------------------------------------
+// Differential vectors from the real Go precompiles (vm.PrecompiledContractsBLS[..].Run)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[allow(non_snake_case)]
+struct DiffVector {
+    Precompile: String,
+    Name: String,
+    Input: String,
+    #[serde(default)]
+    Expected: Option<String>,
+    #[serde(default)]
+    ExpectedError: Option<String>,
+}
+
+fn precompile_fn(name: &str) -> Run {
+    match name {
+        "g1_add" => bls12381::g1_add,
+        "g1_mul" => bls12381::g1_mul,
+        "g1_multiexp" => bls12381::g1_multiexp,
+        "g2_add" => bls12381::g2_add,
+        "g2_mul" => bls12381::g2_mul,
+        "g2_multiexp" => bls12381::g2_multiexp,
+        "pairing" => bls12381::pairing,
+        "map_g1" => bls12381::map_fp_to_g1,
+        "map_g2" => bls12381::map_fp2_to_g2,
+        other => panic!("unknown precompile {other}"),
+    }
+}
+
+/// Runs tests/data/bls12381_diff.json (or the file named by `BLS12381_DIFF_FILE`, used for
+/// larger ad-hoc oracle runs) and compares outputs and error strings exactly.
+#[test]
+fn go_differential() {
+    let path = std::env::var("BLS12381_DIFF_FILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| data_path("bls12381_diff.json"));
+    let raw = std::fs::read_to_string(&path).unwrap();
+    let vectors: Vec<DiffVector> = serde_json::from_str(&raw).unwrap();
+    assert!(vectors.len() > 1000, "too few differential vectors: {}", vectors.len());
+    let mut failures = Vec::new();
+    let (mut ok_count, mut err_count) = (0usize, 0usize);
+    for (i, v) in vectors.iter().enumerate() {
+        let got = precompile_fn(&v.Precompile)(&h(&v.Input));
+        let got = match got {
+            Ok(out) => format!("ok:{}", hex::encode(out)),
+            Err(e) => format!("err:{e}"),
+        };
+        let want = match (&v.Expected, &v.ExpectedError) {
+            (Some(e), None) => {
+                ok_count += 1;
+                format!("ok:{}", e.to_lowercase())
+            }
+            (None, Some(e)) => {
+                err_count += 1;
+                format!("err:{e}")
+            }
+            // Go returned an empty output (never expected here).
+            (None, None) => "ok:".to_string(),
+            _ => panic!("malformed vector {i}"),
+        };
+        if got != want {
+            failures.push(format!("#{i} {} {}: got {got}, want {want}", v.Precompile, v.Name));
+        }
+    }
+    eprintln!("{}: {} vectors ({ok_count} ok, {err_count} errors)", path.display(), vectors.len());
+    assert!(failures.is_empty(), "{} of {} differential vectors failed:\n{}", failures.len(), vectors.len(), failures.join("\n"));
+}
+
+// ---------------------------------------------------------------------------------------------
 // Internal consistency
 // ---------------------------------------------------------------------------------------------
 
@@ -165,6 +235,20 @@ fn interesting_scalars() -> Vec<[u8; 32]> {
         out.push(be_add(&r, d));
         out.push(be_add(&two_r, d));
     }
+    // Deterministic pseudo-random full-width scalars (xorshift64*).
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    for _ in 0..12 {
+        let mut s = [0u8; 32];
+        for chunk in s.chunks_mut(8) {
+            state ^= state >> 12;
+            state ^= state << 25;
+            state ^= state >> 27;
+            chunk.copy_from_slice(&state.wrapping_mul(0x2545_f491_4f6c_dd1d).to_be_bytes());
+        }
+        out.push(s);
+    }
+    // Scalar on which blst's windowed multiplication was observed to be wrong for (0, 2).
+    out.push(scalar("8c1258acd66282b7ccc627f7f65e27faac425bfd0001a40100000000fffffffe"));
     out
 }
 

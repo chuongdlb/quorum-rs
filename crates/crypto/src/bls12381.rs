@@ -17,9 +17,10 @@
 //! - field elements are 64 bytes whose top 16 bytes must be zero; all top-byte checks of a
 //!   point run before any `< p` check (Go `DecodePoint` order).
 //!
-//! The curve arithmetic uses `blst` primitives (`add_or_double` is the complete Jacobian
-//! addition; `unchecked_mult` is a Booth-windowed multiplication built only on addition
-//! that handles infinity and on complete doubling, valid for every point on the curve).
+//! The curve arithmetic uses `blst` field/point primitives: `add_or_double` (the complete
+//! Jacobian addition) and `double`; scalar multiplication and the subgroup check are built
+//! here on top of those two only, exactly like Go's double-and-add (`G1.MulScalar`,
+//! `G1.InCorrectSubgroup` = `r * P == 0`), so they are exact for every point on the curve.
 
 use blst::*;
 
@@ -78,6 +79,12 @@ const MODULUS: [u8; 48] = [
     0x1a, 0x01, 0x11, 0xea, 0x39, 0x7f, 0xe6, 0x9a, 0x4b, 0x1b, 0xa7, 0xb6, 0x43, 0x4b, 0xac, 0xd7,
     0x64, 0x77, 0x4b, 0x84, 0xf3, 0x85, 0x12, 0xbf, 0x67, 0x30, 0xd2, 0xa0, 0xf6, 0xb0, 0xf6, 0x24,
     0x1e, 0xab, 0xff, 0xfe, 0xb1, 0x53, 0xff, 0xff, 0xb9, 0xfe, 0xff, 0xff, 0xff, 0xff, 0xaa, 0xab,
+];
+
+/// Prime subgroup order r (Go `q`), little-endian.
+const SUBGROUP_ORDER_LE: [u8; 32] = [
+    0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xfe, 0x5b, 0xfe, 0xff, 0x02, 0xa4, 0xbd, 0x53,
+    0x05, 0xd8, 0xa1, 0x09, 0x08, 0xd8, 0x39, 0x33, 0x48, 0x7d, 0x9d, 0x29, 0x53, 0xa7, 0xed, 0x73,
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -223,8 +230,34 @@ trait Group: Copy + Default {
     fn add(&self, other: &Self) -> Self;
     /// `2 * self`.
     fn dbl(&self) -> Self;
-    /// `k * self` for a little-endian 256-bit scalar, exact for any point on the curve.
-    fn mul_le(&self, scalar_le: &[u8; 32]) -> Self;
+    /// Point at infinity test.
+    fn is_inf(&self) -> bool;
+
+    /// `k * self` for a little-endian 256-bit scalar, exact for any point on the curve
+    /// (including points with small-order components): left-to-right fixed 4-bit window where
+    /// both the table and the accumulation use only the complete addition and doubling.
+    ///
+    /// blst's own `*_mult` / `*_unchecked_mult` are not used: they are only correct for
+    /// points of large prime order (they returned wrong multiples of the order-3 point
+    /// (0, 2) in differential tests against Go).
+    fn mul_le(&self, scalar_le: &[u8; 32]) -> Self {
+        let mut table = [Self::default(); 16];
+        for i in 1..16 {
+            table[i] = table[i - 1].add(self);
+        }
+        let mut acc = Self::default();
+        for byte in scalar_le.iter().rev() {
+            for nibble in [byte >> 4, byte & 0x0f] {
+                if !acc.is_inf() {
+                    acc = acc.dbl().dbl().dbl().dbl();
+                }
+                if nibble != 0 {
+                    acc = acc.add(&table[nibble as usize]);
+                }
+            }
+        }
+        acc
+    }
 }
 
 impl Group for blst_p1 {
@@ -243,13 +276,8 @@ impl Group for blst_p1 {
         out
     }
     #[inline]
-    fn mul_le(&self, scalar_le: &[u8; 32]) -> Self {
-        let mut out = blst_p1::default();
-        // SAFETY: valid pointers; 32 scalar bytes = 256 bits. `unchecked_mult` is the
-        // Booth-windowed method (no GLV), so it is exact for points outside the prime-order
-        // subgroup and for scalars >= r.
-        unsafe { blst_p1_unchecked_mult(&mut out, self, scalar_le.as_ptr(), 256) };
-        out
+    fn is_inf(&self) -> bool {
+        g1_is_inf(self)
     }
 }
 
@@ -269,12 +297,15 @@ impl Group for blst_p2 {
         out
     }
     #[inline]
-    fn mul_le(&self, scalar_le: &[u8; 32]) -> Self {
-        let mut out = blst_p2::default();
-        // SAFETY: as for G1.
-        unsafe { blst_p2_unchecked_mult(&mut out, self, scalar_le.as_ptr(), 256) };
-        out
+    fn is_inf(&self) -> bool {
+        g2_is_inf(self)
     }
+}
+
+/// Go `InCorrectSubgroup`: `r * P` is the point at infinity (true for infinity itself).
+#[inline]
+fn in_subgroup<G: Group>(p: &G) -> bool {
+    p.is_inf() || p.mul_le(&SUBGROUP_ORDER_LE).is_inf()
 }
 
 /// Big-endian 32-byte scalar (Go `new(big.Int).SetBytes`) to little-endian bytes.
@@ -434,11 +465,10 @@ pub fn pairing(input: &[u8]) -> Result<Vec<u8>, Error> {
         let inf1 = g1_is_inf(&p1);
         let inf2 = g2_is_inf(&p2);
         // Subgroup checks (Go `InCorrectSubgroup`, true for infinity) before skipping.
-        // SAFETY: valid pointers to non-infinity points on the curve.
-        if !inf1 && !unsafe { blst_p1_in_g1(&p1) } {
+        if !in_subgroup(&p1) {
             return Err(Error::G1PointSubgroup);
         }
-        if !inf2 && !unsafe { blst_p2_in_g2(&p2) } {
+        if !in_subgroup(&p2) {
             return Err(Error::G2PointSubgroup);
         }
         // Go `Engine.AddPair` drops pairs where either point is infinity.
@@ -514,68 +544,56 @@ pub fn map_fp2_to_g2(input: &[u8]) -> Result<Vec<u8>, Error> {
 pub mod testing {
     use super::*;
 
-    /// Reference `k * P` on G1 by plain MSB-first double-and-add over all 256 bits
-    /// (big-endian scalar), using only blst's complete add and double.
+    /// Plain MSB-first double-and-add over all 256 bits of a big-endian scalar, using only
+    /// blst's complete add and double (independent of the windowed `mul_le`).
+    fn reference_mul<G: Group>(p: &G, scalar_be: &[u8]) -> G {
+        let mut acc = G::default();
+        for byte in scalar_be {
+            for i in (0..8).rev() {
+                acc = acc.dbl();
+                if (byte >> i) & 1 == 1 {
+                    acc = acc.add(p);
+                }
+            }
+        }
+        acc
+    }
+
+    /// Reference `k * P` on G1 (encoded point, big-endian scalar).
     pub fn g1_mul_reference(point: &[u8], scalar_be: &[u8; 32]) -> Result<Vec<u8>, Error> {
-        let p = decode_g1(point)?;
-        let mut acc = blst_p1::default();
-        for byte in scalar_be {
-            for i in (0..8).rev() {
-                acc = acc.dbl();
-                if (byte >> i) & 1 == 1 {
-                    acc = acc.add(&p);
-                }
-            }
-        }
-        Ok(encode_g1(&acc))
+        Ok(encode_g1(&reference_mul(&decode_g1(point)?, scalar_be)))
     }
 
-    /// As [`g1_mul_reference`] for G2.
+    /// Reference `k * P` on G2 (encoded point, big-endian scalar).
     pub fn g2_mul_reference(point: &[u8], scalar_be: &[u8; 32]) -> Result<Vec<u8>, Error> {
-        let p = decode_g2(point)?;
-        let mut acc = blst_p2::default();
-        for byte in scalar_be {
-            for i in (0..8).rev() {
-                acc = acc.dbl();
-                if (byte >> i) & 1 == 1 {
-                    acc = acc.add(&p);
-                }
-            }
-        }
-        Ok(encode_g2(&acc))
+        Ok(encode_g2(&reference_mul(&decode_g2(point)?, scalar_be)))
     }
 
-    /// Sum of individual reference products (no bucket method), G1.
+    /// Sum of reference products (no bucket method, no windowing), G1 multiexp input.
     pub fn g1_multiexp_reference(input: &[u8]) -> Result<Vec<u8>, Error> {
         let mut acc = blst_p1::default();
         for chunk in input.chunks_exact(G1_MULTIEXP_PAIR_LEN) {
-            let p = decode_g1(&chunk[..128])?;
-            acc = acc.add(&p.mul_le(&scalar_le(&chunk[128..])));
+            acc = acc.add(&reference_mul(&decode_g1(&chunk[..128])?, &chunk[128..]));
         }
         Ok(encode_g1(&acc))
     }
 
-    /// Sum of individual reference products (no bucket method), G2.
+    /// Sum of reference products (no bucket method, no windowing), G2 multiexp input.
     pub fn g2_multiexp_reference(input: &[u8]) -> Result<Vec<u8>, Error> {
         let mut acc = blst_p2::default();
         for chunk in input.chunks_exact(G2_MULTIEXP_PAIR_LEN) {
-            let p = decode_g2(&chunk[..256])?;
-            acc = acc.add(&p.mul_le(&scalar_le(&chunk[256..])));
+            acc = acc.add(&reference_mul(&decode_g2(&chunk[..256])?, &chunk[256..]));
         }
         Ok(encode_g2(&acc))
     }
 
-    /// blst subgroup check of an encoded G1 point (infinity counts as in the subgroup).
+    /// The subgroup check used by [`pairing`] on an encoded G1 point.
     pub fn g1_in_subgroup(point: &[u8]) -> Result<bool, Error> {
-        let p = decode_g1(point)?;
-        // SAFETY: valid pointer.
-        Ok(g1_is_inf(&p) || unsafe { blst_p1_in_g1(&p) })
+        Ok(in_subgroup(&decode_g1(point)?))
     }
 
-    /// blst subgroup check of an encoded G2 point (infinity counts as in the subgroup).
+    /// The subgroup check used by [`pairing`] on an encoded G2 point.
     pub fn g2_in_subgroup(point: &[u8]) -> Result<bool, Error> {
-        let p = decode_g2(point)?;
-        // SAFETY: valid pointer.
-        Ok(g2_is_inf(&p) || unsafe { blst_p2_in_g2(&p) })
+        Ok(in_subgroup(&decode_g2(point)?))
     }
 }
