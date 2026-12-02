@@ -34,7 +34,7 @@ fn start_localhost_v5(bootnodes: Vec<Node>) -> impl std::future::Future<Output =
 #[tokio::test(flavor = "multi_thread")]
 async fn udpv5_lookup_e2e() {
     if std::env::var("P2P_TEST_LOG").is_ok() {
-        crate::log::set_logger(|l, m, c| eprintln!("{l:?} {m} {c:?}"));
+        quorum_log::root().set_handler(quorum_log::stderr_handler());
     }
     const N: usize = 5;
     let mut nodes: Vec<UdpV5> = vec![];

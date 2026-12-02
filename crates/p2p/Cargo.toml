@@ -9,6 +9,7 @@ quorum-common.workspace = true
 quorum-rlp.workspace = true
 quorum-crypto = { path = "../crypto" }
 quorum-ethdb = { path = "../ethdb" }
+quorum-log = { path = "../log" }
 thiserror.workspace = true
 hex.workspace = true
 serde.workspace = true
