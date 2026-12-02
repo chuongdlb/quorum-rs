@@ -3235,3 +3235,6 @@ mod blockchain_sethead_tests;
 #[cfg(test)]
 #[path = "blockchain_repair_tests.rs"]
 mod blockchain_repair_tests;
+#[cfg(test)]
+#[path = "blockchain_snapshot_tests.rs"]
+mod blockchain_snapshot_tests;
