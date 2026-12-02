@@ -1,0 +1,24 @@
+[package]
+name = "quorum-tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-ethdb = { path = "../ethdb" }
+quorum-types = { path = "../types" }
+quorum-params = { path = "../params" }
+quorum-crypto = { path = "../crypto" }
+quorum-state = { path = "../state" }
+quorum-vm = { path = "../vm" }
+quorum-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+regex = "1"
+
+[[bin]]
+name = "fixtures"
+path = "src/bin/fixtures.rs"
