@@ -45,6 +45,7 @@ pub(crate) struct Ctx<'a> {
     pub journal: &'a mut Journal,
     /// Quorum: the AccountExtraData trie
     pub extra_trie: &'a mut SecureTrie,
+    pub snap: &'a mut crate::SnapState,
 }
 
 /// stateObject represents an Ethereum account which is being modified.
@@ -152,7 +153,7 @@ impl StateObject {
     }
 
     /// GetState retrieves a value from the account storage trie.
-    pub(crate) fn get_state(&mut self, db: &StateDatabase, key: &Hash) -> Hash {
+    pub(crate) fn get_state(&mut self, db: &StateDatabase, snap: &mut crate::SnapState, key: &Hash) -> Hash {
         // If the fake storage is set, only lookup the state here(in the debugging mode)
         if let Some(fs) = &self.fake_storage {
             return fs.get(key).copied().unwrap_or(Hash::ZERO);
@@ -162,11 +163,11 @@ impl StateObject {
             return *v;
         }
         // Otherwise return the entry's original value
-        self.get_committed_state(db, key)
+        self.get_committed_state(db, snap, key)
     }
 
     /// GetCommittedState retrieves a value from the committed account storage trie.
-    pub(crate) fn get_committed_state(&mut self, db: &StateDatabase, key: &Hash) -> Hash {
+    pub(crate) fn get_committed_state(&mut self, db: &StateDatabase, snap: &mut crate::SnapState, key: &Hash) -> Hash {
         if let Some(fs) = &self.fake_storage {
             return fs.get(key).copied().unwrap_or(Hash::ZERO);
         }
@@ -177,15 +178,34 @@ impl StateObject {
         if let Some(v) = self.origin_storage.get(key) {
             return *v;
         }
-        // SNAPSHOT HOOK: Go consults `s.db.snap.Storage(addrHash, keccak(key))` here (and
-        // returns zero for accounts destructed in this block).
-        let enc = match self.get_trie(db).try_get(&key.0) {
-            Ok(v) => v.unwrap_or_default(),
-            Err(e) => {
-                self.set_error(e.to_string());
+        // If no live objects are available, attempt to use snapshots
+        let mut enc: Vec<u8> = Vec::new();
+        let mut snap_err = false;
+        if let Some(sn) = &snap.snap {
+            // If the object was destructed in *this* block (and potentially resurrected),
+            // the storage has been cleared out, and we should *not* consult the previous
+            // snapshot about any storage values. The only possible alternatives are:
+            //   1) resurrect happened, and new slot values were set -- those should
+            //      have been handles via pendingStorage above.
+            //   2) we don't have new values, and can deliver empty response back
+            if snap.destructs.contains(&self.addr_hash) {
                 return Hash::ZERO;
             }
-        };
+            match sn.storage(&self.addr_hash, &keccak256(&key.0)) {
+                Ok(v) => enc = v,
+                Err(_) => snap_err = true,
+            }
+        }
+        // If snapshot unavailable or reading from it failed, load from the database
+        if snap.snap.is_none() || snap_err {
+            enc = match self.get_trie(db).try_get(&key.0) {
+                Ok(v) => v.unwrap_or_default(),
+                Err(e) => {
+                    self.set_error(e.to_string());
+                    return Hash::ZERO;
+                }
+            };
+        }
         let mut value = Hash::ZERO;
         if !enc.is_empty() {
             match quorum_rlp::split(&enc) {
@@ -198,14 +218,14 @@ impl StateObject {
     }
 
     /// SetState updates a value in account storage.
-    pub(crate) fn set_state(&mut self, db: &StateDatabase, journal: &mut Journal, key: Hash, value: Hash) {
+    pub(crate) fn set_state(&mut self, db: &StateDatabase, snap: &mut crate::SnapState, journal: &mut Journal, key: Hash, value: Hash) {
         // If the fake storage is set, put the temporary state update here.
         if let Some(fs) = &mut self.fake_storage {
             fs.insert(key, value);
             return;
         }
         // If the new value is the same as old, don't set
-        let prev = self.get_state(db, &key);
+        let prev = self.get_state(db, snap, &key);
         if prev == value {
             return;
         }
@@ -238,7 +258,7 @@ impl StateObject {
 
     /// updateTrie writes cached storage modifications into the object's storage trie. Returns
     /// whether the trie is loaded (Go returns it or nil).
-    pub(crate) fn update_trie(&mut self, db: &StateDatabase) -> bool {
+    pub(crate) fn update_trie(&mut self, db: &StateDatabase, snap: &mut crate::SnapState) -> bool {
         // Make sure all dirty slots are finalized into the pending storage area
         self.finalise(false); // Don't prefetch any more, pull directly if need be
         if self.pending_storage.is_empty() {
@@ -255,34 +275,41 @@ impl StateObject {
             self.origin_storage.insert(key, value);
 
             let tr = self.trie.as_mut().unwrap();
+            let v: Vec<u8>;
             let r = if value == Hash::ZERO {
+                v = Vec::new();
                 tr.try_delete(&key.0)
             } else {
                 // Encoding []byte cannot fail, ok to ignore the error.
-                let v = quorum_rlp::encode(&trim_left_zeroes(&value.0).to_vec());
+                v = quorum_rlp::encode(&trim_left_zeroes(&value.0).to_vec());
                 tr.try_update(&key.0, &v)
             };
             if let Err(e) = r {
                 self.set_error(e.to_string());
             }
-            // SNAPSHOT HOOK: Go caches (keccak(key) -> v) into `s.db.snapStorage` here.
+            // If state snapshotting is active, cache the data til commit
+            if snap.snap.is_some() {
+                // Retrieve the old storage map, if available, create a new one otherwise
+                let storage = snap.storage.entry(self.addr_hash).or_default();
+                storage.insert(keccak256(&key.0), v); // v is empty if the value is 0x00
+            }
         }
         true
     }
 
     /// updateRoot sets the trie root to the current root hash of the storage trie.
-    pub(crate) fn update_root(&mut self, db: &StateDatabase) {
+    pub(crate) fn update_root(&mut self, db: &StateDatabase, snap: &mut crate::SnapState) {
         // If nothing changed, don't bother with hashing anything
-        if !self.update_trie(db) {
+        if !self.update_trie(db, snap) {
             return;
         }
         self.data.root = self.trie.as_mut().unwrap().hash();
     }
 
     /// CommitTrie the storage trie of the object to db. This updates the trie root.
-    pub(crate) fn commit_trie(&mut self, db: &StateDatabase) -> Result<(), String> {
+    pub(crate) fn commit_trie(&mut self, db: &StateDatabase, snap: &mut crate::SnapState) -> Result<(), String> {
         // If nothing changed, don't bother with hashing anything
-        if !self.update_trie(db) {
+        if !self.update_trie(db, snap) {
             return Ok(());
         }
         if let Some(e) = &self.db_err {

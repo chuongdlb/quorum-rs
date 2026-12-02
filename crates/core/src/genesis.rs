@@ -21,7 +21,6 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::stack_hasher::StackTrieHasher;
 
 /// Go `errGenesisNoConfig`.
 pub const ERR_GENESIS_NO_CONFIG: &str = "genesis has no chain configuration";
@@ -391,7 +390,7 @@ impl Genesis {
         let _ = statedb.commit(false);
         statedb.database().trie_db().commit(root, true, None).expect("genesis trie commit");
 
-        Block::new(&head, &[], &[], &[], &mut StackTrieHasher::new())
+        Block::new(&head, &[], &[], &[], &mut quorum_trie::StackTrie::new(None))
     }
 
     /// Commit writes the block and state of a genesis specification to the database. The

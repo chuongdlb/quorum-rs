@@ -55,7 +55,20 @@ pub fn new_state_sync(
         });
         Ok(())
     });
-    StateSync { sync: TrieSync::new(root, database, Some(on_account), bloom), pending, on_slot }
+    let mut sync = TrieSync::new(root, database, Some(on_account), bloom);
+    // Go's account callback calls `AddSubTrie`/`AddCodeEntry` on the scheduler it belongs to
+    // while the node's children are examined; the hook replays the recorded requests at the
+    // same point, before the node's commit decision.
+    let p3 = pending.clone();
+    let slot = on_slot.clone();
+    sync.after_children = Some(Arc::new(move |ts: &mut TrieSync| {
+        let items: Vec<Followup> = std::mem::take(&mut *p3.lock().unwrap());
+        for f in items {
+            ts.add_sub_trie(f.root, &f.path, f.parent, slot.clone());
+            ts.add_code_entry(f.code_hash, &f.path, f.parent);
+        }
+    }));
+    StateSync { sync, pending, on_slot }
 }
 
 impl StateSync {

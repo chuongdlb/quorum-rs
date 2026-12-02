@@ -12,6 +12,8 @@ quorum-trie = { path = "../trie" }
 quorum-types = { path = "../types" }
 quorum-vm = { path = "../vm" }
 foldhash = "0.2"
+quorum-snapshot = { path = "../snapshot" }
+log = "0.4"
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true

@@ -131,8 +131,8 @@ fn read_json(path: &Path) -> Result<serde_json::Map<String, Value>, String> {
     }
 }
 
-/// `TestState`: both roots, each subtest run in the `/trie` configuration; the `/snap`
-/// configuration needs the snapshot tree (not ported yet) and is reported as a skip.
+/// `TestState`: both roots, each subtest run in the `/trie` and the `/snap` (snapshot tree,
+/// journalled afterwards) configurations.
 pub fn run_state_tests(roots: &[PathBuf], threads: usize, filter: Option<&regex::Regex>) -> Vec<LeafResult> {
     let tm = Arc::new(state_matcher());
     let mut names = UniqueNames::new();
@@ -210,7 +210,27 @@ fn run_state_file(tm: &TestMatcher, job: &Job) -> Vec<LeafResult> {
                 Ok(()) => out.push(leaf(format!("{prefix}/{k}/trie"), Outcome::Pass, "")),
                 Err(e) => out.push(leaf(format!("{prefix}/{k}/trie"), Outcome::Fail, e)),
             }
-            out.push(leaf(format!("{prefix}/{k}/snap"), Outcome::Skip, "snapshot layer not ported (SNAPSHOT HOOK in quorum-state)"));
+            let res = catch_unwind(AssertUnwindSafe(|| {
+                let (snaps, statedb, err) = match test.run_snap(&sub, VmConfig::default(), true) {
+                    Ok((snaps, statedb)) => (snaps, Some(statedb), None),
+                    Err((snaps, statedb, e)) => (snaps, statedb, Some(e)),
+                };
+                if let (Some(snaps), Some(statedb)) = (&snaps, &statedb) {
+                    let root = statedb.intermediate_root(false);
+                    if let Err(e) = snaps.journal(&root) {
+                        return Some(e.to_string());
+                    }
+                }
+                err
+            }));
+            let err = match res {
+                Ok(e) => e,
+                Err(p) => Some(panic_text(p)),
+            };
+            match tm.check_failure(&format!("{pattern_name}/{k}/snap"), err) {
+                Ok(()) => out.push(leaf(format!("{prefix}/{k}/snap"), Outcome::Pass, "")),
+                Err(e) => out.push(leaf(format!("{prefix}/{k}/snap"), Outcome::Fail, e)),
+            }
         }
     }
     out

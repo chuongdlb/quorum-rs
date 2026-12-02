@@ -9,7 +9,6 @@
 mod errors;
 mod protocol;
 mod signal;
-mod stack_hasher;
 
 pub mod ethash;
 pub mod misc;
@@ -17,7 +16,6 @@ pub mod misc;
 pub use errors::{Error, ERR_FUTURE_BLOCK, ERR_INVALID_NUMBER, ERR_PRUNED_ANCESTOR, ERR_UNKNOWN_ANCESTOR};
 pub use protocol::*;
 pub use signal::Signal;
-pub use stack_hasher::StackTrieHasher;
 
 use quorum_common::{Address, Hash, U256};
 use quorum_params::ChainConfig;

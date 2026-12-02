@@ -16,6 +16,7 @@ use quorum_vm::interpreter::Config as VmConfig;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use quorum_state::snapshot::Tree;
 use std::sync::Arc;
 
 use crate::init::{forks, UnsupportedForkError};
@@ -249,12 +250,19 @@ impl StateTest {
 
     /// Run executes a specific subtest and verifies the post-state and logs.
     pub fn run(&self, subtest: &StateSubtest, vmconfig: VmConfig) -> Result<Rc<StateDb>, (Option<Rc<StateDb>>, String)> {
-        let (statedb, root) = self.run_no_verify(subtest, vmconfig).map_err(|e| (None, e))?;
+        self.run_snap(subtest, vmconfig, false).map(|(_, s)| s).map_err(|(_, s, e)| (s, e))
+    }
+
+    /// Run with the snapshot tree (`snapshotter`), returning it with the state.
+    #[allow(clippy::type_complexity)]
+    pub fn run_snap(&self, subtest: &StateSubtest, vmconfig: VmConfig, snapshotter: bool) -> Result<(Option<Arc<Tree>>, Rc<StateDb>), (Option<Arc<Tree>>, Option<Rc<StateDb>>, String)> {
+        let (snaps, statedb, root) = self.run_no_verify_snap(subtest, vmconfig, snapshotter).map_err(|e| (None, None, e))?;
         let post = &self.json.post[&subtest.fork][subtest.index];
         // N.B: We need to do this in a two-step process, because the first Commit takes care
         // of suicides, and we need to touch the coinbase _after_ it has potentially suicided.
         if root != post.root {
             return Err((
+                snaps,
                 Some(statedb),
                 format!("post state root mismatch: got {}, want {}", hex::encode(root.as_bytes()), hex::encode(post.root.as_bytes())),
             ));
@@ -262,20 +270,26 @@ impl StateTest {
         let logs = rlp_hash_logs(&statedb.logs());
         if logs != post.logs {
             return Err((
+                snaps,
                 Some(statedb),
                 format!("post state logs hash mismatch: got {}, want {}", hex::encode(logs.as_bytes()), hex::encode(post.logs.as_bytes())),
             ));
         }
-        Ok(statedb)
+        Ok((snaps, statedb))
     }
 
     /// RunNoVerify runs a specific subtest and returns the statedb and post-state root.
     pub fn run_no_verify(&self, subtest: &StateSubtest, vmconfig: VmConfig) -> Result<(Rc<StateDb>, Hash), String> {
+        self.run_no_verify_snap(subtest, vmconfig, false).map(|(_, s, r)| (s, r))
+    }
+
+    /// RunNoVerify with the snapshot tree of `MakePreState(.., snapshotter)`.
+    pub fn run_no_verify_snap(&self, subtest: &StateSubtest, vmconfig: VmConfig, snapshotter: bool) -> Result<(Option<Arc<Tree>>, Rc<StateDb>, Hash), String> {
         let (config, eips) = get_chain_config(&subtest.fork).map_err(|e| e.to_string())?;
         let mut vmconfig = vmconfig;
         vmconfig.extra_eips = eips;
         let header = self.genesis_header();
-        let statedb = make_pre_state(&self.json.pre);
+        let (snaps, statedb) = make_pre_state_snap(&self.json.pre, snapshotter);
 
         let post = &self.json.post[&subtest.fork][subtest.index];
         let msg = self.json.tx.to_message(post)?;
@@ -307,7 +321,7 @@ impl StateTest {
         statedb.add_balance(&header.coinbase, &U256::ZERO);
         // And _now_ get the state root
         let root = statedb.intermediate_root(eip158);
-        Ok((statedb, root))
+        Ok((snaps, statedb, root))
     }
 
     /// The header `t.genesis(config).ToBlock(nil)` would produce (only the fields the EVM
@@ -360,10 +374,16 @@ pub fn get_chain_config(fork_string: &str) -> Result<(ChainConfig, Vec<i32>), St
 }
 
 /// MakePreState commits the pre-state accounts into a fresh in-memory database and re-opens
-/// it to start with a clean state. (`snapshotter` is not supported yet: see the snapshot hook.)
+/// it to start with a clean state.
 pub fn make_pre_state(accounts: &GenesisAlloc) -> Rc<StateDb> {
+    make_pre_state_snap(accounts, false).1
+}
+
+/// `MakePreState(db, accounts, snapshotter)`: with `snapshotter` the state is opened with a
+/// snapshot tree generated from the committed pre-state.
+pub fn make_pre_state_snap(accounts: &GenesisAlloc, snapshotter: bool) -> (Option<Arc<Tree>>, Rc<StateDb>) {
     let db = rawdb::new_memory_database();
-    let sdb = StateDatabase::new(db);
+    let sdb = StateDatabase::new(db.clone());
     let statedb = StateDb::new(Hash::ZERO, sdb.clone()).expect("empty state");
     for (addr, a) in accounts {
         statedb.set_code(addr, a.code.clone());
@@ -375,7 +395,12 @@ pub fn make_pre_state(accounts: &GenesisAlloc) -> Rc<StateDb> {
     }
     // Commit and re-open to start with a clean state.
     let root = statedb.commit(false).unwrap_or(Hash::ZERO);
-    Rc::new(StateDb::new(root, sdb).expect("reopen state"))
+    let snaps = if snapshotter {
+        Tree::new(Arc::new(quorum_state::snapshot::KvAdapter(db)), sdb.trie_db().clone(), 1, root, false, true, false).ok().map(Arc::new)
+    } else {
+        None
+    };
+    (snaps.clone(), Rc::new(StateDb::new_with_snaps(root, sdb, snaps).expect("reopen state")))
 }
 
 impl StTransaction {

@@ -1,6 +1,14 @@
 #!/bin/bash
 # Differential: Go evm t8n vs Rust evm t8n over cmd/evm/testdata. Usage: t8n_diff.sh GO RS TESTDATA
 GO=$1; RS=$2; TD=$3; pass=0; fail=0
+die() { echo "t8n_diff.sh: $*" >&2; exit 2; }
+[ $# -eq 3 ] || die "usage: t8n_diff.sh GO_EVM RUST_EVM TESTDATA (got $# arguments)"
+[ -x "$GO" ] || die "Go evm binary '$GO' is not executable"
+[ -x "$RS" ] || die "Rust evm binary '$RS' is not executable"
+[ -d "$TD" ] || die "TESTDATA directory '$TD' does not exist"
+for d in 1 2 3 4 5 7 8; do
+  for f in alloc.json txs.json env.json; do [ -s "$TD/$d/$f" ] || die "missing input $TD/$d/$f"; done
+done
 run1() { # bin dir args...
   local bin=$1 dir=$2; shift 2
   mkdir -p $dir && (cd $dir && $bin "$@" >stdout 2>stderr </dev/null; echo $? > rc)
@@ -43,9 +51,10 @@ t basedir_file t8n $A --output.basedir=/dev/null/x
 t out_unwritable t8n $A --output.alloc=/nonexistent/dir/a.json
 # stdin chaining
 W=$(mktemp -d)
-(cd $W; $GO t8n $A --output.alloc=stdout --output.result= 2>/dev/null > a.json; $GO t8n --input.alloc=stdin --input.env=$TD/1/env.json --input.txs=$TD/1/txs.json --output.result=stdout --output.alloc=stdout < a.json > go.out 2>go.err; echo $? >> go.out
- $RS t8n $A --output.alloc=stdout --output.result= 2>/dev/null > b.json; $RS t8n --input.alloc=stdin --input.env=$TD/1/env.json --input.txs=$TD/1/txs.json --output.result=stdout --output.alloc=stdout < b.json > rs.out 2>rs.err; echo $? >> rs.out)
-cmp $W/a.json $W/b.json && cmp $W/go.out $W/rs.out && pass=$((pass+1)) || { fail=$((fail+1)); echo "DIFF chain"; diff $W/go.out $W/rs.out | head; }
+(cd $W; $GO t8n $A --output.alloc=stdout --output.result= 2>/dev/null > a.json; $GO t8n --input.alloc=stdin --input.env=$TD/1/env.json --input.txs=$TD/1/txs.json --output.result=stdout --output.alloc=stdout < a.json > go.out 2>go.err; echo $? > go.rc
+ $RS t8n $A --output.alloc=stdout --output.result= 2>/dev/null > b.json; $RS t8n --input.alloc=stdin --input.env=$TD/1/env.json --input.txs=$TD/1/txs.json --output.result=stdout --output.alloc=stdout < b.json > rs.out 2>rs.err; echo $? > rs.rc)
+[ -s $W/a.json ] && [ -s $W/b.json ] && [ "$(cat $W/go.rc)" = 0 ] && [ "$(cat $W/rs.rc)" = 0 ] || { fail=$((fail+1)); echo "FAIL chain: the first t8n step produced no output or a stdin run failed"; }
+cmp $W/a.json $W/b.json && cmp $W/go.out $W/rs.out && cmp $W/go.rc $W/rs.rc && pass=$((pass+1)) || { fail=$((fail+1)); echo "DIFF chain"; diff $W/go.out $W/rs.out | head; }
 # full stdin
 python3 - $TD $W <<'PY'
 import json,sys
@@ -53,8 +62,10 @@ td,w=sys.argv[1:3]
 d={"alloc":json.load(open(td+"/1/alloc.json")),"env":json.load(open(td+"/1/env.json")),"txs":json.load(open(td+"/1/txs.json"))}
 json.dump(d,open(w+"/all.json","w"))
 PY
-(cd $W; $GO t8n --input.alloc=stdin --input.env=stdin --input.txs=stdin --output.result=stdout --output.alloc=stdout < all.json > go2.out 2>go2.err; echo $? >> go2.out
- $RS t8n --input.alloc=stdin --input.env=stdin --input.txs=stdin --output.result=stdout --output.alloc=stdout < all.json > rs2.out 2>rs2.err; echo $? >> rs2.out)
-cmp $W/go2.out $W/rs2.out && pass=$((pass+1)) || { fail=$((fail+1)); echo "DIFF stdin-all"; diff $W/go2.out $W/rs2.out | head; }
+(cd $W; $GO t8n --input.alloc=stdin --input.env=stdin --input.txs=stdin --output.result=stdout --output.alloc=stdout < all.json > go2.out 2>go2.err; echo $? > go2.rc
+ $RS t8n --input.alloc=stdin --input.env=stdin --input.txs=stdin --output.result=stdout --output.alloc=stdout < all.json > rs2.out 2>rs2.err; echo $? > rs2.rc)
+[ "$(cat $W/go2.rc)" = 0 ] && [ "$(cat $W/rs2.rc)" = 0 ] || { fail=$((fail+1)); echo "FAIL stdin-all: a stdin run exited non-zero"; }
+cmp $W/go2.out $W/rs2.out && cmp $W/go2.rc $W/rs2.rc && pass=$((pass+1)) || { fail=$((fail+1)); echo "DIFF stdin-all"; diff $W/go2.out $W/rs2.out | head; }
 rm -rf $W
 echo "pass=$pass fail=$fail"
+[ $fail -eq 0 ] && [ $pass -gt 0 ] || exit 1

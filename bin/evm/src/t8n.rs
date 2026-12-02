@@ -8,7 +8,6 @@ use quorum_core::evm::{can_transfer, transfer};
 use quorum_core::gaspool::GasPool;
 use quorum_core::genesis::{alloc_from_value, GenesisAccount, GenesisAlloc};
 use quorum_core::gojson;
-use quorum_core::stack_hasher::StackTrieHasher;
 use quorum_core::state_transition::apply_message;
 use quorum_core::evm::new_evm_tx_context;
 use quorum_state::{go_json_indent_with, DumpAccount, DumpCollector, StateDb};
@@ -762,8 +761,8 @@ fn apply(
     };
     let exec = ExecutionResult {
         state_root: root,
-        tx_root: derive_sha(&included, &mut StackTrieHasher::new()),
-        receipt_root: derive_sha(&receipts, &mut StackTrieHasher::new()),
+        tx_root: derive_sha(&included, &mut quorum_trie::StackTrie::new(None)),
+        receipt_root: derive_sha(&receipts, &mut quorum_trie::StackTrie::new(None)),
         bloom: create_bloom(&receipts),
         logs_hash: rlp_hash_logs(&statedb.logs()),
         receipts,

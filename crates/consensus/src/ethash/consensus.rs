@@ -4,7 +4,7 @@
 use super::difficulty::*;
 use super::*;
 use crate::misc::{verify_dao_header_extra_data, verify_fork_hashes};
-use crate::{sentinel_error, ChainHeaderReader, ChainReader, Engine, Error, StackTrieHasher};
+use crate::{sentinel_error, ChainHeaderReader, ChainReader, Engine, Error};
 use quorum_common::math::num_bigint::BigInt;
 use quorum_common::math::u256_to_bigint;
 use quorum_common::{Address, Hash, U256};
@@ -488,7 +488,7 @@ impl Engine for Ethash {
         self.finalize(chain, header, state, txs, uncles);
 
         // Header seems complete, assemble into a block and return
-        Ok(Block::new(header, txs, uncles, receipts, &mut StackTrieHasher::new()))
+        Ok(Block::new(header, txs, uncles, receipts, &mut quorum_trie::StackTrie::new(None)))
     }
 
     fn seal(&self, chain: Arc<dyn ChainHeaderReader>, block: Arc<Block>, results: Sender<Arc<Block>>, stop: Signal) -> Result<(), Error> {

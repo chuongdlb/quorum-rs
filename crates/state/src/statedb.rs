@@ -5,6 +5,7 @@ use crate::account::Account;
 use crate::database::StateDatabase;
 use crate::extra_data::PrivacyMetadata;
 use crate::journal::{Entry, Journal};
+use crate::SnapState;
 use crate::state_object::{Ctx, ExtraDataError, StateObject};
 use quorum_common::{keccak256, Address, Hash, U256};
 use quorum_ethdb::rawdb;
@@ -34,7 +35,8 @@ pub struct StateDb {
 
 pub(crate) struct Inner {
     pub(crate) db: Arc<StateDatabase>,
-    // SNAPSHOT HOOK: prefetcher, snaps, snap, snapDestructs, snapAccounts, snapStorage
+    /// Snapshot tree state (Go `snaps`, `snap`, `snapDestructs`, `snapAccounts`, `snapStorage`).
+    pub(crate) snap: SnapState,
     pub(crate) original_root: Hash,
     pub(crate) trie: SecureTrie,
 
@@ -76,6 +78,11 @@ pub(crate) struct Inner {
 impl StateDb {
     /// New creates a new state from a given trie.
     pub fn new(root: Hash, db: Arc<StateDatabase>) -> Result<StateDb, String> {
+        Self::new_with_snaps(root, db, None)
+    }
+
+    /// Go `state.New(root, db, snaps)`.
+    pub fn new_with_snaps(root: Hash, db: Arc<StateDatabase>, snaps: Option<Arc<quorum_snapshot::Tree>>) -> Result<StateDb, String> {
         let tr = db.open_trie(root).map_err(|e| e.to_string())?;
         // Quorum - Privacy Enhancements - retrieve the privacy metadata root corresponding to
         // the account state root
@@ -86,6 +93,7 @@ impl StateDb {
         Ok(StateDb {
             inner: RefCell::new(Inner {
                 db,
+                snap: crate::SnapState::new(snaps, &root),
                 original_root: root,
                 trie: tr,
                 account_extra_data_trie: extra_trie,
@@ -243,7 +251,7 @@ impl StateDb {
         let so = &s.state_objects[addr];
         if !so.pending_storage.is_empty() || !so.dirty_storage.is_empty() || so.dirty_code {
             let mut cpy = so.deep_copy(&db);
-            cpy.update_root(&db);
+            cpy.update_root(&db, &mut s.snap);
             return Ok(quorum_rlp::encode(&cpy.data));
         }
         Ok(quorum_rlp::encode(&so.data))
@@ -265,7 +273,7 @@ impl StateDb {
         s.log_size = 0;
         s.preimages = HashMap::new();
         s.clear_journal_and_refund();
-        // SNAPSHOT HOOK: re-acquire the snapshot for `root`
+        s.snap.acquire(&root);
         s.access_list = AccessList::new();
         Ok(())
     }
@@ -313,7 +321,8 @@ impl StateDb {
         let mut s = self.inner.borrow_mut();
         if s.load(addr) {
             let db = s.db.clone();
-            s.state_objects.get_mut(addr).unwrap().get_state(&db, hash)
+            let Inner { state_objects, snap, .. } = &mut *s;
+            state_objects.get_mut(addr).unwrap().get_state(&db, snap, hash)
         } else {
             Hash::ZERO
         }
@@ -352,7 +361,8 @@ impl StateDb {
         let mut s = self.inner.borrow_mut();
         if s.load(addr) {
             let db = s.db.clone();
-            s.state_objects.get_mut(addr).unwrap().get_committed_state(&db, hash)
+            let Inner { state_objects, snap, .. } = &mut *s;
+            state_objects.get_mut(addr).unwrap().get_committed_state(&db, snap, hash)
         } else {
             Hash::ZERO
         }
@@ -367,7 +377,7 @@ impl StateDb {
         }
         let db = s.db.clone();
         let mut cpy = s.state_objects[addr].deep_copy(&db);
-        cpy.update_trie(&db);
+        cpy.update_trie(&db, &mut s.snap);
         Some(cpy.get_trie(&db).clone())
     }
 
@@ -446,8 +456,8 @@ impl StateDb {
         let mut s = self.inner.borrow_mut();
         s.get_or_new(addr);
         let db = s.db.clone();
-        let Inner { state_objects, journal, .. } = &mut *s;
-        state_objects.get_mut(addr).unwrap().set_state(&db, journal, *key, *value);
+        let Inner { state_objects, journal, snap, .. } = &mut *s;
+        state_objects.get_mut(addr).unwrap().set_state(&db, snap, journal, *key, *value);
     }
 
     /// SetStorage replaces the entire storage for the specified account with given storage.
@@ -554,6 +564,7 @@ impl StateDb {
         StateDb {
             inner: RefCell::new(Inner {
                 db: s.db.clone(),
+                snap: s.snap.copy(),
                 original_root: s.original_root,
                 trie: s.trie.clone(),
                 account_extra_data_trie: s.account_extra_data_trie.clone(),
@@ -650,7 +661,8 @@ impl StateDb {
         let code_writer = db.trie_db().disk_db().new_batch();
         let dirty: Vec<Address> = s.state_objects_dirty.iter().copied().collect();
         for addr in dirty {
-            if let Some(obj) = s.state_objects.get_mut(&addr) {
+            let Inner { state_objects, snap, .. } = &mut *s;
+            if let Some(obj) = state_objects.get_mut(&addr) {
                 if !obj.deleted {
                     // Write any contract code associated with the state object. (Go writes
                     // when `obj.code != nil && obj.dirtyCode`; an empty slice is treated as nil.)
@@ -661,7 +673,7 @@ impl StateDb {
                         }
                     }
                     // Write any storage changes in the state object to its storage trie
-                    obj.commit_trie(&db)?;
+                    obj.commit_trie(&db, snap)?;
                 }
             }
         }
@@ -684,7 +696,30 @@ impl StateDb {
             Ok(())
         };
         let root = s.trie.commit(Some(&mut cb));
-        // SNAPSHOT HOOK: update the snapshot tree with this new version (snaps.Update/Cap)
+        // If snapshotting is enabled, update the snapshot tree with this new version
+        if let Some(snap) = s.snap.snap.take() {
+            // Only update if there's a state transition (skip empty Clique blocks)
+            let parent = snap.root();
+            if parent != root {
+                let snaps = s.snap.snaps.clone().expect("snap implies snaps");
+                let destructs = std::mem::take(&mut s.snap.destructs);
+                let accounts = std::mem::take(&mut s.snap.accounts);
+                let storage = std::mem::take(&mut s.snap.storage);
+                if let Err(e) = snaps.update(root, parent, destructs.into_iter().collect(), accounts.into_iter().collect(), storage.into_iter().map(|(k, v)| (k, v.into_iter().collect())).collect()) {
+                    log::warn!("Failed to update snapshot tree from={:?} to={:?} err={}", parent, root, e);
+                }
+                // Keep 128 diff layers in the memory, persistent layer is 129th.
+                // - head layer is paired with HEAD state
+                // - head-1 layer is paired with HEAD-1 state
+                // - head-127 layer(bottom-most diff layer) is paired with HEAD-127 state
+                if let Err(e) = snaps.cap(&root, 128) {
+                    log::warn!("Failed to cap snapshot tree root={:?} layers=128 err={}", root, e);
+                }
+            }
+            s.snap.destructs = Default::default();
+            s.snap.accounts = Default::default();
+            s.snap.storage = Default::default();
+        }
 
         // Quorum: linking the state root and the AccountExtraData root. Commit the
         // AccountExtraData trie
@@ -787,8 +822,8 @@ impl Inner {
 
     /// Runs `f` on the object with the split-borrowed context.
     pub(crate) fn with_obj_ctx<R>(&mut self, addr: &Address, f: impl FnOnce(&mut StateObject, &mut Ctx<'_>) -> R) -> R {
-        let Inner { state_objects, db, journal, account_extra_data_trie, .. } = self;
-        let mut ctx = Ctx { db, journal, extra_trie: account_extra_data_trie };
+        let Inner { state_objects, db, journal, account_extra_data_trie, snap, .. } = self;
+        let mut ctx = Ctx { db, journal, extra_trie: account_extra_data_trie, snap };
         f(state_objects.get_mut(addr).expect("state object present"), &mut ctx)
     }
 
@@ -799,27 +834,52 @@ impl Inner {
         if self.state_objects.contains_key(addr) {
             return true;
         }
-        // SNAPSHOT HOOK: Go first tries `s.snap.Account(keccak(addr))` here.
-        // If snapshot unavailable or reading from it failed, load from the database
-        let enc = match self.trie.try_get(&addr.0) {
-            Ok(v) => v.unwrap_or_default(),
-            Err(e) => {
-                self.set_error(format!("getDeleteStateObject ({}) error: {}", hex::encode(addr.0), e));
-                return false;
+        // If no live objects are available, attempt to use snapshots
+        let mut data: Option<Account> = None;
+        let mut snap_failed = false;
+        if let Some(sn) = &self.snap.snap {
+            match sn.account(&keccak256(&addr.0)) {
+                Ok(None) => return false,
+                Ok(Some(acc)) => {
+                    let mut d = Account {
+                        nonce: acc.nonce,
+                        balance: acc.balance,
+                        code_hash: acc.code_hash,
+                        root: Hash::from_slice(&acc.root),
+                    };
+                    if d.code_hash.is_empty() {
+                        d.code_hash = quorum_common::EMPTY_CODE_HASH.0.to_vec();
+                    }
+                    if d.root == Hash::ZERO {
+                        d.root = EMPTY_ROOT;
+                    }
+                    data = Some(d);
+                }
+                Err(_) => snap_failed = true,
             }
-        };
-        if enc.is_empty() {
-            return false;
         }
-        let data = match quorum_rlp::decode::<Account>(&enc) {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("ERROR Failed to decode state object addr={} err={}", addr.hex(), e);
+        // If snapshot unavailable or reading from it failed, load from the database
+        if self.snap.snap.is_none() || snap_failed {
+            let enc = match self.trie.try_get(&addr.0) {
+                Ok(v) => v.unwrap_or_default(),
+                Err(e) => {
+                    self.set_error(format!("getDeleteStateObject ({}) error: {}", hex::encode(addr.0), e));
+                    return false;
+                }
+            };
+            if enc.is_empty() {
                 return false;
             }
-        };
+            match quorum_rlp::decode::<Account>(&enc) {
+                Ok(d) => data = Some(d),
+                Err(e) => {
+                    eprintln!("ERROR Failed to decode state object addr={} err={}", addr.hex(), e);
+                    return false;
+                }
+            }
+        }
         // Insert into the live set
-        self.state_objects.insert(*addr, StateObject::new(*addr, data));
+        self.state_objects.insert(*addr, StateObject::new(*addr, data.expect("account data")));
         true
     }
 
@@ -841,8 +901,15 @@ impl Inner {
         // Note, prev might have been deleted, we need that!
         let had = self.load_deleted(addr);
         let prev = if had { self.state_objects.remove(addr) } else { None };
-        // SNAPSHOT HOOK: snapDestructs bookkeeping for `prev` (prevdestruct).
-        let prevdestruct = false;
+        let mut prevdestruct = false;
+        if self.snap.snap.is_some() {
+            if let Some(p) = &prev {
+                prevdestruct = self.snap.destructs.contains(&p.addr_hash);
+                if !prevdestruct {
+                    self.snap.destructs.insert(p.addr_hash);
+                }
+            }
+        }
         let mut newobj = StateObject::new(*addr, Account::default());
         newobj.data.nonce = 0; // sets the object to dirty
         let carried = prev.as_ref().and_then(|p| if p.deleted { None } else { Some(p.data.balance) });
@@ -861,8 +928,10 @@ impl Inner {
                 self.state_objects.remove(&a);
                 self.state_objects_dirty.remove(&a);
             }
-            Entry::ResetObject { prev, .. } => {
-                // SNAPSHOT HOOK: delete snapDestructs[prev.addrHash] when !prevdestruct
+            Entry::ResetObject { prev, prevdestruct } => {
+                if self.snap.snap.is_some() && !prevdestruct {
+                    self.snap.destructs.remove(&prev.addr_hash);
+                }
                 self.state_objects.insert(prev.address, *prev);
             }
             Entry::Suicide { account, prev, prevbalance } => {
@@ -946,8 +1015,15 @@ impl Inner {
             };
             if obj.suicided || (delete_empty_objects && obj.empty()) {
                 obj.deleted = true;
-                // SNAPSHOT HOOK: mark the destruction in snapDestructs, drop snapAccounts and
-                // snapStorage of the object.
+                // If state snapshotting is active, also mark the destruction there. Note, we
+                // can't do this only at the end of a block because multiple transactions
+                // within the same block might self destruct and then ressurrect an account;
+                // but the snapshotter needs both events.
+                if self.snap.snap.is_some() {
+                    self.snap.destructs.insert(obj.addr_hash); // We need to maintain account deletions explicitly (will remain set indefinitely)
+                    self.snap.accounts.remove(&obj.addr_hash); // Clear out any previously updated account data (may be recreated via a ressurrect)
+                    self.snap.storage.remove(&obj.addr_hash); // Clear out any previously updated storage data (may be recreated via a ressurrect)
+                }
             } else {
                 obj.finalise(true); // Prefetch slots in the background
             }
@@ -970,7 +1046,7 @@ impl Inner {
         for addr in &pending {
             if let Some(obj) = self.state_objects.get_mut(addr) {
                 if !obj.deleted {
-                    obj.update_root(&db);
+                    obj.update_root(&db, &mut self.snap);
                 }
             }
         }
@@ -997,12 +1073,22 @@ impl Inner {
         let obj = &self.state_objects[addr];
         // Encode the account and update the account trie
         let data = quorum_rlp::encode(&obj.data);
-        if let Err(e) = self.trie.try_update(&addr.0, &data) {
+        let upd_err = self.trie.try_update(&addr.0, &data).err();
+        if let Some(e) = &upd_err {
             self.set_error(format!("updateStateObject ({}) error: {}", hex::encode(addr.0), e));
-            // Go: `if err != nil { return }` after the snapshot bookkeeping
+        }
+        // If state snapshotting is active, cache the data til commit. Note, this update
+        // mechanism is not symmetric to the deletion, because whereas it is enough to track
+        // account updates at commit time, deletions need tracking at transaction boundary
+        // level to ensure we capture state clearing.
+        if self.snap.snap.is_some() {
+            let d = &self.state_objects[addr].data;
+            let slim = quorum_snapshot::slim_account_rlp(d.nonce, d.balance, &d.root, &d.code_hash);
+            self.snap.accounts.insert(self.state_objects[addr].addr_hash, slim);
+        }
+        if upd_err.is_some() {
             return;
         }
-        // SNAPSHOT HOOK: cache `SlimAccountRLP(...)` into snapAccounts here.
 
         // Quorum - Privacy Enhancements - update the privacy metadata trie in case the privacy
         // metadata is dirty

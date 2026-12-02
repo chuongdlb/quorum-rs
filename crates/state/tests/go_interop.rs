@@ -437,10 +437,36 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-/// Rule 10 on a datadir written by the real Go `geth` (not by the oracle): set
-/// `QUORUM_GO_DATADIR` to the `--datadir` (the directory that holds `geth/chaindata`), e.g. the
-/// `data/` folder of an archive built by `acceptance/compat/make_datadirs.py`. The test is a
-/// no-op when the variable is unset.
+
+const ARCHIVE_DIR: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs";
+
+/// Rule 11: the Go datadir of the test is, by default, a fresh unpacked copy of the auditor's
+/// archive `D2-qbft-full-snap` (`QUORUM_GO_DATADIR` may point somewhere else). Returns `None`
+/// only for the explicit opt-out `QUORUM_NO_GO_ORACLE=1` (printed); a missing archive fails.
+fn go_datadir(work: &Path) -> Option<PathBuf> {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("QUORUM_NO_GO_ORACLE=1: SKIPPING the test on the Go datadir (nothing was verified)");
+        return None;
+    }
+    if let Ok(d) = std::env::var("QUORUM_GO_DATADIR") {
+        assert!(Path::new(&d).join("geth").join("chaindata").is_dir(), "QUORUM_GO_DATADIR={d} has no geth/chaindata");
+        return Some(PathBuf::from(d));
+    }
+    let dir = std::env::var("QUORUM_GO_DATADIR_ARCHIVES").unwrap_or_else(|_| ARCHIVE_DIR.to_string());
+    let archive = Path::new(&dir).join("D2-qbft-full-snap.tar.gz");
+    assert!(archive.is_file(), "Go datadir archive {} is missing (set QUORUM_NO_GO_ORACLE=1 to opt out)", archive.display());
+    let unpack = work.join("unpacked");
+    std::fs::create_dir_all(&unpack).unwrap();
+    let st = std::process::Command::new("tar").arg("xzf").arg(&archive).arg("-C").arg(&unpack).status().expect("tar");
+    assert!(st.success(), "unpacking {} failed", archive.display());
+    let data = unpack.join("D2-qbft-full-snap").join("data");
+    assert!(data.join("geth").join("chaindata").is_dir(), "archive layout: no data/geth/chaindata");
+    Some(data)
+}
+
+/// Rule 10 on a datadir written by the real Go `geth` (not by the oracle): by default a copy of
+/// the auditor's archive `D2-qbft-full-snap` (rule 11: the test fails when it is missing;
+/// `QUORUM_GO_DATADIR` overrides, `QUORUM_NO_GO_ORACLE=1` opts out and says so).
 ///
 /// 1. Rust reads the head block header of the chaindata and dumps the head state; the dump must
 ///    equal the one Go's `core/state` prints for the same database.
@@ -448,12 +474,9 @@ fn copy_tree(from: &Path, to: &Path) {
 ///    the roots and the whole key/value sets must be equal, and Go must read Rust's result.
 #[test]
 fn go_geth_datadir_head_state() {
-    let Ok(datadir) = std::env::var("QUORUM_GO_DATADIR") else {
-        eprintln!("QUORUM_GO_DATADIR not set: skipping");
-        return;
-    };
-    let chaindata = Path::new(&datadir).join("geth").join("chaindata");
     let work = tempdir("geth-datadir");
+    let Some(datadir) = go_datadir(&work) else { return };
+    let chaindata = Path::new(&datadir).join("geth").join("chaindata");
     let go_db = work.join("go");
     copy_tree(&chaindata, &go_db);
 

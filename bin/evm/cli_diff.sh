@@ -1,6 +1,11 @@
 #!/bin/bash
 # Differential: Go evm vs Rust evm on CLI behaviour. Usage: cli_diff.sh GO_EVM RUST_EVM
-GO=$1; RS=$2; W=$(mktemp -d); pass=0; fail=0
+GO=$1; RS=$2; pass=0; fail=0
+die() { echo "cli_diff.sh: $*" >&2; exit 2; }
+[ $# -eq 2 ] || die "usage: cli_diff.sh GO_EVM RUST_EVM (got $# arguments)"
+[ -x "$GO" ] || die "Go evm binary '$GO' is not executable"
+[ -x "$RS" ] || die "Rust evm binary '$RS' is not executable"
+W=$(mktemp -d)
 printf '6001600101\n' > $W/dis.hex
 printf 'push 1\npush 2\nadd\njumpi @end\nend:\nstop\n' > $W/p.easm
 printf 'push 1\nbogus +\n' > $W/bad.easm
@@ -86,3 +91,4 @@ printf '{"a":1,}' > $W/j1.json; printf '{"a" 1}' > $W/j2.json; printf '[1,2' > $
 for k in 1 2 3 4 5 6 7 8 9; do t prestate_j$k --prestate j$k.json run; t statetest_j$k statetest j$k.json; done
 echo "pass=$pass fail=$fail"
 rm -rf $W
+[ $fail -eq 0 ] && [ $pass -gt 0 ] || exit 1

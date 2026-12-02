@@ -1,7 +1,7 @@
 //! Port of GoQuorum's `core/state`: the caching layer atop the state trie.
 //!
-//! Hook points for the (separately ported) snapshot layer are marked `SNAPSHOT HOOK`; in this
-//! crate the snapshot tree is always absent (Go's `snaps == nil` path).
+//! The snapshot tree (`quorum-snapshot`, re-exported as `snapshot`) is optional, as in Go
+//! (`StateDb::new_with_snaps`).
 
 /// Footprint: the hot state maps use a fast (randomly seeded) hasher instead of SipHash.
 pub(crate) type FastMap<K, V> = std::collections::HashMap<K, V, foldhash::fast::RandomState>;
@@ -15,6 +15,7 @@ mod extra_data;
 mod iterator;
 mod journal;
 mod state_object;
+mod snapstate;
 mod statedb;
 mod sync;
 mod vm_impl;
@@ -26,6 +27,8 @@ pub use dump::{go_html_escape, go_json_indent, go_json_indent_with, go_json_line
 pub use extra_data::{AccountExtraData, PrivacyMetadata, new_state_privacy_metadata};
 pub use iterator::NodeIterator;
 pub use statedb::{StateDb, EMPTY_ROOT};
+pub use quorum_snapshot as snapshot;
+pub(crate) use snapstate::SnapState;
 pub use sync::new_state_sync;
 
 #[cfg(test)]

@@ -756,7 +756,7 @@ fn test_storage_root() {
     assert_eq!(empty_root, empty, "Invalid empty storage root");
 
     // add a bit of state
-    state.inner.borrow_mut().with_obj_ctx(&a, |o, c| o.set_state(c.db, c.journal, key, value));
+    state.inner.borrow_mut().with_obj_ctx(&a, |o, c| o.set_state(c.db, c.snap, c.journal, key, value));
     state.commit(false).unwrap();
     let _ = db;
 
@@ -1069,7 +1069,7 @@ fn test_snapshot2() {
     let mut i = state.inner.borrow_mut();
     assert!(i.load(&stateobjaddr0));
     i.with_obj_ctx(&stateobjaddr0, |so, c| {
-        so.get_state(c.db, &storageaddr);
+        so.get_state(c.db, c.snap, &storageaddr);
         so.code(c.db);
     });
     // non-deleted is equal (restored)
@@ -1242,7 +1242,7 @@ fn make_test_state() -> (Arc<dyn EthDb>, Arc<StateDatabase>, Hash, Vec<TestAccou
                 if i % 5 == 0 {
                     for j in 0..5u8 {
                         let h = keccak256(&[i, i, i, i, i, j, j]);
-                        obj.set_state(c.db, c.journal, h, h);
+                        obj.set_state(c.db, c.snap, c.journal, h, h);
                     }
                 }
             });
@@ -1386,32 +1386,26 @@ fn commit_sched(sched: &mut crate::sync::StateSync, dst: &Arc<dyn EthDb>) {
 // Tests that given a root hash, a state can sync iteratively on a single thread, requesting
 // retrieval tasks and returning all of them in one go.
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_iterative_state_sync_individual() {
     test_iterative_state_sync(1, false, false);
 }
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_iterative_state_sync_batched() {
     test_iterative_state_sync(100, false, false);
 }
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_iterative_state_sync_individual_from_disk() {
     test_iterative_state_sync(1, true, false);
 }
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_iterative_state_sync_batched_from_disk() {
     test_iterative_state_sync(100, true, false);
 }
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_iterative_state_sync_individual_by_path() {
     test_iterative_state_sync(1, false, true);
 }
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_iterative_state_sync_batched_by_path() {
     test_iterative_state_sync(100, false, true);
 }
@@ -1475,7 +1469,6 @@ fn test_iterative_state_sync(count: usize, commit: bool, bypath: bool) {
 /// Tests that the trie scheduler can correctly reconstruct the state even if only partial
 /// results are returned, and the others sent only later.
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_iterative_delayed_state_sync() {
     // Create a random state to copy
     let (_m, src_db, src_root, src_accounts) = make_test_state();
@@ -1509,12 +1502,10 @@ fn test_iterative_delayed_state_sync() {
 // Tests that given a root hash, a trie can sync iteratively on a single thread, requesting
 // retrieval tasks and returning all of them in one go, however in a random order.
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_iterative_random_state_sync_individual() {
     test_iterative_random_state_sync(1);
 }
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_iterative_random_state_sync_batched() {
     test_iterative_random_state_sync(100);
 }
@@ -1550,7 +1541,6 @@ fn test_iterative_random_state_sync(count: usize) {
 /// Tests that the trie scheduler can correctly reconstruct the state even if only partial
 /// results are returned (Even those randomly), others sent only later.
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_iterative_random_delayed_state_sync() {
     // Create a random state to copy
     let (_m, src_db, src_root, src_accounts) = make_test_state();
@@ -1592,7 +1582,6 @@ fn test_iterative_random_delayed_state_sync() {
 
 /// Tests that at any point in time during a sync, only complete sub-tries are in the database.
 #[test]
-#[ignore = "needs a trie::TrieSync post-children hook (see crates/state/src/sync.rs); reported as a Needs item"]
 fn test_incomplete_state_sync() {
     // Create a random state to copy
     let (src_mem, src_db, src_root, src_accounts) = make_test_state();

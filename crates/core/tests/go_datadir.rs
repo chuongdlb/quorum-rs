@@ -1,14 +1,42 @@
 //! Rule 10 (backward compatibility) for genesis: a `chaindata` written by the real Go `geth`.
 //!
-//! Set `QUORUM_GO_DATADIR` to the `--datadir` of a Go node (the folder that holds
-//! `geth/chaindata`) and `QUORUM_GO_GENESIS` to the genesis JSON it was initialised with
-//! (e.g. `acceptance/bench/inputs/gen/genesis-qbft1.json` for the D2 archive of
-//! `acceptance/compat/make_datadirs.py`). Without the variables the test is a no-op.
+//! By default the test unpacks a copy of the auditor's archive `D2-qbft-full-snap.tar.gz`
+//! (`/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs`, genesis
+//! `acceptance/bench/inputs/gen/genesis-qbft1.json`) and fails when it is missing. The
+//! environment variables `QUORUM_GO_DATADIR` / `QUORUM_GO_GENESIS` override the locations;
+//! `QUORUM_NO_GO_ORACLE=1` is the only opt-out (printed).
 
 use quorum_core::genesis::{setup_genesis_block, Genesis, SetupError};
 use quorum_common::{Hash, U256};
 use quorum_ethdb::rawdb;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+const ARCHIVE_DIR: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs";
+
+/// Rule 11: the Go datadir of the test is, by default, a fresh unpacked copy of the auditor's
+/// archive `D2-qbft-full-snap` (`QUORUM_GO_DATADIR` may point somewhere else). Returns `None`
+/// only for the explicit opt-out `QUORUM_NO_GO_ORACLE=1` (printed); a missing archive fails.
+fn go_datadir(work: &Path) -> Option<PathBuf> {
+    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+        eprintln!("QUORUM_NO_GO_ORACLE=1: SKIPPING the test on the Go datadir (nothing was verified)");
+        return None;
+    }
+    if let Ok(d) = std::env::var("QUORUM_GO_DATADIR") {
+        assert!(Path::new(&d).join("geth").join("chaindata").is_dir(), "QUORUM_GO_DATADIR={d} has no geth/chaindata");
+        return Some(PathBuf::from(d));
+    }
+    let dir = std::env::var("QUORUM_GO_DATADIR_ARCHIVES").unwrap_or_else(|_| ARCHIVE_DIR.to_string());
+    let archive = Path::new(&dir).join("D2-qbft-full-snap.tar.gz");
+    assert!(archive.is_file(), "Go datadir archive {} is missing (set QUORUM_NO_GO_ORACLE=1 to opt out)", archive.display());
+    let unpack = work.join("unpacked");
+    std::fs::create_dir_all(&unpack).unwrap();
+    let st = std::process::Command::new("tar").arg("xzf").arg(&archive).arg("-C").arg(&unpack).status().expect("tar");
+    assert!(st.success(), "unpacking {} failed", archive.display());
+    let data = unpack.join("D2-qbft-full-snap").join("data");
+    assert!(data.join("geth").join("chaindata").is_dir(), "archive layout: no data/geth/chaindata");
+    Some(data)
+}
+
 
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -27,12 +55,13 @@ fn copy_tree(from: &Path, to: &Path) {
 
 #[test]
 fn go_written_chaindata_genesis() {
-    let (Ok(datadir), Ok(genesis_file)) = (std::env::var("QUORUM_GO_DATADIR"), std::env::var("QUORUM_GO_GENESIS")) else {
-        eprintln!("QUORUM_GO_DATADIR / QUORUM_GO_GENESIS not set: skipping");
-        return;
-    };
-    let work = std::env::current_exe().unwrap().parent().unwrap().join(format!("go-datadir-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&work);
+    let top = std::env::current_exe().unwrap().parent().unwrap().join(format!("go-datadir-top-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&top);
+    std::fs::create_dir_all(&top).unwrap();
+    let Some(datadir) = go_datadir(&top) else { return };
+    let genesis_file = std::env::var("QUORUM_GO_GENESIS").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../../acceptance/bench/inputs/gen/genesis-qbft1.json").to_string());
+    assert!(Path::new(&genesis_file).is_file(), "genesis {genesis_file} is missing");
+    let work = top.join("work");
     copy_tree(&Path::new(&datadir).join("geth").join("chaindata"), &work);
     let db = rawdb::new_level_db_database(&work, 16, 16, "", false).unwrap();
 
@@ -71,5 +100,5 @@ fn go_written_chaindata_genesis() {
     assert!(matches!(r.err, Some(SetupError::Mismatch(_))), "expected a genesis mismatch, got {:?}", r.err);
     let _ = U256::ZERO;
     drop(db);
-    let _ = std::fs::remove_dir_all(&work);
+    let _ = std::fs::remove_dir_all(&top);
 }
