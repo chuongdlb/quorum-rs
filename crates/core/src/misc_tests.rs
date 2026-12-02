@@ -359,3 +359,105 @@ mod block_validator_tests {
         test_header_concurrent_abortion(32)
     }
 }
+
+/// Port of `core/genesis_test.go`.
+mod genesis_tests {
+    use super::*;
+    use crate::genesis::*;
+    use quorum_common::{Address, Hash, U256};
+    use quorum_params::*;
+
+    #[test]
+    fn test_default_genesis_block() {
+        let block = default_genesis_block().to_block(None);
+        assert_eq!(block.hash(), *MAINNET_GENESIS_HASH, "wrong mainnet genesis hash");
+        let block = default_ropsten_genesis_block().to_block(None);
+        assert_eq!(block.hash(), *ROPSTEN_GENESIS_HASH, "wrong ropsten genesis hash");
+    }
+
+    #[test]
+    fn test_setup_genesis() {
+        // Quorum: customized test cases for quorum
+        let mut one = [0u8; 20];
+        one[0] = 1;
+        let mut storage = std::collections::BTreeMap::new();
+        let mut k = [0u8; 32];
+        k[0] = 1;
+        storage.insert(Hash(k), Hash(k));
+        let mut alloc = GenesisAlloc::new();
+        alloc.insert(Address::from(one), GenesisAccount { balance: U256::from(1u64), storage, ..Default::default() });
+        let mut customg = Genesis { config: Some(ChainConfig { homestead_block: Some(U256::from(3u64)), is_quorum: true, ..Default::default() }), alloc, ..Default::default() };
+
+        struct Case {
+            name: &'static str,
+            want_config: ChainConfig,
+            want_hash: Hash,
+            want_err: Option<&'static str>,
+        }
+        let mut run = |name: &'static str, db: &Arc<dyn Database>, genesis: Option<&mut Genesis>, want_config: ChainConfig, want_hash: Hash, want_err: Option<&str>| {
+            let _ = Case { name, want_config: want_config.clone(), want_hash, want_err: None };
+            let r = setup_genesis_block(db, genesis);
+            assert_eq!(r.err.as_ref().map(|e| e.to_string()), want_err.map(String::from), "{name}: returned error");
+            assert_eq!(r.config, want_config, "{name}: config");
+            if r.hash != want_hash {
+                panic!("{name}: returned hash {:?}, want {:?}", r.hash, want_hash);
+            } else if r.err.is_none() {
+                // Check database content.
+                let stored = rawdb::read_block(&**db, &want_hash, 0).unwrap();
+                assert_eq!(stored.hash(), want_hash, "{name}: block in DB has wrong hash");
+            }
+        };
+
+        // genesis without ChainConfig
+        run("genesis without ChainConfig", &new_memory_database(), Some(&mut Genesis::default()), ALL_ETHASH_PROTOCOL_CHANGES.clone(), Hash::default(), Some(ERR_GENESIS_NO_CONFIG));
+        // Deviation: in Go `DefaultGenesisBlock().Config` is the global `params.MainnetChainConfig`
+        // pointer, so the "set the default transaction size limit (64)" write of
+        // SetupGenesisBlock mutates the global, and `reflect.DeepEqual(config, wantConfig)` is
+        // trivially true in the cases below. Rust has no such aliasing: the expected config is
+        // the mainnet config plus the limit (64) where the genesis block is written, and the
+        // untouched mainnet config where it is only read.
+        let mut mainnet64 = MAINNET_CHAIN_CONFIG.clone();
+        mainnet64.transaction_size_limit = 64;
+        // no block in DB, genesis == nil
+        run("no block in DB, genesis == nil", &new_memory_database(), None, mainnet64, *MAINNET_GENESIS_HASH, None);
+        // mainnet block in DB, genesis == nil
+        {
+            let db = new_memory_database();
+            default_genesis_block().must_commit(&db);
+            run("mainnet block in DB, genesis == nil", &db, None, MAINNET_CHAIN_CONFIG.clone(), *MAINNET_GENESIS_HASH, None);
+        }
+        // genesis with incorrect SizeLimit
+        {
+            let c = customg.config.as_mut().unwrap();
+            c.transaction_size_limit = 100000;
+            c.max_code_size = 32;
+            let want = customg.config.clone().unwrap();
+            run("genesis with incorrect SizeLimit", &new_memory_database(), Some(&mut customg), want, Hash::default(), Some("Genesis transaction size limit must be between 32 and 128"));
+        }
+        // genesis with incorrect max code size
+        {
+            let c = customg.config.as_mut().unwrap();
+            c.transaction_size_limit = 64;
+            c.max_code_size = 100000;
+            let want = customg.config.clone().unwrap();
+            run("genesis with incorrect max code size ", &new_memory_database(), Some(&mut customg), want, Hash::default(), Some("Genesis max code size must be between 24 and 128"));
+        }
+    }
+
+    /// TestGenesisHashes checks the congruity of default genesis data to corresponding hardcoded
+    /// genesis hash values.
+    #[test]
+    fn test_genesis_hashes() {
+        let cases: Vec<(Genesis, Hash)> = vec![
+            (default_genesis_block(), *MAINNET_GENESIS_HASH),
+            (default_goerli_genesis_block(), *GOERLI_GENESIS_HASH),
+            (default_ropsten_genesis_block(), *ROPSTEN_GENESIS_HASH),
+            (default_rinkeby_genesis_block(), *RINKEBY_GENESIS_HASH),
+            (default_yolo_v3_genesis_block(), *YOLO_V3_GENESIS_HASH),
+        ];
+        for (i, (genesis, hash)) in cases.iter().enumerate() {
+            let b = genesis.must_commit(&new_memory_database());
+            assert_eq!(b.hash(), *hash, "case: {i}");
+        }
+    }
+}

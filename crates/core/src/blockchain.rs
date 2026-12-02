@@ -3238,3 +3238,6 @@ mod blockchain_repair_tests;
 #[cfg(test)]
 #[path = "blockchain_snapshot_tests.rs"]
 mod blockchain_snapshot_tests;
+#[cfg(test)]
+#[path = "dao_tests.rs"]
+mod dao_tests;
