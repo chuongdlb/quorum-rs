@@ -4,10 +4,19 @@
 # load1 is printed per run (and stored in the result): discard runs above ~12.
 cd "$(dirname "$0")"
 EBW=${EB_WORK:-/work}
+# the host's load1 (the container's own /proc/loadavg does not show other processes of the host) is sampled every 15 s
+# by a host-side loop into /bins/hostload.log ("epoch load1"); a run starts only when the last minute averages below 10,
+# and its max and mean over the run are stored in $EBW/<tag>.load (runs with max above 12 are discarded afterwards)
+HL=/bins/hostload.log
+quiet() { tail -4 $HL | awk '{s+=$2; if ($2>m) m=$2} END {exit !(NR==4 && s/4<10 && m<12)}'; }
 run() { tag=$1; shift
   [ -f $EBW/results/$tag.json ] && return
-  echo "$(date +%T) $tag load: $(cut -d' ' -f1-3 /proc/loadavg)"
+  n=0; until quiet; do sleep 20; n=$((n+1)); [ $n -gt 540 ] && break; done
+  t0=$(date +%s)
+  echo "$(date +%T) $tag host load: $(tail -1 $HL | cut -d' ' -f2)  vm load: $(cut -d' ' -f1-3 /proc/loadavg)"
   python3 eb.py run --tag $tag "$@" > $EBW/$tag.out 2>&1 || echo "FAILED $tag"
+  t1=$(date +%s)
+  awk -v a=$t0 -v b=$t1 '$1>=a && $1<=b {s+=$2; n++; if ($2>m) m=$2} END {printf "max %.1f mean %.1f samples %d\n", m, s/n, n}' $HL | tee $EBW/$tag.load | sed "s/^/$tag host load during the run: /"
   sleep 3
 }
 P="--scenario down --period 10 --empty 60 --timeout 0 --stall 400 --restart-all --victim-idx 1"
