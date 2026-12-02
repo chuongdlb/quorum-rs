@@ -193,7 +193,7 @@ impl TokenType {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Token {
     typ: TokenType,
     lineno: usize,
@@ -634,4 +634,82 @@ pub fn compile(fn_name: &str, src: &[u8], debug: bool) -> Result<String, String>
         return Err("compiling failed".to_string());
     }
     Ok(bin)
+}
+
+// Ports of core/asm/{asm_test,compiler_test,lex_test}.go.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(script: &[u8]) -> (usize, Option<String>) {
+        let mut it = InstructionIterator::new(script);
+        let mut cnt = 0;
+        while it.next() {
+            cnt += 1;
+        }
+        (cnt, it.error().map(|s| s.to_string()))
+    }
+
+    /// Tests disassembling the instructions for valid evm code
+    #[test]
+    fn test_instruction_iterator_valid() {
+        let (cnt, err) = count(&go_hex_decode("61000000").unwrap());
+        assert_eq!(err, None);
+        assert_eq!(cnt, 2);
+    }
+
+    /// Tests disassembling the instructions for invalid evm code
+    #[test]
+    fn test_instruction_iterator_invalid() {
+        let (cnt, err) = count(&go_hex_decode("6100").unwrap());
+        assert!(err.is_some(), "Expected an error, but got {cnt} instead.");
+    }
+
+    /// Tests disassembling the instructions for empty evm code
+    #[test]
+    fn test_instruction_iterator_empty() {
+        let (cnt, err) = count(&go_hex_decode("").unwrap());
+        assert_eq!(err, None);
+        assert_eq!(cnt, 0);
+    }
+
+    #[test]
+    fn test_compiler() {
+        let tests = [
+            ("\n\tGAS\n\tlabel:\n\tPUSH @label\n", "5a5b6300000001"),
+            ("\n\tPUSH @label\n\tlabel:\n", "63000000055b"),
+            ("\n\tPUSH @label\n\tJUMP\n\tlabel:\n", "6300000006565b"),
+            ("\n\tJUMP @label\n\tlabel:\n", "6300000006565b"),
+        ];
+        for (input, want) in tests {
+            let mut c = Compiler::new(false);
+            c.feed(input.as_bytes(), false);
+            let (output, err) = c.compile();
+            assert!(err.is_empty(), "compile error: {err:?}\ninput: {input}");
+            assert_eq!(output, want, "incorrect output\ninput: {input}");
+        }
+    }
+
+    fn tok(typ: TokenType, text: &str) -> Token {
+        Token { typ, lineno: 0, text: text.to_string() }
+    }
+
+    #[test]
+    fn test_lexer() {
+        use TokenType::*;
+        let tests = vec![
+            (";; this is a comment", vec![tok(LineStart, ""), tok(Eof, "")]),
+            ("0x12345678", vec![tok(LineStart, ""), tok(Number, "0x12345678"), tok(Eof, "")]),
+            ("0x123ggg", vec![tok(LineStart, ""), tok(Number, "0x123"), tok(Element, "ggg"), tok(Eof, "")]),
+            ("12345678", vec![tok(LineStart, ""), tok(Number, "12345678"), tok(Eof, "")]),
+            ("123abc", vec![tok(LineStart, ""), tok(Number, "123"), tok(Element, "abc"), tok(Eof, "")]),
+            ("0123abc", vec![tok(LineStart, ""), tok(Number, "0123"), tok(Element, "abc"), tok(Eof, "")]),
+            ("@foo", vec![tok(LineStart, ""), tok(Label, "foo"), tok(Eof, "")]),
+            ("@label123", vec![tok(LineStart, ""), tok(Label, "label123"), tok(Eof, "")]),
+        ];
+        for (input, want) in tests {
+            let got = lex(input.as_bytes(), false);
+            assert_eq!(got, want, "input {input:?}");
+        }
+    }
 }
