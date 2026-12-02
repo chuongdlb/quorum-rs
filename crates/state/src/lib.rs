@@ -1,0 +1,28 @@
+//! Port of GoQuorum's `core/state`: the caching layer atop the state trie.
+//!
+//! Hook points for the (separately ported) snapshot layer are marked `SNAPSHOT HOOK`; in this
+//! crate the snapshot tree is always absent (Go's `snaps == nil` path).
+
+mod access_list;
+mod account;
+mod database;
+mod dump;
+mod extra_data;
+mod iterator;
+mod journal;
+mod state_object;
+mod statedb;
+mod sync;
+mod vm_impl;
+
+pub use access_list::AccessList as StateAccessList;
+pub use account::Account;
+pub use database::{CodeCache, StateDatabase, CODE_CACHE_SIZE, CODE_SIZE_CACHE_SIZE};
+pub use dump::{Dump, DumpAccount, DumpCollector, IteratorDump};
+pub use extra_data::{AccountExtraData, PrivacyMetadata, new_state_privacy_metadata};
+pub use iterator::NodeIterator;
+pub use statedb::{StateDb, EMPTY_ROOT};
+pub use sync::new_state_sync;
+
+#[cfg(test)]
+mod tests;
