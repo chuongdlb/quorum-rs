@@ -24,4 +24,5 @@ serde_json.workspace = true
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "sync", "macros"] }
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 quorum-crypto = { path = "../crypto" }
