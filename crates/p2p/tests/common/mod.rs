@@ -1,0 +1,191 @@
+//! Helpers for the Go-oracle interop tests: start/stop a Go `geth` node bound to 127.0.0.1 on a
+//! random high port, and talk JSON-RPC to it over IPC. Started processes are killed by their
+//! recorded PID when the guard is dropped.
+
+#![allow(dead_code)]
+
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+pub const GETH: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/geth";
+pub const BOOTNODE: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/bootnode";
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+pub fn geth_path() -> String {
+    std::env::var("QUORUM_GETH").unwrap_or_else(|_| GETH.to_string())
+}
+
+pub fn bootnode_path() -> String {
+    std::env::var("QUORUM_BOOTNODE").unwrap_or_else(|_| BOOTNODE.to_string())
+}
+
+/// A free TCP port on 127.0.0.1 (best effort: it is released before use).
+pub fn free_tcp_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+pub fn free_udp_port() -> u16 {
+    std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+/// A short unique scratch directory (IPC socket paths are limited to ~104 bytes on macOS).
+pub fn short_dir(tag: &str) -> PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let d = PathBuf::from(format!("/tmp/qrs-{}-{}-{}", std::process::id(), tag, n));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+pub struct Geth {
+    child: Child,
+    pub pid: u32,
+    pub dir: PathBuf,
+    pub port: u16,
+    pub ipc: PathBuf,
+    pub nodekey_hex: Option<String>,
+}
+
+impl Geth {
+    /// Starts geth with discovery disabled, listening on 127.0.0.1:`port`. `extra` are
+    /// additional command line flags.
+    pub fn start(extra: &[&str]) -> Geth {
+        Self::start_with(extra, true, None)
+    }
+
+    pub fn start_with(extra: &[&str], nodiscover: bool, bootnodes: Option<&str>) -> Geth {
+        let dir = short_dir("geth");
+        let port = free_tcp_port();
+        let ipc = dir.join("g.ipc");
+        let cfg = dir.join("cfg.toml");
+        // Generate the default config and pin the listen address and bootnodes.
+        let out = Command::new(geth_path())
+            .env("PRIVATE_CONFIG", "ignore")
+            .args(["--datadir", dir.join("d").to_str().unwrap(), "dumpconfig"])
+            .output()
+            .expect("cannot run the Go oracle geth");
+        assert!(out.status.success(), "dumpconfig failed: {}", String::from_utf8_lossy(&out.stderr));
+        let mut text = String::new();
+        for line in String::from_utf8(out.stdout).unwrap().lines() {
+            if line.starts_with("ListenAddr = ") {
+                text.push_str(&format!("ListenAddr = \"127.0.0.1:{port}\"\n"));
+            } else if line.starts_with("BootstrapNodes = ") {
+                text.push_str(&format!("BootstrapNodes = [{}]\n", bootnodes.map(|b| format!("\"{b}\"")).unwrap_or_default()));
+            } else if line.starts_with("BootstrapNodesV5 = ") {
+                text.push_str("BootstrapNodesV5 = []\n");
+            } else if line.starts_with("NoDiscovery = ") {
+                text.push_str(&format!("NoDiscovery = {}\n", nodiscover));
+            } else {
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+        std::fs::write(&cfg, text).unwrap();
+        // Quorum geth refuses to start without a consensus engine in the genesis.
+        let genesis = dir.join("genesis.json");
+        std::fs::write(
+            &genesis,
+            r#"{"config":{"chainId":1337,"homesteadBlock":0,"eip150Block":0,"eip155Block":0,"eip158Block":0,"byzantiumBlock":0,"constantinopleBlock":0,"petersburgBlock":0,"istanbulBlock":0,"clique":{"period":5,"epoch":30000}},"difficulty":"0x1","gasLimit":"0x47b760","extraData":"0x000000000000000000000000000000000000000000000000000000000000000011111111111111111111111111111111111111110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","alloc":{}}"#,
+        )
+        .unwrap();
+        let init = Command::new(geth_path())
+            .env("PRIVATE_CONFIG", "ignore")
+            .args(["--datadir", dir.join("d").to_str().unwrap(), "init", genesis.to_str().unwrap()])
+            .output()
+            .expect("geth init");
+        assert!(init.status.success(), "geth init failed: {}", String::from_utf8_lossy(&init.stderr));
+        let mut cmd = Command::new(geth_path());
+        cmd.env("PRIVATE_CONFIG", "ignore")
+            .args(["--config", cfg.to_str().unwrap(), "--datadir", dir.join("d").to_str().unwrap()])
+            .args(["--ipcpath", ipc.to_str().unwrap(), "--nat", "none", "--maxpeers", "10", "--verbosity", "4"])
+            .args(extra)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        let mut child = cmd.spawn().expect("cannot start the Go oracle geth");
+        let pid = child.id();
+        let stderr = child.stderr.take().unwrap();
+        let mut rd = BufReader::new(stderr);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let n = rd.read_line(&mut line).expect("geth stderr");
+            if n == 0 {
+                let _ = child.wait();
+                panic!("geth exited before opening IPC");
+            }
+            if line.contains("IPC endpoint opened") {
+                break;
+            }
+            if line.starts_with("Fatal:") {
+                let _ = child.kill();
+                panic!("geth: {line}");
+            }
+        }
+        // keep draining so geth never blocks on a full pipe, and keep the log for diagnostics
+        let logpath = dir.join("geth.log");
+        std::thread::spawn(move || {
+            let mut f = std::fs::File::create(logpath).ok();
+            let mut l = String::new();
+            while rd.read_line(&mut l).map(|n| n > 0).unwrap_or(false) {
+                if let Some(f) = f.as_mut() {
+                    let _ = f.write_all(l.as_bytes());
+                }
+                l.clear();
+            }
+        });
+        Geth { child, pid, dir, port, ipc, nodekey_hex: None }
+    }
+
+    /// JSON-RPC request over IPC.
+    pub fn rpc(&self, method: &str, params: Value) -> Value {
+        let mut s = UnixStream::connect(&self.ipc).expect("ipc connect");
+        let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        s.write_all(req.to_string().as_bytes()).unwrap();
+        let mut it = serde_json::Deserializer::from_reader(&s).into_iter::<Value>();
+        let resp = it.next().expect("ipc response").expect("ipc json");
+        if let Some(e) = resp.get("error") {
+            panic!("rpc {method} failed: {e}");
+        }
+        resp["result"].clone()
+    }
+
+    pub fn node_info(&self) -> Value {
+        self.rpc("admin_nodeInfo", json!([]))
+    }
+
+    /// The 64-byte public key (128 hex chars) of the geth node, taken from its enode URL.
+    pub fn pubkey_hex(&self) -> String {
+        let e = self.enode();
+        e.strip_prefix("enode://").unwrap().split('@').next().unwrap().to_string()
+    }
+
+    /// The node ID (hash of the public key, 64 hex chars) of the geth node.
+    pub fn node_id(&self) -> String {
+        self.node_info()["id"].as_str().unwrap().to_string()
+    }
+
+    pub fn enode(&self) -> String {
+        self.node_info()["enode"].as_str().unwrap().to_string()
+    }
+
+    pub fn peers(&self) -> Value {
+        self.rpc("admin_peers", json!([]))
+    }
+
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.join("geth.log")).unwrap_or_default()
+    }
+}
+
+impl Drop for Geth {
+    fn drop(&mut self) {
+        // kill by the recorded PID only
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}

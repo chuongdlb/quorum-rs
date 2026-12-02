@@ -1,0 +1,89 @@
+//! Port of `p2p/util.go` (`expHeap`) plus small async helpers shared by the package.
+
+use quorum_common::mclock::AbsTime;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+use std::future::Future;
+use std::pin::Pin;
+use tokio::sync::watch;
+
+/// A boxed, sendable future (used where Go has function values and interfaces with blocking
+/// methods).
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Go `expHeap`: a priority queue of strings ordered by expiry time.
+#[derive(Default, Debug)]
+pub struct ExpHeap {
+    h: BinaryHeap<Reverse<(AbsTime, String)>>,
+}
+
+impl ExpHeap {
+    /// Go `nextExpiry`: the expiry time of the earliest item. Panics when empty (as Go does).
+    pub fn next_expiry(&self) -> AbsTime {
+        self.h.peek().expect("index out of range").0 .0
+    }
+
+    /// Go `add`.
+    pub fn add(&mut self, item: &str, exp: AbsTime) {
+        self.h.push(Reverse((exp, item.to_string())));
+    }
+
+    /// Go `contains`.
+    pub fn contains(&self, item: &str) -> bool {
+        self.h.iter().any(|Reverse((_, v))| v == item)
+    }
+
+    /// Go `expire`: removes items with expiry time before `now`.
+    pub fn expire(&mut self, now: AbsTime, mut on_exp: Option<&mut dyn FnMut(&str)>) {
+        while let Some(Reverse((exp, _))) = self.h.peek() {
+            if !(*exp < now) {
+                break;
+            }
+            let Reverse((_, item)) = self.h.pop().unwrap();
+            if let Some(f) = on_exp.as_mut() {
+                f(&item);
+            }
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.h.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.h.is_empty()
+    }
+}
+
+/// A one-shot, multi-waiter close signal (Go `chan struct{}` that is closed once).
+#[derive(Clone)]
+pub struct Signal {
+    tx: std::sync::Arc<watch::Sender<bool>>,
+}
+
+impl Default for Signal {
+    fn default() -> Self {
+        Signal::new()
+    }
+}
+
+impl Signal {
+    pub fn new() -> Signal {
+        Signal { tx: std::sync::Arc::new(watch::channel(false).0) }
+    }
+
+    /// Go `close(ch)`; idempotent.
+    pub fn fire(&self) {
+        self.tx.send_replace(true);
+    }
+
+    pub fn is_fired(&self) -> bool {
+        *self.tx.borrow()
+    }
+
+    /// Resolves when the signal fires (immediately if it already has).
+    pub async fn wait(&self) {
+        let mut rx = self.tx.subscribe();
+        let _ = rx.wait_for(|v| *v).await;
+    }
+}
