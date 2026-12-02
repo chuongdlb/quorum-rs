@@ -1,0 +1,592 @@
+//! Port of `ethdb/leveldb`: the persistent key-value store.
+//!
+//! The Go implementation sits on goleveldb. This port uses the vendored Google LevelDB
+//! 1.22 sources (see `build.rs`), whose file format goleveldb implements: a datadir
+//! written by either side can be opened by the other (proven in `tests/`). Options follow
+//! `leveldb.go` (`configureOptions`/`New`): bloom filter with 10 bits per key (under
+//! goleveldb's filter name), snappy blocks, block cache = `cache/2` MiB, write buffer =
+//! `cache/4` MiB, open-file cache = `handles`, seek compaction disabled, checksums verified
+//! on read, minimum 16 MiB cache and 16 handles.
+
+mod ffi;
+
+use std::ffi::{CStr, CString};
+use std::os::raw::{c_char, c_int};
+use std::path::{Path, PathBuf};
+use std::ptr;
+use std::sync::{Arc, Mutex, RwLock};
+
+use crate::batch::{Batch, Batcher};
+use crate::database::{Closer, Compacter, KeyValueReader, KeyValueWriter, Stater};
+use crate::error::{Error, Result};
+use crate::iterator::{DbIterator, Iteratee};
+
+const ERR_NOT_FOUND: &str = "leveldb: not found";
+const ERR_CLOSED: &str = "leveldb: closed";
+const ERR_READ_ONLY: &str = "leveldb: read-only mode";
+
+/// Minimum amount of memory in megabytes to allocate to leveldb read and write caching,
+/// split half and half (Go `minCache`).
+pub const MIN_CACHE: usize = 16;
+/// Minimum number of file handles to allocate to the open database files (Go `minHandles`).
+pub const MIN_HANDLES: usize = 16;
+
+const MIB: usize = 1024 * 1024;
+
+/// The subset of goleveldb's `opt.Options` that `ethdb/leveldb` sets, with goleveldb's
+/// defaults (8 MiB block cache, 4 MiB write buffer, 500 open files).
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Bloom filter bits per key (`filter.NewBloomFilter(10)`).
+    pub filter_bits_per_key: i32,
+    /// `opt.Options.BlockCacheCapacity` in bytes.
+    pub block_cache_capacity: usize,
+    /// `opt.Options.WriteBuffer` in bytes (two of these are used internally).
+    pub write_buffer: usize,
+    /// `opt.Options.OpenFilesCacheCapacity`.
+    pub open_files_cache_capacity: usize,
+    /// `opt.Options.ReadOnly`: every mutation fails.
+    ///
+    /// Unlike goleveldb the underlying LevelDB still performs its usual open-time
+    /// recovery housekeeping (new MANIFEST/log) on the directory.
+    pub read_only: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            filter_bits_per_key: 10,
+            block_cache_capacity: 8 * MIB,
+            write_buffer: 4 * MIB,
+            open_files_cache_capacity: 500,
+            read_only: false,
+        }
+    }
+}
+
+struct RawDb(*mut ffi::qldb);
+// LevelDB's DB is thread-safe.
+unsafe impl Send for RawDb {}
+unsafe impl Sync for RawDb {}
+impl Drop for RawDb {
+    fn drop(&mut self) {
+        unsafe { ffi::qldb_close(self.0) }
+    }
+}
+
+struct Shared {
+    slot: RwLock<Option<Arc<RawDb>>>,
+    read_only: bool,
+}
+
+/// Go `leveldb.Database`. Cloning yields another handle to the same database.
+#[derive(Clone)]
+pub struct LevelDb {
+    shared: Arc<Shared>,
+    path: Arc<PathBuf>,
+}
+
+fn take_msg(msg: *mut c_char) -> String {
+    if msg.is_null() {
+        return String::new();
+    }
+    let s = unsafe { CStr::from_ptr(msg) }.to_string_lossy().into_owned();
+    unsafe { ffi::qldb_free(msg as *mut _) };
+    s
+}
+
+fn status(code: c_int, msg: *mut c_char) -> Result<()> {
+    match code {
+        0 => Ok(()),
+        1 => {
+            take_msg(msg);
+            Err(Error::NotFound(ERR_NOT_FOUND))
+        }
+        _ => Err(Error::Other(take_msg(msg))),
+    }
+}
+
+fn cpath(path: &Path) -> Result<CString> {
+    use std::os::unix::ffi::OsStrExt;
+    CString::new(path.as_os_str().as_bytes()).map_err(|_| Error::other("invalid database path"))
+}
+
+impl LevelDb {
+    /// Go `leveldb.New(file, cache, handles, namespace, readonly)`. `cache` is in MiB.
+    /// The `namespace` only names metrics in Go and is accepted for signature parity.
+    pub fn new(
+        file: impl AsRef<Path>,
+        cache: usize,
+        handles: usize,
+        namespace: &str,
+        readonly: bool,
+    ) -> Result<LevelDb> {
+        LevelDb::new_custom(file, namespace, |o| {
+            // Ensure we have some minimal caching and file guarantees
+            let cache = cache.max(MIN_CACHE);
+            let handles = handles.max(MIN_HANDLES);
+            o.open_files_cache_capacity = handles;
+            o.block_cache_capacity = cache / 2 * MIB;
+            o.write_buffer = cache / 4 * MIB; // Two of these are used internally
+            if readonly {
+                o.read_only = true;
+            }
+        })
+    }
+
+    /// Go `leveldb.NewCustom`: `customize` may modify the options.
+    pub fn new_custom(
+        file: impl AsRef<Path>,
+        _namespace: &str,
+        customize: impl FnOnce(&mut Options),
+    ) -> Result<LevelDb> {
+        let mut options = Options::default();
+        customize(&mut options);
+        LevelDb::open_with(file.as_ref(), &options)
+    }
+
+    /// Opens (creating if needed) the database with explicit options, repairing it when it
+    /// is reported corrupted (Go `leveldb.RecoverFile`).
+    pub fn open_with(file: &Path, o: &Options) -> Result<LevelDb> {
+        let path = cpath(file)?;
+        let try_open = || -> (c_int, *mut ffi::qldb, *mut c_char) {
+            let mut db: *mut ffi::qldb = ptr::null_mut();
+            let mut msg: *mut c_char = ptr::null_mut();
+            let code = unsafe {
+                ffi::qldb_open(
+                    path.as_ptr(),
+                    o.block_cache_capacity,
+                    o.write_buffer,
+                    o.open_files_cache_capacity as c_int,
+                    o.filter_bits_per_key,
+                    &mut db,
+                    &mut msg,
+                )
+            };
+            (code, db, msg)
+        };
+        let (mut code, mut db, mut msg) = try_open();
+        if code == 2 {
+            // corruption: rebuild the manifest from the tables and logs, then retry
+            take_msg(msg);
+            let mut rmsg: *mut c_char = ptr::null_mut();
+            let rc = unsafe { ffi::qldb_repair(path.as_ptr(), &mut rmsg) };
+            status(rc, rmsg)?;
+            (code, db, msg) = try_open();
+        }
+        status(code, msg)?;
+        Ok(LevelDb {
+            shared: Arc::new(Shared {
+                slot: RwLock::new(Some(Arc::new(RawDb(db)))),
+                read_only: o.read_only,
+            }),
+            path: Arc::new(file.to_path_buf()),
+        })
+    }
+
+    /// Go `Database.Path`: the path to the database directory.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn with_db<T>(&self, f: impl FnOnce(*mut ffi::qldb) -> T) -> Result<T> {
+        let g = self.shared.slot.read().unwrap();
+        match &*g {
+            None => Err(Error::Closed(ERR_CLOSED)),
+            Some(db) => Ok(f(db.0)),
+        }
+    }
+
+    fn check_writable(&self) -> Result<()> {
+        if self.shared.read_only {
+            Err(Error::Other(ERR_READ_ONLY.into()))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl KeyValueReader for LevelDb {
+    fn has(&self, key: &[u8]) -> Result<bool> {
+        let mut found: c_int = 0;
+        let mut msg = ptr::null_mut();
+        let code = self.with_db(|db| unsafe { ffi::qldb_has(db, key.as_ptr(), key.len(), &mut found, &mut msg) })?;
+        status(code, msg)?;
+        Ok(found != 0)
+    }
+
+    fn get(&self, key: &[u8]) -> Result<Vec<u8>> {
+        let mut code: c_int = 0;
+        let mut msg = ptr::null_mut();
+        let h = self.with_db(|db| unsafe { ffi::qldb_get(db, key.as_ptr(), key.len(), &mut code, &mut msg) })?;
+        status(code, msg)?;
+        let out = unsafe { std::slice::from_raw_parts(ffi::qldb_str_data(h), ffi::qldb_str_len(h)) }.to_vec();
+        unsafe { ffi::qldb_str_free(h) };
+        Ok(out)
+    }
+}
+
+impl KeyValueWriter for LevelDb {
+    fn put(&self, key: &[u8], value: &[u8]) -> Result<()> {
+        self.check_writable()?;
+        let mut msg = ptr::null_mut();
+        let code = self.with_db(|db| unsafe {
+            ffi::qldb_put(db, key.as_ptr(), key.len(), value.as_ptr(), value.len(), &mut msg)
+        })?;
+        status(code, msg)
+    }
+
+    fn delete(&self, key: &[u8]) -> Result<()> {
+        self.check_writable()?;
+        let mut msg = ptr::null_mut();
+        let code = self.with_db(|db| unsafe { ffi::qldb_delete(db, key.as_ptr(), key.len(), &mut msg) })?;
+        status(code, msg)
+    }
+}
+
+impl Closer for LevelDb {
+    /// Flushes pending data and releases the database. The files are released once
+    /// outstanding iterators are dropped as well.
+    fn close(&self) -> Result<()> {
+        let mut g = self.shared.slot.write().unwrap();
+        match g.take() {
+            Some(_) => Ok(()),
+            None => Err(Error::Closed(ERR_CLOSED)),
+        }
+    }
+}
+
+impl Stater for LevelDb {
+    /// Supported properties: `leveldb.num-files-at-level<N>`, `leveldb.stats`,
+    /// `leveldb.compcount` and `leveldb.writedelay` (goleveldb text layout). Other
+    /// goleveldb properties are not available and report "leveldb: not found".
+    fn stat(&self, property: &str) -> Result<String> {
+        let name = CString::new(property).map_err(|_| Error::NotFound(ERR_NOT_FOUND))?;
+        let mut len = 0usize;
+        let p = self.with_db(|db| unsafe { ffi::qldb_property(db, name.as_ptr(), &mut len) })?;
+        if p.is_null() {
+            return Err(Error::NotFound(ERR_NOT_FOUND));
+        }
+        let s = unsafe { std::slice::from_raw_parts(p as *const u8, len) };
+        let out = String::from_utf8_lossy(s).into_owned();
+        unsafe { ffi::qldb_free(p as *mut _) };
+        Ok(out)
+    }
+}
+
+impl Compacter for LevelDb {
+    fn compact(&self, start: &[u8], limit: &[u8]) -> Result<()> {
+        self.check_writable()?;
+        self.with_db(|db| unsafe {
+            let b = if start.is_empty() { ptr::null() } else { start.as_ptr() };
+            let e = if limit.is_empty() { ptr::null() } else { limit.as_ptr() };
+            ffi::qldb_compact_range(db, b, start.len(), e, limit.len())
+        })
+    }
+}
+
+impl Batcher for LevelDb {
+    fn new_batch(&self) -> Box<dyn Batch> {
+        Box::new(LdbBatch { db: self.clone(), inner: Mutex::new(BatchInner::new()) })
+    }
+}
+
+/// Appends `v` as a LevelDB varint32.
+fn put_varint(buf: &mut Vec<u8>, mut v: u32) {
+    while v >= 0x80 {
+        buf.push((v & 0x7f) as u8 | 0x80);
+        v >>= 7;
+    }
+    buf.push(v as u8);
+}
+
+fn get_varint(buf: &[u8], pos: &mut usize) -> Option<usize> {
+    let mut shift = 0;
+    let mut v = 0usize;
+    while *pos < buf.len() && shift <= 28 {
+        let b = buf[*pos];
+        *pos += 1;
+        v |= ((b & 0x7f) as usize) << shift;
+        if b & 0x80 == 0 {
+            return Some(v);
+        }
+        shift += 7;
+    }
+    None
+}
+
+/// LevelDB `WriteBatch` serialization: 8 byte sequence, 4 byte count, then records
+/// (`1 key value` for puts, `0 key` for deletes, lengths as varint32).
+struct BatchInner {
+    rep: Vec<u8>,
+    count: u32,
+    size: usize,
+}
+
+impl BatchInner {
+    fn new() -> BatchInner {
+        BatchInner { rep: vec![0; 12], count: 0, size: 0 }
+    }
+}
+
+struct LdbBatch {
+    db: LevelDb,
+    inner: Mutex<BatchInner>,
+}
+
+impl KeyValueWriter for LdbBatch {
+    fn put(&self, key: &[u8], value: &[u8]) -> Result<()> {
+        let mut b = self.inner.lock().unwrap();
+        b.rep.push(1);
+        put_varint(&mut b.rep, key.len() as u32);
+        b.rep.extend_from_slice(key);
+        put_varint(&mut b.rep, value.len() as u32);
+        b.rep.extend_from_slice(value);
+        b.count += 1;
+        b.size += value.len();
+        Ok(())
+    }
+
+    fn delete(&self, key: &[u8]) -> Result<()> {
+        let mut b = self.inner.lock().unwrap();
+        b.rep.push(0);
+        put_varint(&mut b.rep, key.len() as u32);
+        b.rep.extend_from_slice(key);
+        b.count += 1;
+        b.size += key.len();
+        Ok(())
+    }
+}
+
+impl Batch for LdbBatch {
+    fn value_size(&self) -> usize {
+        self.inner.lock().unwrap().size
+    }
+
+    fn write(&self) -> Result<()> {
+        self.db.check_writable()?;
+        let mut b = self.inner.lock().unwrap();
+        let count = b.count;
+        b.rep[8..12].copy_from_slice(&count.to_le_bytes());
+        let mut msg = ptr::null_mut();
+        let code = self.db.with_db(|db| unsafe { ffi::qldb_write(db, b.rep.as_ptr(), b.rep.len(), &mut msg) })?;
+        status(code, msg)
+    }
+
+    fn reset(&self) {
+        let mut b = self.inner.lock().unwrap();
+        b.rep.truncate(12);
+        b.rep[..12].fill(0);
+        b.count = 0;
+        b.size = 0;
+    }
+
+    fn replay(&self, w: &dyn KeyValueWriter) -> Result<()> {
+        let b = self.inner.lock().unwrap();
+        let rep = &b.rep;
+        let mut pos = 12;
+        while pos < rep.len() {
+            let tag = rep[pos];
+            pos += 1;
+            let klen = get_varint(rep, &mut pos).ok_or_else(|| Error::other("leveldb: corrupted batch"))?;
+            let key = &rep[pos..pos + klen];
+            pos += klen;
+            if tag == 1 {
+                let vlen = get_varint(rep, &mut pos).ok_or_else(|| Error::other("leveldb: corrupted batch"))?;
+                let value = &rep[pos..pos + vlen];
+                pos += vlen;
+                w.put(key, value)?;
+            } else {
+                w.delete(key)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Iteratee for LevelDb {
+    fn new_iterator(&self, prefix: &[u8], start: &[u8]) -> Box<dyn DbIterator> {
+        // Go bytesPrefixRange: util.BytesPrefix(prefix) with Start extended by `start`.
+        let mut seek = prefix.to_vec();
+        seek.extend_from_slice(start);
+        let limit = bytes_prefix_limit(prefix);
+        let g = self.shared.slot.read().unwrap();
+        let (db, it) = match &*g {
+            Some(db) => (Some(db.clone()), unsafe { ffi::qldb_iter_new(db.0) }),
+            None => (None, ptr::null_mut()),
+        };
+        Box::new(LdbIterator { _db: db, it, seek, limit, inited: false, done: false })
+    }
+}
+
+/// Exclusive upper bound of the keys that start with `prefix` (goleveldb
+/// `util.BytesPrefix(prefix).Limit`); `None` when unbounded.
+fn bytes_prefix_limit(prefix: &[u8]) -> Option<Vec<u8>> {
+    let mut limit = prefix.to_vec();
+    while let Some(&last) = limit.last() {
+        if last < 0xff {
+            *limit.last_mut().unwrap() += 1;
+            return Some(limit);
+        }
+        limit.pop();
+    }
+    None
+}
+
+struct LdbIterator {
+    _db: Option<Arc<RawDb>>,
+    it: *mut ffi::qldb_iter,
+    seek: Vec<u8>,
+    limit: Option<Vec<u8>>,
+    inited: bool,
+    done: bool,
+}
+unsafe impl Send for LdbIterator {}
+
+impl DbIterator for LdbIterator {
+    fn next(&mut self) -> bool {
+        if self.it.is_null() || self.done {
+            return false;
+        }
+        unsafe {
+            if !self.inited {
+                self.inited = true;
+                if self.seek.is_empty() {
+                    ffi::qldb_iter_first(self.it);
+                } else {
+                    ffi::qldb_iter_seek(self.it, self.seek.as_ptr(), self.seek.len());
+                }
+            } else {
+                ffi::qldb_iter_next(self.it);
+            }
+            if ffi::qldb_iter_valid(self.it) == 0 {
+                self.done = true;
+                return false;
+            }
+            if let Some(limit) = &self.limit {
+                if self.key() >= &limit[..] {
+                    self.done = true;
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn error(&self) -> Result<()> {
+        if self.it.is_null() {
+            return Err(Error::Closed(ERR_CLOSED));
+        }
+        let mut msg = ptr::null_mut();
+        let code = unsafe { ffi::qldb_iter_status(self.it, &mut msg) };
+        status(code, msg)
+    }
+
+    fn key(&self) -> &[u8] {
+        if self.it.is_null() || self.done || !self.inited {
+            return &[];
+        }
+        unsafe {
+            let mut len = 0usize;
+            let p = ffi::qldb_iter_key(self.it, &mut len);
+            std::slice::from_raw_parts(p, len)
+        }
+    }
+
+    fn value(&self) -> &[u8] {
+        if self.it.is_null() || self.done || !self.inited {
+            return &[];
+        }
+        unsafe {
+            let mut len = 0usize;
+            let p = ffi::qldb_iter_value(self.it, &mut len);
+            std::slice::from_raw_parts(p, len)
+        }
+    }
+
+    fn release(&mut self) {
+        if !self.it.is_null() {
+            unsafe { ffi::qldb_iter_free(self.it) };
+            self.it = ptr::null_mut();
+        }
+        self.done = true;
+        // the database may only be dropped after the C++ iterator is gone
+        self._db = None;
+    }
+}
+
+impl Drop for LdbIterator {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dbtest;
+
+    fn tempdir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("quorum-ethdb-{}-{}-{:?}", name, std::process::id(), std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn database_suite() {
+        let base = tempdir("suite");
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        dbtest::test_database_suite(|| {
+            let i = n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::new(LevelDb::new(base.join(format!("db{i}")), 16, 16, "", false).unwrap())
+        });
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn prefix_limit() {
+        assert_eq!(bytes_prefix_limit(b"ka"), Some(b"kb".to_vec()));
+        assert_eq!(bytes_prefix_limit(&[1, 0xff, 0xff]), Some(vec![2]));
+        assert_eq!(bytes_prefix_limit(&[0xff]), None);
+        assert_eq!(bytes_prefix_limit(&[]), None);
+    }
+
+    #[test]
+    fn errors_and_close() {
+        let d = tempdir("err");
+        let db = LevelDb::new(&d, 16, 16, "", false).unwrap();
+        assert_eq!(db.get(b"x").unwrap_err().to_string(), "leveldb: not found");
+        db.put(b"x", b"y").unwrap();
+        db.close().unwrap();
+        assert_eq!(db.get(b"x").unwrap_err().to_string(), "leveldb: closed");
+        // the directory lock is released: reopen and read back
+        let db = LevelDb::new(&d, 16, 16, "", false).unwrap();
+        assert_eq!(db.get(b"x").unwrap(), b"y");
+        let ro = {
+            db.close().unwrap();
+            LevelDb::new(&d, 16, 16, "", true).unwrap()
+        };
+        assert!(ro.put(b"a", b"b").is_err());
+        assert_eq!(ro.get(b"x").unwrap(), b"y");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn stats_properties() {
+        let d = tempdir("stat");
+        let db = LevelDb::new(&d, 16, 16, "", false).unwrap();
+        for i in 0..1000u32 {
+            db.put(&i.to_be_bytes(), &[7u8; 100]).unwrap();
+        }
+        db.compact(&[], &[]).unwrap();
+        let s = db.stat("leveldb.stats").unwrap();
+        assert!(s.starts_with("Compactions\n Level |   Tables   |"), "{s}");
+        assert!(s.contains(" Total | "));
+        assert!(db.stat("leveldb.compcount").unwrap().starts_with("MemComp:"));
+        assert!(db.stat("leveldb.writedelay").unwrap().starts_with("DelayN:"));
+        assert!(db.stat("leveldb.num-files-at-level0").is_ok());
+        assert!(db.stat("leveldb.nonsense").unwrap_err().is_not_found());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
