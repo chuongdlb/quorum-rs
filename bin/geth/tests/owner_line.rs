@@ -240,3 +240,53 @@ fn removedb_without_a_terminal_like_go() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("Database successfully deleted"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The chart renders `--allow-insecure-unlock` twice when `account.unlock` is set, next to
+/// `--unlock 0 --password <file>`. urfave/cli v1 (Go's `flag` package) lets every occurrence set
+/// the value: the last one wins, no repeated flag is an error.
+#[test]
+fn a_repeated_flag_is_accepted_and_the_last_one_wins() {
+    let mut line = node_line("/data/quorum", "10.1.2.3", 30303, 8545, 8546, 9545);
+    for a in ["--unlock", "0", "--allow-insecure-unlock", "--password", "/etc/quorum/pw.txt"] {
+        line.push(a.to_string());
+    }
+    let cli = parse(&line);
+    assert_eq!(cli.flags.unlock.as_deref(), Some("0"));
+    assert_eq!(cli.flags.allow_insecure_unlock, Some(true));
+    assert_eq!(cli.flags.password.as_deref(), Some("/etc/quorum/pw.txt"));
+
+    // scalars: the last occurrence wins, as `--networkid 5 --networkid 7` does in Go (NetworkId = 7)
+    let args = |v: &[&str]| {
+        let mut a = vec!["geth".to_string()];
+        a.extend(v.iter().map(|s| s.to_string()));
+        Cli::try_parse_from(normalize_args(a))
+    };
+    let cli = args(&["--networkid", "5", "--networkid", "7", "--allow-insecure-unlock", "--allow-insecure-unlock", "--http.port", "1", "-http.port", "2"]).expect("repeated flags parse");
+    assert_eq!(cli.flags.networkid, Some(7));
+    assert_eq!(cli.flags.http_port, Some(2));
+    assert_eq!(cli.flags.allow_insecure_unlock, Some(true));
+    // a bool given as `--flag=false` after `--flag`: Go's flag package takes the last value
+    let cli = args(&["--allow-insecure-unlock", "--allow-insecure-unlock=false"]).unwrap();
+    assert_eq!(cli.flags.allow_insecure_unlock, Some(false));
+}
+
+/// urfave/cli v1 exits 1 on an unknown flag, a bad or missing value and an unknown command (clap's
+/// own exit code is 2); `--help` and a command that works exit 0.
+#[test]
+fn parse_errors_exit_with_one_like_go() {
+    let run = |args: &[&str]| geth().args(args).output().unwrap();
+    for (args, text) in [
+        (&["--no-such-flag", "version"][..], "no-such-flag"),
+        (&["--networkid", "abc", "version"][..], "networkid"),
+        (&["--networkid"][..], "networkid"),
+        (&["nosuchcommand"][..], "nosuchcommand"),
+    ] {
+        let o = run(args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(String::from_utf8_lossy(&o.stderr).contains(text), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+    // repeated flags are not an error, whatever follows
+    let o = run(&["--allow-insecure-unlock", "--allow-insecure-unlock", "--networkid", "5", "--networkid", "7", "version"]);
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(run(&["--help"]).status.code(), Some(0));
+}

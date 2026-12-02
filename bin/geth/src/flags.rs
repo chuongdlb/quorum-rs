@@ -5,7 +5,7 @@
 use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser, Debug, Default)]
-#[command(name = "geth", about = "GoQuorum command line interface (Rust port)", disable_version_flag = true)]
+#[command(name = "geth", about = "GoQuorum command line interface (Rust port)", disable_version_flag = true, args_override_self = true)]
 pub struct Cli {
     #[command(flatten)]
     pub flags: Flags,
