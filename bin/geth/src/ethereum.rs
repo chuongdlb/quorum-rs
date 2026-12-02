@@ -568,8 +568,11 @@ impl Lifecycle for Ethereum {
             return Ok(());
         }
         *closed = true;
-        self.miner.close();
         self.tx_pool.stop();
+        // Go `s.miner.Stop()` (which also stops the istanbul engine); the worker threads are
+        // joined before the chain is stopped, as the process does not outlive them in Go
+        self.miner.stop();
+        self.miner.close();
         self.blockchain.stop();
         let _ = self.consensus.engine.close();
         self.node.close_database(&self.chain_db)?;

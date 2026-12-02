@@ -255,6 +255,8 @@ pub fn geth(f: &Flags) -> i32 {
             fatal(format!("Failed to start mining: {e}"));
         }
     }
+    // checks quorum features that depend on the ethereum service
+    quorum_validate_eth_service(&eth, cfg.eth.raft_mode);
     // wait for SIGINT / SIGTERM
     wait_for_signal(sigfd);
     log::info!("Got interrupt, shutting down...");
@@ -266,6 +268,39 @@ pub fn geth(f: &Flags) -> i32 {
         }
     };
     code
+}
+
+/// Go `quorumValidateEthService`: checks quorum features that depend on the ethereum service.
+fn quorum_validate_eth_service(eth: &Ethereum, is_raft: bool) {
+    // quorumValidateConsensus: the node is killed if no consensus was configured
+    let cc = eth.blockchain.config();
+    let mut transition_algorithm_on_block_zero = false;
+    cc.get_transition_value(&quorum_common::U256::ZERO, |t| {
+        transition_algorithm_on_block_zero = t.algorithm.eq_ignore_ascii_case("ibft") || t.algorithm.eq_ignore_ascii_case("qbft");
+    });
+    if !transition_algorithm_on_block_zero && !is_raft && cc.istanbul.is_none() && cc.ibft.is_none() && cc.qbft.is_none() && cc.clique.is_none() {
+        fatal("Consensus not specified. Exiting!!");
+    }
+    // quorumValidatePrivacyEnhancements
+    let mut privacy_enhancements_block = cc.privacy_enhancements_block;
+    for t in &cc.transitions {
+        if t.privacy_precompile_enabled.is_some() {
+            // Go dereferences `*transition.PrivacyEnhancementsEnabled` here: a nil pointer panics
+            // (reachable from the genesis file of the node)
+            let enabled = t.privacy_enhancements_enabled.expect("panic: runtime error: invalid memory address or nil pointer dereference");
+            if enabled {
+                privacy_enhancements_block = t.block;
+                break;
+            }
+        }
+    }
+    if let Some(b) = privacy_enhancements_block {
+        log::info!("Privacy enhancements is configured to be enabled from block  height={}", b);
+        let supported = quorum_private::p().map_or(false, |p| p.has_feature(quorum_private::engine::PRIVACY_ENHANCEMENTS));
+        if !supported {
+            fatal("Cannot start quorum with privacy enhancements enabled while the transaction manager does not support it");
+        }
+    }
 }
 
 /// The flags that are parsed (so that command lines and configs of the Go node are accepted)
