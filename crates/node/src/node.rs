@@ -690,7 +690,12 @@ impl Node {
         self.me.upgrade()
     }
 
-    pub(crate) fn runtime_handle(&self) -> tokio::runtime::Handle {
+    /// The handle of the node's own tokio runtime. [`Node::start`] and [`Node::close`] are
+    /// blocking calls that drive it; they must not be called from inside another tokio
+    /// runtime (a `#[tokio::test]`, an async `main`, an RPC handler): use
+    /// `tokio::task::spawn_blocking` or a plain thread for them there. Services that need to
+    /// spawn tasks use this handle.
+    pub fn runtime_handle(&self) -> tokio::runtime::Handle {
         self.handle.clone()
     }
 }

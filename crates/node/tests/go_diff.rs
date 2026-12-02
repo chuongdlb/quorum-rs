@@ -121,7 +121,11 @@ fn rust_config(datadir: &str, http: u16, p2p: u16) -> Config {
 }
 
 fn post(port: u16, body: &str) -> String {
-    let r = block(http_request("POST", &format!("http://127.0.0.1:{}/", port), &[("content-type", "application/json")], body.as_bytes())).unwrap();
+    post_to(port, "/", body)
+}
+
+fn post_to(port: u16, path: &str, body: &str) -> String {
+    let r = block(http_request("POST", &format!("http://127.0.0.1:{}{}", port, path), &[("content-type", "application/json")], body.as_bytes())).unwrap();
     String::from_utf8(r.body).unwrap()
 }
 
@@ -155,17 +159,24 @@ struct Pair {
 
 impl Pair {
     fn start() -> Pair {
+        Pair::start_with(&[], |_| {})
+    }
+
+    /// `go_flags` are extra geth flags, `tweak` applies the same settings to the Rust config.
+    fn start_with(go_flags: &[&str], tweak: impl FnOnce(&mut Config)) -> Pair {
         let (t1, go_dir) = unpack("D10-keystore-txjournal");
         let (t2, rs_dir) = unpack("D10-keystore-txjournal");
-        let go = GoNode::start(&go_dir, &[]);
+        let go = GoNode::start(&go_dir, go_flags);
         let (rs_http, rs_p2p) = (free_port(), free_port());
         // Same version and identifier strings as the Go node reports, so the node names compare.
-        let cv = call(go.http, "web3_clientVersion", "[]");
+        let prefix = go_flags.iter().position(|f| *f == "--http.rpcprefix").map(|i| go_flags[i + 1]).unwrap_or("/");
+        let cv = post_to(go.http, prefix, r#"{"jsonrpc":"2.0","id":1,"method":"web3_clientVersion","params":[]}"#);
         let v: serde_json::Value = serde_json::from_str(&cv).unwrap();
         let name = v["result"].as_str().unwrap().to_string();
         let parts: Vec<&str> = name.split('/').collect();
         let mut cfg = rust_config(&rs_dir, rs_http, rs_p2p);
         cfg.version = parts[1].trim_start_matches('v').to_string();
+        tweak(&mut cfg);
         let rs = Node::new(&cfg).expect("rust node");
         rs.start().expect("start rust node");
         Pair { go, rs, rs_http, rs_p2p, go_dir, rs_dir, _t1: t1, _t2: t2 }
@@ -308,10 +319,7 @@ fn http_and_ws_behaviour_matches_go() {
         let (g, r) = (run(p.go.http), run(p.rs_http));
         let (g, r) = match (g, r) {
             (Ok(g), Ok(r)) => (g, r),
-            (g, r) => {
-                assert_eq!(g.is_ok(), r.is_ok(), "case {} {} {}: transport outcome differs ({:?} vs {:?})", i, m, path, g.as_ref().err(), r.as_ref().err());
-                continue;
-            }
+            (g, r) => panic!("case {} {} {}: no HTTP response (go: {:?}, rust: {:?})", i, m, path, g.as_ref().err(), r.as_ref().err()),
         };
         assert_eq!(g.status, r.status, "case {} {} {} {:?}: status", i, m, path, hdrs);
         for k in ["content-type", "access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers", "content-encoding", "allow", "vary"] {
@@ -423,4 +431,72 @@ fn static_nodes_of_go_datadir_are_read() {
     // A node named otherwise looks in its instance directory instead
     cfg.name = "other".into();
     assert!(cfg.static_nodes().is_empty());
+}
+
+/// The same differential with CORS origins, virtual hosts, WebSocket origins and path prefixes
+/// configured on both nodes (so allowed-origin echo, preflight headers and rejections are
+/// actually compared, not empty against empty).
+#[test]
+fn cors_vhosts_ws_origins_and_prefixes_match_go() {
+    if no_go_oracle() {
+        return;
+    }
+    let p = Pair::start_with(
+        &["--http.corsdomain", "http://allowed.com,test.com", "--http.vhosts", "good.host,localhost", "--ws.origins", "http://allowed.com,https://other.org:8443", "--http.rpcprefix", "/pfx", "--ws.rpcprefix", "/wsp"],
+        |c| {
+            c.http_cors = vec!["http://allowed.com".into(), "test.com".into()];
+            c.http_virtual_hosts = vec!["good.host".into(), "localhost".into()];
+            c.ws_origins = vec!["http://allowed.com".into(), "https://other.org:8443".into()];
+            c.http_path_prefix = "/pfx".into();
+            c.ws_path_prefix = "/wsp".into();
+        },
+    );
+    let body = br#"{"jsonrpc":"2.0","id":1,"method":"rpc_modules","params":[]}"#.to_vec();
+    let json = ("content-type", "application/json");
+    let mut cases: Vec<(&str, &str, Vec<(&str, &str)>, Vec<u8>)> = vec![];
+    for path in ["/", "/pfx", "/pfx/x", "/pfx?a=1", "/wsp", "/other"] {
+        cases.push(("POST", path, vec![json], body.clone()));
+        cases.push(("GET", path, vec![], vec![]));
+    }
+    for origin in ["http://allowed.com", "test.com", "http://test.com", "http://evil.com", "", "null"] {
+        let mut h = vec![json];
+        if !origin.is_empty() {
+            h.push(("origin", origin));
+        }
+        cases.push(("POST", "/pfx", h, body.clone()));
+        cases.push(("OPTIONS", "/pfx", vec![("origin", origin), ("access-control-request-method", "POST"), ("access-control-request-headers", "content-type,x-custom")], vec![]));
+    }
+    for host in ["good.host", "good.host:8545", "localhost", "evil.host", "bad.host:1", "127.0.0.1", "[::1]", "GOOD.HOST"] {
+        cases.push(("POST", "/pfx", vec![json, ("host", host)], body.clone()));
+    }
+    let (mut echoed, mut forbidden, mut not_found, mut ok) = (0, 0, 0, 0);
+    for (i, (m, path, hdrs, body)) in cases.iter().enumerate() {
+        let run = |port: u16| block(http_request(m, &format!("http://127.0.0.1:{}{}", port, path), hdrs, body));
+        let (g, r) = (run(p.go.http).expect("go response"), run(p.rs_http).expect("rust response"));
+        echoed += (g.header("access-control-allow-origin") != "") as u32;
+        forbidden += (g.status == 403) as u32;
+        not_found += (g.status == 404) as u32;
+        ok += (g.status == 200) as u32;
+        assert_eq!(g.status, r.status, "case {} {} {} {:?}: status", i, m, path, hdrs);
+        for k in ["content-type", "access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers", "access-control-max-age", "access-control-allow-credentials", "access-control-expose-headers", "vary", "allow"] {
+            assert_eq!(g.header(k), r.header(k), "case {} {} {} {:?}: header {}", i, m, path, hdrs, k);
+        }
+        assert_eq!(g.body, r.body, "case {} {} {} {:?}: body", i, m, path, hdrs);
+    }
+    // the comparison above must have seen the interesting outcomes, not only empty answers
+    assert!(echoed > 0 && forbidden > 0 && not_found > 0 && ok > 0, "vacuous: echoed={} 403={} 404={} 200={}", echoed, forbidden, not_found, ok);
+    // WebSocket: allowed origins, rejected origins, and the prefixes
+    let (mut compared, mut accepted) = (0, 0);
+    for path in ["/wsp", "/wsp/x", "/", "/pfx"] {
+        for origin in ["", "http://allowed.com", "https://other.org:8443", "https://other.org", "http://evil.com", "http://127.0.0.1", "null"] {
+            let g = block(ws_request(&format!("ws://127.0.0.1:{}{}", p.go.http, path), origin)).is_ok();
+            let r = block(ws_request(&format!("ws://127.0.0.1:{}{}", p.rs_http, path), origin)).is_ok();
+            assert_eq!(g, r, "ws {} origin {:?}: go accepts={} rust accepts={}", path, origin, g, r);
+            compared += 1;
+            accepted += g as u32;
+        }
+    }
+    assert_eq!(compared, 28);
+    assert!(accepted > 0 && accepted < compared, "vacuous ws origin comparison: accepted {}/{}", accepted, compared);
+    drop(p);
 }

@@ -1969,6 +1969,7 @@ dependencies = [
  "quorum-rlp",
  "quorum-rpc",
  "quorum-state",
+ "quorum-trie",
  "quorum-types",
  "serde",
  "serde_json",

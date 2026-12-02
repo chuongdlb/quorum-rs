@@ -139,9 +139,15 @@ pub async fn http_request(method: &str, url: &str, headers: &[(&str, &str)], bod
     // it closed the connection.
     let mut msg = req.into_bytes();
     msg.extend_from_slice(body);
-    s.write_all(&msg).await?;
+    // A server may answer and close before the whole (oversized) body is written; the response
+    // is still read in that case.
+    let write_res = s.write_all(&msg).await;
     let mut raw = vec![];
-    s.read_to_end(&mut raw).await?;
+    let read_res = s.read_to_end(&mut raw).await;
+    if raw.is_empty() {
+        write_res?;
+        read_res?;
+    }
     let split = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("response head");
     let head = String::from_utf8_lossy(&raw[..split]).into_owned();
     let mut lines = head.lines();
