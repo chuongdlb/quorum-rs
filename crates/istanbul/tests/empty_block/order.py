@@ -29,6 +29,7 @@ ORD = os.path.join(eb.WORK, "order")
 CHAIN = os.path.join(ORD, "chain")
 RLP = os.path.join(ORD, "rlp")
 os.makedirs(ORD, exist_ok=True)
+MUTANT = os.environ.get("ORDER_MUTANT", "")   # letters for the private mutant build (Rust nodes only)
 HEIGHTS = [0, 5, 400, 1023, 1024, 1025, 1500, 2047, 2048, 2049, 2100]
 
 
@@ -75,6 +76,7 @@ def mk(kind, name, workdir, idx=3, genesis=None, peers=None):
     os.makedirs(workdir, exist_ok=True)
     n = lib.Node(impl(kind), idx, workdir, genesis or os.path.join(ORD, "genesis.json"), "qbft", validator=True, name=name)
     n.s.static_peers = peers or []
+    n.s.extra_env = {"QUORUM_MUTANT": MUTANT} if (MUTANT and kind == "r") else {}
     return n
 
 

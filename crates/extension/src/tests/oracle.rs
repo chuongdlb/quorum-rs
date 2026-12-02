@@ -46,11 +46,13 @@ fn oracle_bin() -> &'static Path {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/oracle");
-        let out = std::env::temp_dir().join(format!("extension-go-oracle-{}", std::process::id()));
+        // one binary per machine, replaced atomically by every process that builds it (no per-process leftovers)
+        let out = std::env::temp_dir().join("extension-go-oracle-bin");
+        let tmp_out = std::env::temp_dir().join(format!("extension-go-oracle-{}.tmp", std::process::id()));
         let path = format!("{}:{}", GO_BIN_DIR, std::env::var("PATH").unwrap_or_default());
         let st = Command::new("go")
             .args(["build", "-o"])
-            .arg(&out)
+            .arg(&tmp_out)
             .arg(".")
             .current_dir(&src)
             .env("PATH", path)
@@ -60,6 +62,7 @@ fn oracle_bin() -> &'static Path {
             .output()
             .expect("go toolchain not found");
         assert!(st.status.success(), "building the Go oracle failed:\n{}", String::from_utf8_lossy(&st.stderr));
+        std::fs::rename(&tmp_out, &out).expect("installing the Go oracle binary");
         out
     })
 }

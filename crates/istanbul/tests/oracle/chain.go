@@ -95,6 +95,7 @@ func openChain(datadir, chaindata, ancient string) *opened {
 	}
 	cfg := ethconfig.Defaults
 	engine := ethconfig.CreateConsensusEngine(stack, cc, &cfg, nil, false, db)
+	os.RemoveAll(tmp) // the node key is read; nothing else lives in the scratch directory
 	sb, ok := engine.(*istanbulBackend.Backend)
 	if !ok {
 		must(fmt.Errorf("engine is %T, not an istanbul backend", engine))

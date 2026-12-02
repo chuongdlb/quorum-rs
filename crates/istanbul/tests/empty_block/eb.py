@@ -486,7 +486,7 @@ def tail_has(path, offset, needle):
         return needle in f.read()
 
 
-def run_down(net, victim, blocks, with_tx, stall_s, back=None, back_after=4, tx_for=0, tx_every=3.0, back_when="rc", back_delay=3.0):
+def run_down(net, victim, blocks, with_tx, stall_s, back=None, back_after=4, tx_for=0, tx_every=3.0, back_when="rc", back_delay=3.0, restart_all=False):
     """The deployment state with no spare validator: validator `victim` is stopped (SIGINT) after block 2 and
     stays down for `blocks` blocks (every fourth of them is its turn and needs a round change among the
     remaining three). With `with_tx` one transaction every 3 s keeps blocks non-empty. With `back` ('g' or 'r') the
@@ -497,6 +497,28 @@ def run_down(net, victim, blocks, with_tx, stall_s, back=None, back_after=4, tx_
     net.observe()
     if not net.wait_head(2, 15 * net.empty + 60):
         raise lib.HarnessFail("no block 2")
+    if restart_all:
+        # every node restarted once (a deployment where all pods have been restarted): stored snapshots are loaded
+        for n in net.nodes:
+            n.stop(kill=False, grace=30)
+        errs = []
+
+        def up(n):
+            try:
+                n.start()
+            except Exception as e:  # noqa: BLE001
+                errs.append(repr(e))
+        ths = [threading.Thread(target=up, args=(n,)) for n in net.nodes]
+        for t in ths:
+            t.start()
+        for t in ths:
+            t.join()
+        if errs:
+            raise lib.HarnessFail("restart of all nodes: " + "; ".join(errs))
+        net.note(f"all nodes restarted at head {net.head()}")
+        h_r = net.head()
+        if not net.wait_head(h_r + 2, 12 * net.empty + 180):
+            raise lib.HarnessFail("chain did not continue after the restart of all nodes")
     stop_tx = threading.Event()
     info = {"victim": victim, "victim_kind": net.kinds[victim], "with_tx": with_tx, "stalled": False, "tx_for": tx_for, "tx_every": tx_every}
 
@@ -642,7 +664,7 @@ def run_net(args):
         elif args.scenario == "kill":
             info = run_kill(net, args.victim, args.at)
         elif args.scenario == "down":
-            info = run_down(net, args.victim_idx, args.blocks, args.tx, args.stall, args.back, args.back_after, args.tx_for, args.tx_every, args.back_when, args.back_delay)
+            info = run_down(net, args.victim_idx, args.blocks, args.tx, args.stall, args.back, args.back_after, args.tx_for, args.tx_every, args.back_when, args.back_delay, args.restart_all)
         elif args.scenario == "swap":
             steps = steps_for(args.period, args.empty)[:args.steps or 2]
             info = run_swap(net, steps, args.swap_node, args.swap_to, args.at, args.swap_head, args.tail_heads)
@@ -806,6 +828,14 @@ def audit(paths):
     for r in load(paths):
         rc = [x["n"] for x in r["rows"] if x["n"] > 2 and x["round"]]
         fut = {i: len(l["future"]) for i, l in r["logs"].items() if l["future"]}
+        if r.get("with_tx") and r.get("tx_for") and rows:
+            dh = [x for x in r["rows"] if x["n"] == r.get("down_head")]
+            if dh:
+                first = rows[0]
+                gap = first["seen"] - dh[0]["seen"]
+                print(f"   first block after the stop: {gap:.1f} s after the previous one, round {first['round']} "
+                      f"(transactions every {r.get('tx_every')} s for {r.get('tx_for')} s, then silence): "
+                      + ("HELD while transactions kept arriving" if gap > r["tx_for"] * 0.6 else "round change did NOT wait for the transactions to stop"))
         odd = {k: v for k, v in r["warnings"].items() if not any(n in k for n in NOISE)}
         print(f"{r['tag']:<22} {r['net']} blocks={len(r['rows']) - 1} round-changes-after-2={rc} future-preprepare={fut} agree={r['agree']}")
         for k, v in sorted(odd.items()):
@@ -868,6 +898,11 @@ def down_report(paths):
             print(f"   validator back as {r['back_kind']} at head {r['back_head']} (start took {r['back_start_took']} s)")
             later = [x for x in r["rows"] if x["n"] > r["back_head"]]
             print("   proposers after the return:", [x["proposer"] for x in later])
+            v = r.get("victim")
+            mine = [x for x in later if x["proposer"] == v]
+            print(f"   after the return: {len(later)} blocks, round>0 in {sum(1 for x in later if x['round'])}, "
+                  f"sealed by the returned validator n{v}: {len(mine)} (round 0: {sum(1 for x in mine if not x['round'])}), "
+                  f"invalid PREPARE digest errors: {sum(n for k, n in r['warnings'].items() if 'invalid PREPARE message digest' in k)}")
         odd = {k: v for k, v in r["warnings"].items() if any(w in k for w in ("justification", "digest", "invalid"))}
         for k, v in sorted(odd.items()):
             print(f"   x{v} {k[:160]}")
@@ -920,6 +955,7 @@ def main():
     r.add_argument("--tx", action="store_true", help="down scenario: one transaction every 3 s")
     r.add_argument("--stall", type=int, default=240, help="down scenario: seconds without a block that count as a wedge")
     r.add_argument("--back", default=None, help="down scenario: restart the validator as g or r in the middle of a round change")
+    r.add_argument("--restart-all", action="store_true", dest="restart_all", help="down scenario: restart every node once before the victim is stopped")
     r.add_argument("--back-when", default="rc", choices=["rc", "own", "other"], dest="back_when",
                    help="down scenario: restart during a round change, during round 0 of the victim's own turn, or on another validator's turn")
     r.add_argument("--back-delay", type=float, default=3.0, dest="back_delay", help="seconds after the head for own/other")

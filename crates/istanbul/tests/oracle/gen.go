@@ -113,6 +113,7 @@ func mkNode(key *ecdsa.PrivateKey, ccJSON []byte) (*istanbulBackend.Backend, eth
 	cfg := ethconfig.Defaults
 	db := rawdb.NewMemoryDatabase()
 	eng := ethconfig.CreateConsensusEngine(stack, &cc, &cfg, nil, false, db)
+	os.RemoveAll(tmp) // the node key is read; nothing else lives in the scratch directory
 	sb, ok := eng.(*istanbulBackend.Backend)
 	if !ok {
 		must(fmt.Errorf("not an istanbul engine"))

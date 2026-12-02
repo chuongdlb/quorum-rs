@@ -974,11 +974,12 @@ fn net_time_decisions_match_go() {
             let now0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
             let times: Vec<u64> = vec![0, 1, 2, 3, 5, 6, 7, 100, now0 - 3, now0 - 1, now0, now0 + 1, now0 + 2, now0 + 5, now0 + 40];
             let mut checked = 0;
-            for t in times {
+            // empty children (the EmptyBlockPeriod rule applies) and children with transactions (it does not)
+            for (t, ntx) in times.iter().flat_map(|t| [(*t, 0usize), (*t, 2usize)]) {
                 // retry when the second ticked between the two samples
                 let mut ok = false;
                 for _ in 0..4 {
-                    let go = net.hub.go_op(serde_json::json!({"node": 0, "op": "verify", "number": 0, "time": t}));
+                    let go = net.hub.go_op(serde_json::json!({"node": 0, "op": "verify", "number": 0, "time": t, "txs": ntx}));
                     let mut header = quorum_types::Header {
                         parent_hash: genesis.hash(),
                         number: U256::from(1u64),
@@ -990,7 +991,10 @@ fn net_time_decisions_match_go() {
                     rust.backend.prepare(&*rust.chain, &mut header).unwrap();
                     header.time = t;
                     let hres = rust.backend.verify_header(&*rust.chain, &header, false).err().map(|e| e.to_string());
-                    let block = Block::new(&header, &[], &[], &[], &mut quorum_trie::StackTrie::new(None));
+                    let txs: Vec<Arc<quorum_types::Transaction>> = (0..ntx)
+                        .map(|i| Arc::new(quorum_types::Transaction::new_transaction(i as u64, Address([1; 20]), U256::ZERO, 21000, U256::ZERO, Vec::new())))
+                        .collect();
+                    let block = Block::new(&header, &txs, &[], &[], &mut quorum_trie::StackTrie::new(None));
                     let (d, pres) = crate::backend::Backend::verify(&*rust.backend, &(Arc::new(block) as crate::types::Proposal));
                     let pres = pres.err().map(|e| e.to_string());
                     let now_go = go["now"].as_i64().unwrap() / 1_000_000_000;
@@ -1000,8 +1004,8 @@ fn net_time_decisions_match_go() {
                     }
                     let (gh, gp) = (go["header_err"].as_str().map(String::from), go["proposal_err"].as_str().map(String::from));
                     let gd = Duration::from_nanos(go["proposal_ns"].as_i64().unwrap().max(0) as u64);
-                    assert_eq!(hres, gh, "VerifyHeader of a child with time {t} (now {now_rs}), qbft={genesis_qbft}");
-                    assert_eq!(pres, gp, "Verify of a child with time {t} (now {now_rs}), qbft={genesis_qbft}");
+                    assert_eq!(hres, gh, "VerifyHeader of a child with time {t} and {ntx} txs (now {now_rs}), qbft={genesis_qbft}");
+                    assert_eq!(pres, gp, "Verify of a child with time {t} and {ntx} txs (now {now_rs}), qbft={genesis_qbft}");
                     let diff = if gd > d { gd - d } else { d - gd };
                     assert!(diff <= Duration::from_millis(1100), "future duration {gd:?} vs {d:?} at time {t}");
                     ok = true;
@@ -1010,7 +1014,7 @@ fn net_time_decisions_match_go() {
                 }
                 assert!(ok, "second boundary kept interfering at time {t}");
             }
-            assert!(checked >= 15);
+            assert!(checked >= 30);
             net.shutdown();
         }
     });

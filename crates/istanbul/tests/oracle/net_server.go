@@ -117,6 +117,7 @@ type netReq struct {
 	Addr    string   `json:"addr"`
 	Auth    bool     `json:"auth"`
 	Number  uint64   `json:"number"`
+	Txs     int      `json:"txs"`
 }
 
 type netOut struct {
@@ -303,6 +304,7 @@ func netServer(a []string) {
 				cfg.Istanbul.Client = caller
 				db := rawdb.NewMemoryDatabase()
 				eng := ethconfig.CreateConsensusEngine(stack, genesis.Config, &cfg, nil, false, db)
+				os.RemoveAll(tmp) // the node key is read; nothing else lives in the scratch directory
 				sb := eng.(*istanbulBackend.Backend)
 				genesis.MustCommit(db)
 				chain, err := core.NewBlockChain(db, nil, genesis.Config, sb, vm.Config{}, nil, nil, nil)
@@ -376,7 +378,11 @@ func netServer(a []string) {
 				st, _, err := n.chain.StateAt(parent.Root())
 				must(err)
 				_ = st
-				block := types.NewBlock(header, nil, nil, nil, new(trie.Trie))
+				var txs []*types.Transaction
+				for i := 0; i < req.Txs; i++ {
+					txs = append(txs, types.NewTransaction(uint64(i), common.Address{1}, big.NewInt(0), 21000, big.NewInt(0), nil))
+				}
+				block := types.NewBlock(header, txs, nil, nil, new(trie.Trie))
 				d, err := n.sb.Verify(block)
 				reply["proposal_ns"] = int64(d)
 				if err != nil {
