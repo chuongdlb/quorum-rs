@@ -230,11 +230,10 @@ fn go_dumpconfig_loads() {
 }
 
 /// The write paths of the API (sendTransaction, signing, filters, txpool, resend) answer like Go
-/// on a copy of D2. The only methods that differ are the ones that need the miner's pending block
-/// (`pending` tag, no-gas estimation), which this port has no miner for (a listed gap): the
-/// expected list below must not grow.
+/// on a copy of D2, including the methods that need the miner's pending block (`pending` tag,
+/// no-gas estimation): the allow-list of differing methods is empty.
 #[test]
-fn write_paths_match_go_except_pending() {
+fn write_paths_match_go() {
     if skipped("write paths vs Go") {
         return;
     }
@@ -245,5 +244,5 @@ fn write_paths_match_go_except_pending() {
     let last = stdout.lines().last().unwrap_or("");
     let v: serde_json::Value = serde_json::from_str(last).unwrap_or_else(|e| panic!("{e}: {stdout}"));
     assert_eq!(v["compared"], 56, "{last}");
-    assert_eq!(v["diffs"], serde_json::json!(["eth_call", "eth_createAccessList", "eth_estimateGas", "eth_fillTransaction", "eth_getBalance", "eth_getBlockByNumber"]), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(v["diffs"], serde_json::json!([]), "{}", String::from_utf8_lossy(&out.stderr));
 }

@@ -210,6 +210,17 @@ impl PendingProvider for MinerPending {
     }
 }
 
+/// `runtime.Version()` of the Go toolchain the reference node (`quorum-rs-toolchain`) is built with.
+const GO_RUNTIME_VERSION: &str = "go1.20.14";
+
+/// `runtime.GOOS`
+fn go_os() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        o => o,
+    }
+}
+
 /// Go `makeExtraData`.
 fn make_extra_data(extra: &[u8], is_quorum: bool) -> Vec<u8> {
     let mut extra = extra.to_vec();
@@ -221,8 +232,11 @@ fn make_extra_data(extra: &[u8], is_quorum: bool) -> Vec<u8> {
             use quorum_rlp::Encodable;
             (version as u64).rlp_append(o);
             "geth".rlp_append(o);
-            format!("rustc{}", env!("CARGO_PKG_VERSION")).rlp_append(o);
-            std::env::consts::OS.rlp_append(o);
+            // `runtime.Version()` and `runtime.GOOS`: this port reports the Go runtime of the
+            // GoQuorum release it is compatible with (the extra data of a locally sealed block
+            // is the only place it shows) and the Go name of the operating system
+            GO_RUNTIME_VERSION.rlp_append(o);
+            go_os().rlp_append(o);
         });
         extra = out;
     }

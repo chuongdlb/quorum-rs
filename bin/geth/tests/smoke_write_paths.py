@@ -65,6 +65,10 @@ a = run(GO + "/geth", "go"); b = run(sys.argv[1] + "/geth", "rs")
 bad = 0
 import re
 def norm(x):
+    if x[0] == "eth_getBlockByNumber" and x[1][:1] == ["pending"] and isinstance(x[2].get("result"), dict):
+        # the pending block is made of the wall clock time of the node's start (the two nodes
+        # of the comparison are started seconds apart): its timestamp is the only difference
+        x = [x[0], x[1], {**x[2], "result": {**x[2]["result"], "timestamp": "T"}}]
     t = json.dumps(x, sort_keys=True)
     t = re.sub(r"smoke-(go|rs)", "smoke-X", t)
     ids = {}
@@ -73,6 +77,6 @@ def norm(x):
 for x, y in zip(a, b):
     if norm(x) != norm(y):
         bad += 1
-        print("DIFF", x[0], json.dumps(x[1])[:100], "go", json.dumps(x[2])[:300], "rust", json.dumps(y[2])[:300], file=sys.stderr)
+        print("DIFF", x[0], json.dumps(x[1])[:100], "go", json.dumps(x[2])[:3000], "rust", json.dumps(y[2])[:3000], file=sys.stderr)
 shutil.rmtree(WORK, ignore_errors=True)
 print(json.dumps({"compared": len(a), "diffs": sorted({x[0] for x, y in zip(a, b) if norm(x) != norm(y)})}))
