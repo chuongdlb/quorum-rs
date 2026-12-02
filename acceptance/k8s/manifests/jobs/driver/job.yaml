@@ -17,6 +17,7 @@ spec:
       containers:
       - name: driver
         image: kbench-bench
+        imagePullPolicy: IfNotPresent
         command: ["python3", "/opt/kbench/driver.py"]
         env:
         - {name: HUB_URL, value: "http://hub:9200"}

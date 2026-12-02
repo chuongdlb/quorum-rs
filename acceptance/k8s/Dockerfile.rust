@@ -1,19 +1,22 @@
 # syntax=docker/dockerfile:1
-# Rust candidate image (audit 5, AKS footprint mode, CRITERIA §3.5).
+# Rust node image (quorum-rs `geth`), for the owner's registry and AKS, and for the acceptance
+# test network.
 #
-# Context: a clean `git archive <commit>` of quorum-rs (never the shared working tree), e.g.
-#   git -C quorum-rs archive c9ce3cd | tar -x -C CTX
-#   docker build --platform linux/amd64 -f acceptance/k8s/Dockerfile.rust \
-#     --build-arg COMMIT=c9ce3cd -t quorum-rs:c9ce3cd CTX
-# Builds the release profile of the workspace exactly as on macOS (Cargo.toml [profile.release]),
-# binaries `geth`, `evm`, and `bootnode` when the workspace has bin/bootnode.
-# Base images are pinned by digest; the runtime user is non-root (uid 10001); nothing secret
-# is copied in (keys, genesis and config are mounted at run time).
+# Context: a clean `git archive <commit>` of quorum-rs (never a working tree); build-images.sh
+# prepares it. Builds the workspace's release profile with `--locked`: `geth`, and `bootnode`
+# when the workspace has bin/bootnode.
+# Runtime stage: debian slim, CA certificates, the stripped binaries (debug info removed, symbols
+# kept for backtraces), a non-root user (uid 10001). There is no source, build cache, test data or
+# key in it; keys, genesis and config are mounted at run time.
+# Platform: the stages build for the target platform (`docker build --platform linux/arm64`
+# builds natively on an arm64 builder, or under emulation, which is slow). For a platform other
+# than linux/amd64, the base images below must be multi-arch index digests; check them with
+# `docker buildx imagetools inspect`, or pass RUST_IMAGE / RUNTIME_IMAGE.
 ARG RUST_IMAGE=rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86
 ARG RUNTIME_IMAGE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
-FROM --platform=linux/amd64 ${RUST_IMAGE} AS builder
-# pcsc-sys (smartcard wallets) links libpcsclite on Linux
+FROM ${RUST_IMAGE} AS builder
+# pcsc-sys (smartcard wallets) needs the pcsclite headers to build
 RUN apt-get update && apt-get install -y --no-install-recommends libpcsclite-dev pkg-config clang \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
@@ -22,22 +25,24 @@ ARG CARGO_BUILD_JOBS=6
 # --locked by default; LOCKED="" only for a commit whose Cargo.lock is stale (recorded in the build log)
 ARG LOCKED=--locked
 ENV CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS} CARGO_TARGET_DIR=/target
-RUN set -eux; pkgs="-p quorum-geth -p quorum-evm"; \
-    if grep -q '"bin/bootnode"' Cargo.toml; then pkgs="$pkgs -p $(sed -n 's/^name = "\(.*\)"/\1/p' bin/bootnode/Cargo.toml | head -1)"; fi; \
+RUN set -eux; pkgs="-p quorum-geth"; bins="geth"; \
+    if grep -q '"bin/bootnode"' Cargo.toml; then pkgs="$pkgs -p $(sed -n 's/^name = "\(.*\)"/\1/p' bin/bootnode/Cargo.toml | head -1)"; bins="$bins bootnode"; fi; \
     echo "cargo build flags: --release ${LOCKED} $pkgs"; cargo build --release ${LOCKED} $pkgs; \
-    mkdir -p /out; cp /target/release/geth /target/release/evm /out/; \
-    if [ -x /target/release/bootnode ]; then cp /target/release/bootnode /out/; fi; \
-    sha256sum /out/*
+    mkdir -p /out; for b in $bins; do cp /target/release/$b /out/; done; \
+    sha256sum /out/*; strip --strip-debug /out/*; echo "stripped:"; sha256sum /out/*; ls -l /out
 
-FROM --platform=linux/amd64 ${RUNTIME_IMAGE}
+FROM ${RUNTIME_IMAGE}
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libpcsclite1 \
-    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/* \
     && useradd --uid 10001 --create-home --home-dir /home/node --shell /usr/sbin/nologin node \
     && mkdir -p /work && chown 10001:10001 /work
 COPY --from=builder /out/ /usr/local/bin/
 USER 10001:10001
 WORKDIR /home/node
-EXPOSE 8545 30303 30303/udp
+EXPOSE 8545 8546 30303 30303/udp 50400
 ENTRYPOINT ["geth"]
 ARG COMMIT=""
-LABEL org.opencontainers.image.title="quorum-rs candidate" org.opencontainers.image.revision="$COMMIT"
+LABEL org.opencontainers.image.title="quorum-rs geth" \
+      org.opencontainers.image.description="Rust port of GoQuorum geth (candidate)" \
+      org.opencontainers.image.revision="$COMMIT" \
+      org.opencontainers.image.version="$COMMIT"

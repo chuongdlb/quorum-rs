@@ -7,7 +7,7 @@
 ARG GO_IMAGE=golang:1.20.14-alpine3.19@sha256:e47f121850f4e276b2b210c56df3fda9191278dd84a3a442bfe0b09934462a8f
 ARG PY_IMAGE=python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
-FROM --platform=linux/amd64 ${GO_IMAGE} AS builder
+FROM ${GO_IMAGE} AS builder
 RUN apk add --no-cache gcc musl-dev linux-headers
 COPY go/go.mod go/go.sum /go-ethereum/
 RUN cd /go-ethereum && go mod download
@@ -18,7 +18,7 @@ RUN cd /go-ethereum && mkdir -p /out \
     && go build -ldflags '-linkmode external -extldflags "-static"' -o /out/bgen ./cmd/zzbgen \
     && go build -ldflags '-linkmode external -extldflags "-static"' -o /out/igen ./cmd/zzigen
 
-FROM --platform=linux/amd64 ${PY_IMAGE}
+FROM ${PY_IMAGE}
 RUN useradd --uid 10001 --create-home --home-dir /home/node --shell /usr/sbin/nologin node \
     && mkdir -p /work /hub && chown 10001:10001 /work /hub
 COPY --from=builder /out/bgen /out/igen /usr/local/bin/

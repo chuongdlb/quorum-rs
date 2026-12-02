@@ -1,0 +1,91 @@
+# Audit 5 (2026-12-02)
+
+Auditor: opus-high subagent. Candidates:
+- c9ce3cd (round-5 start);
+- f6a92aa (c9ce3cd + Cargo.lock fix; first Linux image);
+- ff2a4ac (raft wired at ae75a39, snap syncer a1594d1).
+
+HEAD b09d17c differs from ff2a4ac only in README.md.
+
+Load conditions: the shared Mac ran at a 1-minute load of 80–200 on 12 cores for most of this round. From the Lead's 21:2x instruction on:
+- rows run one at a time;
+- each row's JSON records `loadavg_start` / `loadavg_end`;
+- a timing failure is re-run alone, with its Go/Go control, before any verdict.
+
+## A. Re-judgement
+
+### Compat
+
+| candidate | where | result |
+|---|---|---|
+| c9ce3cd | macOS | 10/11. D4-raft refused at start: raft not wired yet (cmds.rs:423–445 at c9ce3cd). |
+| ff2a4ac | macOS | D4-raft **PASS**: all phases A, B, B', C, C2, D, E. |
+| f6a92aa | Linux containers (`kbench-compat` runner, Linux Go reference and Linux Rust image binaries) | D1, D5, D6 **PASS**. |
+
+### Interop at c9ce3cd (macOS, under load)
+
+| row | result |
+|---|---|
+| I-PRIV, both ways | PASS. `ptm-request-multisets-equal` holds, so L-1 is fixed. |
+| I-MPS, both ways | PASS |
+| I-CLIQUE, both ways | PASS |
+| I-IBFT, both ways | PASS |
+| ctl-I-QBFT-B1 | PASS |
+| I-QBFT-B1, go A / rust B | PASS |
+| I-QBFT-B1, rust A / go B | harness FAIL, see below |
+
+I-QBFT-B1 with Rust as A: a node's RPC closed the connection while the harness collected blocks. Collection was slow: 125–250 s for 227 blocks, at a load of about 180. This is a load symptom, not a judged result. It is re-run alone at ff2a4ac.
+
+Fast-sync row (new, `I-SYNC-FAST`):
+- The source is a sealing Go validator. A static imported source cannot serve the pivot state, because `geth import` keeps only the head states.
+- The evidence check asks the syncer for state at block 1000 and requires it to be absent.
+- Go/Go controls at 21:1x: fast PASS 185 s, snap PASS 169 s, full PASS 87 s.
+- Rust as syncer at c9ce3cd, run at a load of about 180: the state download ran, but then "Pivot became stale, moving" every ~66 s for 15 min and never finished. I stopped it at 932 s.
+- It is re-run alone at ff2a4ac before any verdict.
+
+## B. Raft: is the Rust `addPeer` reordering (bed7ce7) observable to Go members?
+
+How the Go code at 5ffacc482 behaves:
+- `raft/handler.go:795` `addPeer` holds `pm.mu` (write lock) across `p2pServer.AddPeer` and `transport.AddPeer`.
+- `p2pServer.AddPeer` is `dialScheduler.addStatic` (p2p/dial.go:191), a channel send received by the dial loop. The dial loop never takes `pm.mu`.
+- `peerExist` (handler.go:318, read lock) is reached only from `Server.setupConn` (p2p/server.go:982, `checkPeerInRaft`). That is the per-connection handshake goroutine, not the server run loop and not the dial loop.
+- So `addPeer` holding `pm.mu` can delay inbound handshakes at the Go member until it returns. From the source alone, this does not form the cycle "pm.mu in addPeer ↔ p2p loop in peerExist". The hang the agent reports may have another cause; its harness keeps goroutine dumps (`QUORUM_HANG_DUMP_DIR`).
+
+What the Rust change does:
+- The Rust member now records the peer before dialing, and does not hold its handler lock while dialing.
+- This changes only the Rust member's own lock order. Nothing different goes on the wire.
+- A Go member can observe it only through timing: a Rust peer may dial or accept slightly earlier.
+
+On the test harness (`crates/raft/tests/common/cluster.rs`):
+- `assert_no_go_hang` fails a mixed test if any Go member hung, even after the restart. The restart therefore does not hide a hang in the verdict.
+- `QUORUM_CLUSTER_ALL_GO=1` gives the Go-only control.
+- Confound: a "hang" is declared when one `raft_leader` RPC gets no reply within 3 s during the first 5 s. At the load seen this round, a healthy Go member can miss that, so the counter can report false hangs. A hang should be confirmed by the goroutine dump, not by the RPC timeout alone.
+- The measured hang rate, Go-only against mixed, is pending. It needs the cluster tests run alone; see the hand-back.
+
+## C. Linux images and the test network
+
+- `quorum-rs:f6a92aa` builds with `--locked`: no compile errors, 62 warnings. Linux finding 1 (stale Cargo.lock at c9ce3cd) was fixed at f6a92aa.
+- `goquorum-ref:5ffacc482` builds with go1.20.14.
+- Compose validation, with the same images and cgroup readings:
+  - K-W4: Go and Rust export digests are equal.
+  - K-SYNC: digests equal.
+  - K-RPC: digests equal.
+  - K-NET-qbft: functional digest equal on the Go and Rust 4-validator networks.
+- One indicative Linux W4 pair (footprint deferred, not a verdict): CPU 0.535, memory (anon+kernel) 0.571.
+
+## B. Extension: the 2^256 balance divergence (code reading; tests not re-run)
+
+The two implementations behave differently:
+- **Go** decodes an account balance into a `big.Int` with no size limit. `rlp/decode.go:222` `decodeBigInt` rejects only leading zeros. Go therefore applies a share whose balance is ≥ 2^256, commits it, and reads it back.
+- **Rust** rejects such a share, because `set_state` returns false. The recipient's private state stays unchanged.
+
+The consequences:
+- After a hand-made PTM extension payload with such a balance, a Go participant and a Rust participant of the same private contract hold different private states.
+- Public consensus is not affected, because private state roots are not in the block header.
+- A Rust node taking over the volume of a Go node that applied such a share could not decode that account. This is outside the compat datadirs.
+- No EVM execution can produce such a balance, so reaching the divergence needs a malicious extension creator.
+
+Verdict:
+- Correctly recorded as an open, adversarial-only divergence.
+- The pinning test `known_divergence_balance_of_257_bits_or_more` is not vacuous. It runs the Go oracle, asserts that Go applies the share and that Rust refuses it, and skips only under the explicit `QUORUM_NO_GO_ORACLE=1`.
+- It stays a known difference for the "contract extension" readiness row.

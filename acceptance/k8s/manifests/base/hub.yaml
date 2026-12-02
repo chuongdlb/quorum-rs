@@ -26,6 +26,7 @@ spec:
       containers:
       - name: hub
         image: kbench-bench
+        imagePullPolicy: IfNotPresent
         command: ["python3", "/opt/kbench/hub.py"]
         env: [{name: HUB_DATA, value: /hub}]
         ports: [{containerPort: 9200, name: hub}]

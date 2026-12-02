@@ -42,6 +42,7 @@ spec:
       containers:
       - name: node
         image: kbench-go
+        imagePullPolicy: IfNotPresent
         command: ["sh", "/opt/supervisor/supervisor.sh"]
         env: [{name: WORK, value: /work}]
         # identical for Go and Rust; no CPU limit: a CFS quota would shape the CPU time measured
@@ -54,6 +55,7 @@ spec:
         - {name: supervisor, mountPath: /opt/supervisor, readOnly: true}
       - name: meter
         image: kbench-bench
+        imagePullPolicy: IfNotPresent
         command: ["python3", "/opt/kbench/meter.py"]
         env: [{name: WORK, value: /work}, {name: HUB_URL, value: "http://hub:9200"}]
         ports: [{containerPort: 9100, name: meter}]
@@ -113,6 +115,7 @@ spec:
       containers:
       - name: node
         image: kbench-rust
+        imagePullPolicy: IfNotPresent
         command: ["sh", "/opt/supervisor/supervisor.sh"]
         env: [{name: WORK, value: /work}]
         # identical for Go and Rust; no CPU limit: a CFS quota would shape the CPU time measured
@@ -125,6 +128,7 @@ spec:
         - {name: supervisor, mountPath: /opt/supervisor, readOnly: true}
       - name: meter
         image: kbench-bench
+        imagePullPolicy: IfNotPresent
         command: ["python3", "/opt/kbench/meter.py"]
         env: [{name: WORK, value: /work}, {name: HUB_URL, value: "http://hub:9200"}]
         ports: [{containerPort: 9100, name: meter}]
@@ -184,6 +188,7 @@ spec:
       containers:
       - name: node
         image: kbench-go
+        imagePullPolicy: IfNotPresent
         command: ["sh", "/opt/supervisor/supervisor.sh"]
         env: [{name: WORK, value: /work}]
         # identical for Go and Rust; no CPU limit: a CFS quota would shape the CPU time measured
@@ -196,6 +201,7 @@ spec:
         - {name: supervisor, mountPath: /opt/supervisor, readOnly: true}
       - name: meter
         image: kbench-bench
+        imagePullPolicy: IfNotPresent
         command: ["python3", "/opt/kbench/meter.py"]
         env: [{name: WORK, value: /work}, {name: HUB_URL, value: "http://hub:9200"}]
         ports: [{containerPort: 9100, name: meter}]

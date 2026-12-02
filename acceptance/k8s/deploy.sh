@@ -15,6 +15,8 @@
 #
 # Parameters (environment). Required: NAMESPACE, RUST_IMAGE, GO_IMAGE, BENCH_IMAGE (as pushed to
 # the registry the cluster pulls from; build-images.sh writes them to images.env).
+#   PULL_SECRET     name of a docker-registry Secret in NAMESPACE for a private repository
+#                   (created at deploy time with `kubectl create secret docker-registry`; README)
 #   NODE_SELECTOR   label of the dedicated node pool, e.g. agentpool=kbench (default: none)
 #   TOLERATION      taint of that pool to tolerate, KEY=VALUE:EFFECT, e.g. kbench=true:NoSchedule
 #   NODE_CPU        CPU request of every node container, Go and Rust alike (default 2; no limit)
@@ -68,6 +70,8 @@ if E("TOLERATION"):
     key, val = kv.split("=", 1)
     pod.append({"op": "add", "path": "/spec/template/spec/tolerations",
                 "value": [{"key": key, "operator": "Equal", "value": val, "effect": eff}]})
+if E("PULL_SECRET"):
+    pod.append({"op": "add", "path": "/spec/template/spec/imagePullSecrets", "value": [{"name": E("PULL_SECRET")}]})
 for kind in ("StatefulSet", "Deployment", "Job"):
     if pod:
         k["patches"].append({"target": {"kind": kind}, "patch": json.dumps(pod)})

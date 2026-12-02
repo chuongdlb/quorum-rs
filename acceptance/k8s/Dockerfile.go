@@ -12,7 +12,7 @@
 ARG GO_IMAGE=golang:1.20.14-alpine3.19@sha256:e47f121850f4e276b2b210c56df3fda9191278dd84a3a442bfe0b09934462a8f
 ARG RUNTIME_IMAGE=alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
 
-FROM --platform=linux/amd64 ${GO_IMAGE} AS builder
+FROM ${GO_IMAGE} AS builder
 RUN apk add --no-cache gcc musl-dev linux-headers git
 COPY go.mod go.sum /go-ethereum/
 RUN cd /go-ethereum && go mod download
@@ -22,7 +22,7 @@ ARG COMMIT=""
 RUN cd /go-ethereum && go run build/ci.go install -static ./cmd/geth ./cmd/bootnode ./cmd/evm \
     && sha256sum build/bin/*
 
-FROM --platform=linux/amd64 ${RUNTIME_IMAGE}
+FROM ${RUNTIME_IMAGE}
 RUN apk add --no-cache ca-certificates && adduser -D -u 10001 -h /home/node node \
     && mkdir -p /work && chown 10001:10001 /work
 COPY --from=builder /go-ethereum/build/bin/geth /go-ethereum/build/bin/bootnode /go-ethereum/build/bin/evm /usr/local/bin/
@@ -31,4 +31,5 @@ WORKDIR /home/node
 EXPOSE 8545 30303 30303/udp
 ENTRYPOINT ["geth"]
 ARG COMMIT=""
-LABEL org.opencontainers.image.title="goquorum reference" org.opencontainers.image.revision="$COMMIT"
+LABEL org.opencontainers.image.title="goquorum reference (unmodified 5ffacc482 source, go1.20.14)" \
+      org.opencontainers.image.revision="$COMMIT" org.opencontainers.image.version="$COMMIT"

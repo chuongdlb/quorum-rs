@@ -17,6 +17,7 @@ spec:
       containers:
       - name: collector
         image: kbench-bench
+        imagePullPolicy: IfNotPresent
         command: ["python3", "/opt/kbench/collector.py"]
         env:
         - {name: HUB_URL, value: "http://hub:9200"}

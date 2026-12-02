@@ -34,6 +34,57 @@ Build time on the 12-core Mac with an empty cache:
 
 Pass `--cpuset-cpus` through `DOCKER_BUILD_ARGS` when the machine is shared.
 
+## Deploy to AKS (owner's registry)
+
+The owner pushes the images to his own registry, and the cluster pulls from there. Nobody else pushes. The source repository is private, so use a **private** image repository.
+
+1. **Build** from a clean commit, on any linux/amd64 Docker host:
+   ```
+   REGISTRY=docker.io/<account> GOQ=/path/to/goquorum ./build-images.sh <commit> 5ffacc482
+   ```
+   - The Rust image is tagged `$REGISTRY/quorum-rs:<commit>`; the Go image `$REGISTRY/goquorum-ref:5ffacc482`.
+   - The script never pushes. It writes `k8s-build/push.txt`, which holds the push commands, the image ids and sizes, and the OCI revision label of each image.
+   - `TAG` overrides the Rust tag; `latest` is refused.
+2. **Push** (the owner's step): run the `docker push` lines from `push.txt` after `docker login`. Record the registry digests that `push.txt` tells you to print. A deployment may pin `…@sha256:<digest>` instead of the tag (`RUST_IMAGE=…@sha256:…` works with `deploy.sh`).
+3. **Create the namespace and the pull secret.** Supply the credentials at deploy time; they are never written to this repository:
+   ```
+   kubectl create namespace <ns>
+   kubectl label namespace <ns> app.kubernetes.io/part-of=kbench
+   kubectl -n <ns> create secret docker-registry regcred --docker-server=<registry host> \
+     --docker-username=<user> --docker-password=<access token>
+   ```
+   On AKS with ACR, `az aks update --attach-acr <acr>` replaces the secret.
+4. **Apply:**
+   ```
+   export NAMESPACE=<ns> PULL_SECRET=regcred \
+     RUST_IMAGE=$REGISTRY/quorum-rs:<commit> GO_IMAGE=$REGISTRY/goquorum-ref:5ffacc482 BENCH_IMAGE=$REGISTRY/kbench:<hash>
+   ./deploy.sh render   # inspect $OUT/*.yaml first
+   ./deploy.sh up
+   ```
+   - Every container uses `imagePullPolicy: IfNotPresent`, which is safe with immutable commit tags.
+   - The images are set in one place: the kustomize `images:` entries that `deploy.sh` writes from the three variables.
+5. **Check:**
+   - `kubectl -n <ns> get pods` shows every pod Ready.
+   - `WORKLOADS="K-MIX-qbft" PAIRS=1 ./deploy.sh run` runs a mixed Go/Rust network. The driver logs `same_on_all_nodes`, the hash mismatches and the restart check. `./deploy.sh collect` prints PASS/FAIL per arrangement.
+   - `kubectl -n <ns> logs <pod> -c node` shows the node's log.
+6. **Roll back:**
+   - Set `RUST_IMAGE` to the previous commit tag and run `./deploy.sh up` again.
+   - To go back to Go on the same data: the Go reference image reads every datadir the Rust node writes, and the reverse. This is compat phases D and E, run in Linux containers; see STATUS "Deploy readiness" (5). Stop the node, point the pod at the Go image, start it.
+   - `./deploy.sh down` deletes the whole namespace, but only if it carries the label.
+
+The test network here uses `emptyDir` datadirs: they are throwaway, which suits a test. A long-lived deployment needs PersistentVolumeClaims (a `volumeClaimTemplates` entry in place of the `work` emptyDir) so that a restart or an image swap keeps the chain.
+
+### Other platforms
+
+`PLATFORM=linux/arm64 ./build-images.sh …` builds for an ARM node pool. On an amd64 host, Docker Desktop and buildx run the arm64 build under emulation, which is slow; the Rust build takes hours.
+
+One multi-arch tag needs buildx with a registry, because the manifest list only exists in the registry. Run it as the owner's step:
+```
+docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile.rust \
+  --build-arg COMMIT=<commit> -t $REGISTRY/quorum-rs:<commit> --push k8s-build/rust
+```
+The pinned base images must be multi-arch index digests. Check them with `docker buildx imagetools inspect <image>`, or override `RUST_IMAGE`, `RUNTIME_IMAGE`, `GO_IMAGE` and `PY_IMAGE`.
+
 ## Self-contained test network on Kubernetes (`deploy.sh`, `manifests/`)
 
 `deploy.sh up` creates everything in one new namespace and nothing outside it:
