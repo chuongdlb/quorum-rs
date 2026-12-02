@@ -611,16 +611,14 @@ impl Ethereum {
         // Append any APIs exposed explicitly by the consensus engine
         apis.extend(self.consensus.engine.apis(self.blockchain.clone()));
         apis.extend(quorum_ethapi::miner_api::miner_apis(self.clone()));
-        let server = self.node.server();
-        let handle = self.node.runtime_handle();
+        let node = self.node.clone();
         apis.push(quorum_ethapi::net_api(
             Arc::new(move || {
-                let (tx, rx) = std::sync::mpsc::channel();
-                let server = server.clone();
-                handle.spawn(async move {
-                    let _ = tx.send(server.peer_count().await);
-                });
-                rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or(0)
+                // `stack.Server()` is read on every call: `Node::register_protocols` (raft, the
+                // BFT protocol) rebuilds the server after this closure is created, and a server
+                // captured here would be the unstarted one, with no peers
+                let server = node.server();
+                Box::pin(async move { server.peer_count().await })
             }),
             self.config.network_id,
         ));

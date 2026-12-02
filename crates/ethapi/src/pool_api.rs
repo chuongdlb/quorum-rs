@@ -173,16 +173,19 @@ impl PrivateDebugApi {
     }
 }
 
+/// `p2pServer.PeerCount()`: asynchronous, because the p2p server answers on its own run loop.
+pub type PeerCountFn = Arc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = usize> + Send>> + Send + Sync>;
+
 /// `PublicNetAPI` offers network related RPC methods.
 #[derive(Clone)]
 pub struct PublicNetApi {
-    peer_count: Arc<dyn Fn() -> usize + Send + Sync>,
+    peer_count: PeerCountFn,
     network_version: u64,
 }
 
 impl PublicNetApi {
     /// `NewPublicNetAPI`: `peer_count` is `p2pServer.PeerCount()`.
-    pub fn new(peer_count: Arc<dyn Fn() -> usize + Send + Sync>, network_version: u64) -> PublicNetApi {
+    pub fn new(peer_count: PeerCountFn, network_version: u64) -> PublicNetApi {
         PublicNetApi { peer_count, network_version }
     }
 
@@ -190,8 +193,8 @@ impl PublicNetApi {
         Ok(true) // always listening
     }
 
-    pub fn peer_count(&self) -> Result<Uint, ApiError> {
-        Ok(Uint((self.peer_count)()))
+    pub async fn peer_count(&self) -> Result<Uint, ApiError> {
+        Ok(Uint((self.peer_count)().await))
     }
 
     pub fn version(&self) -> Result<String, ApiError> {
@@ -203,7 +206,10 @@ impl PublicNetApi {
         let b = self.clone();
         Service::named("*ethapi.PublicNetAPI")
             .method("listening", move || a.listening())
-            .method("peerCount", move || b.peer_count())
+            .async_method("peerCount", move |_c: quorum_rpc::CallContext| {
+                let b = b.clone();
+                async move { b.peer_count().await }
+            })
             .method("version", move || self.version())
     }
 }

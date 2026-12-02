@@ -62,6 +62,6 @@ pub fn get_apis(backend: Arc<dyn backend::Backend>, filter_timeout: std::time::D
 }
 
 /// The `net` API (Go `NewPublicNetAPI`).
-pub fn net_api(peer_count: Arc<dyn Fn() -> usize + Send + Sync>, network_version: u64) -> Api {
+pub fn net_api(peer_count: pool_api::PeerCountFn, network_version: u64) -> Api {
     api("net", pool_api::PublicNetApi::new(peer_count, network_version).service(), true)
 }
