@@ -59,3 +59,12 @@ impl fmt::Display for Cap {
         write!(f, "{}/{}", self.name, self.version)
     }
 }
+
+/// Wraps an async closure as a [`RunFn`].
+pub fn run_fn<F, Fut>(f: F) -> RunFn
+where
+    F: Fn(Arc<Peer>, Arc<dyn MsgReadWriter>) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = Result<()>> + Send + 'static,
+{
+    Arc::new(move |p, rw| Box::pin(f(p, rw)))
+}

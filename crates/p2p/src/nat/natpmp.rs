@@ -10,17 +10,19 @@ pub(crate) struct Client {
     gateway: IpAddr,
     /// Total time spent retrying; zero selects the default of about 128 seconds.
     timeout: std::time::Duration,
+    /// The gateway's NAT-PMP port (5351; tests use another one).
+    port: u16,
 }
 
 impl Client {
     pub(crate) fn new(gateway: IpAddr) -> Client {
-        Client { gateway, timeout: std::time::Duration::ZERO }
+        Client { gateway, timeout: std::time::Duration::ZERO, port: 5351 }
     }
 
     /// One request/response exchange with exponential backoff (250ms, doubling).
     fn call(&self, msg: &[u8]) -> Result<Vec<u8>, Error> {
         let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| Error(e.to_string()))?;
-        let addr = SocketAddr::new(self.gateway, 5351);
+        let addr = SocketAddr::new(self.gateway, self.port);
         let (deadline, max_tries) = if self.timeout.is_zero() {
             (None, 9)
         } else {
@@ -188,4 +190,53 @@ pub(crate) fn discover_pmp() -> Option<Arc<dyn Interface>> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A mock NAT-PMP gateway on 127.0.0.1 (RFC 6886 wire format) checks the exact request bytes
+    /// the client sends and the response parsing, including the error paths.
+    #[test]
+    fn client_against_mock_gateway() {
+        let gw = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = gw.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            let mut buf = [0u8; 64];
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let (n, from) = gw.recv_from(&mut buf).unwrap();
+                let req = buf[..n].to_vec();
+                seen.push(req.clone());
+                let reply: Vec<u8> = match (req[1], seen.len()) {
+                    (0, _) => vec![0, 128, 0, 0, 0, 0, 0, 1, 203, 0, 113, 7], // external address
+                    (2, 2) => {
+                        // mapping response: version, opcode|0x80, result, epoch, int, ext, lifetime
+                        let mut r = vec![0, 128 + 2, 0, 0, 0, 0, 0, 1];
+                        r.extend_from_slice(&req[4..12]);
+                        r
+                    }
+                    (2, _) => vec![0, 128 + 2, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], // result code 3
+                    _ => unreachable!(),
+                };
+                gw.send_to(&reply, from).unwrap();
+            }
+            seen
+        });
+        let mut c = Client::new(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        c.port = port;
+        assert_eq!(c.get_external_address().unwrap(), Ipv4Addr::new(203, 0, 113, 7));
+        c.add_port_mapping("tcp", 30303, 30304, 3600).unwrap();
+        let e = c.add_port_mapping("tcp", 1, 2, 3).unwrap_err();
+        assert_eq!(e.to_string(), "Non-zero result code 3");
+        assert_eq!(c.add_port_mapping("sctp", 1, 2, 3).unwrap_err().to_string(), "unknown protocol sctp");
+        // a 4th request is never sent for the unknown protocol; unblock the mock
+        let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+        s.send_to(&[0, 0], ("127.0.0.1", port)).unwrap();
+        let seen = h.join().unwrap();
+        assert_eq!(seen[0], vec![0, 0]);
+        // opcode 2 (TCP), reserved, internal port, external port, lifetime
+        assert_eq!(seen[1], vec![0, 2, 0, 0, 0x76, 0x5f, 0x76, 0x60, 0, 0, 0x0e, 0x10]);
+    }
 }

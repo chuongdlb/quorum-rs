@@ -198,3 +198,24 @@ fn handshake_forward_compatibility() {
     derived.ingress_mac.write(b"foo");
     assert_eq!(hex::encode(derived.ingress_mac.sum()), "0c7ec6340062cc46f5e9f1e3cf86f8c8c403c5a0964f5df0ebd34a75ddc86db5");
 }
+
+#[tokio::test]
+async fn snappy_16mib_limit() {
+    let (p1, p2) = create_peers().await;
+    // Sender writes a raw (uncompressed) payload whose snappy header declares 16 MiB + 1 bytes
+    // (varint of 0x1000001); the receiver has snappy enabled and must reject it from the header.
+    p2.set_snappy(false);
+    p1.set_snappy(true);
+    let mut data = vec![0x81, 0x80, 0x80, 0x08]; // varint(0x1000001)
+    data.extend_from_slice(b"junk");
+    p2.write(5, &data).await.unwrap();
+    let e = p1.read().await.unwrap_err();
+    assert_eq!(e.to_string(), "message length >= 16MB");
+    assert!(e.is_plain_message_too_large());
+
+    // Writing more than 16 MiB - 1 of (uncompressed) data fails before anything is sent.
+    p2.set_snappy(false);
+    let big = vec![0u8; (1 << 24) + 1];
+    let e = p2.write(5, &big).await.unwrap_err();
+    assert_eq!(e.to_string(), "message length >= 16MB");
+}

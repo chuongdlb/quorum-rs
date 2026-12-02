@@ -69,6 +69,13 @@ fn io_timeout() -> Error {
     Error::Io("i/o timeout".into())
 }
 
+impl RlpxTransport {
+    /// Go `conn.InitWithSecrets` (used by tests to skip the encryption handshake).
+    pub async fn init_with_secrets(&self, sec: rlpx::Secrets) {
+        self.conn.init_with_secrets(sec).await
+    }
+}
+
 impl MsgReader for RlpxTransport {
     fn read_msg(&self) -> BoxFuture<'_, Result<Msg>> {
         Box::pin(async move {

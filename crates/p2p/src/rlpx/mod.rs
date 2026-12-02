@@ -2,7 +2,7 @@
 //! encryption handshake) on top of tokio streams.
 
 use aes::cipher::{BlockEncrypt, KeyInit, KeyIvInit, StreamCipher};
-use aes::Aes256;
+use aes::{Aes128, Aes192, Aes256};
 use quorum_crypto::{self as crypto, ecies, PrivateKey, PublicKey};
 use quorum_rlp::{RawValue, RlpDecodable, RlpEncodable};
 use std::fmt;
@@ -11,7 +11,58 @@ use tiny_keccak::{Hasher, Keccak};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::Mutex;
 
-type Ctr = ctr::Ctr128BE<Aes256>;
+/// An AES block cipher of any key size accepted by Go's `aes.NewCipher` (16, 24 or 32 bytes).
+#[derive(Clone)]
+pub(crate) enum AesBlock {
+    A128(Aes128),
+    A192(Aes192),
+    A256(Aes256),
+}
+
+impl AesBlock {
+    fn new(key: &[u8]) -> Option<AesBlock> {
+        Some(match key.len() {
+            16 => AesBlock::A128(Aes128::new_from_slice(key).ok()?),
+            24 => AesBlock::A192(Aes192::new_from_slice(key).ok()?),
+            32 => AesBlock::A256(Aes256::new_from_slice(key).ok()?),
+            _ => return None,
+        })
+    }
+
+    fn encrypt_block(&self, b: &mut aes::Block) {
+        match self {
+            AesBlock::A128(c) => c.encrypt_block(b),
+            AesBlock::A192(c) => c.encrypt_block(b),
+            AesBlock::A256(c) => c.encrypt_block(b),
+        }
+    }
+}
+
+/// AES-CTR with a zero IV (Go `cipher.NewCTR(block, iv)`).
+pub(crate) enum Ctr {
+    A128(ctr::Ctr128BE<Aes128>),
+    A192(ctr::Ctr128BE<Aes192>),
+    A256(ctr::Ctr128BE<Aes256>),
+}
+
+impl Ctr {
+    fn new(key: &[u8], iv: &[u8; 16]) -> Option<Ctr> {
+        Some(match key.len() {
+            16 => Ctr::A128(ctr::Ctr128BE::<Aes128>::new_from_slices(key, iv).ok()?),
+            24 => Ctr::A192(ctr::Ctr128BE::<Aes192>::new_from_slices(key, iv).ok()?),
+            32 => Ctr::A256(ctr::Ctr128BE::<Aes256>::new_from_slices(key, iv).ok()?),
+            _ => return None,
+        })
+    }
+
+    fn apply_keystream(&mut self, data: &mut [u8]) {
+        match self {
+            Ctr::A128(c) => c.apply_keystream(data),
+            Ctr::A192(c) => c.apply_keystream(data),
+            Ctr::A256(c) => c.apply_keystream(data),
+        }
+    }
+}
 
 const MAX_UINT24: usize = (u32::MAX >> 8) as usize;
 
@@ -142,7 +193,7 @@ pub struct Secrets {
 }
 
 /// Go `updateMAC`: reseeds the MAC and returns the first 16 bytes of the new digest.
-fn update_mac(mac: &mut dyn MacHash, block: &Aes256, seed: &[u8]) -> Vec<u8> {
+fn update_mac(mac: &mut dyn MacHash, block: &AesBlock, seed: &[u8]) -> Vec<u8> {
     let mut aesbuf = aes::Block::clone_from_slice(&mac.sum()[..16]);
     block.encrypt_block(&mut aesbuf);
     for i in 0..16 {
@@ -155,14 +206,14 @@ fn update_mac(mac: &mut dyn MacHash, block: &Aes256, seed: &[u8]) -> Vec<u8> {
 /// The read half of Go's `handshakeState`.
 pub(crate) struct ReadState {
     dec: Ctr,
-    mac_cipher: Aes256,
+    mac_cipher: AesBlock,
     ingress_mac: Box<dyn MacHash>,
 }
 
 /// The write half of Go's `handshakeState`.
 pub(crate) struct WriteState {
     enc: Ctr,
-    mac_cipher: Aes256,
+    mac_cipher: AesBlock,
     egress_mac: Box<dyn MacHash>,
 }
 
@@ -267,10 +318,10 @@ pub(crate) struct HandshakeState {
 impl HandshakeState {
     /// Go `InitWithSecrets` (without the connection).
     pub(crate) fn new(sec: Secrets) -> HandshakeState {
-        let macc = Aes256::new_from_slice(&sec.mac).expect("invalid MAC secret");
+        let macc = AesBlock::new(&sec.mac).expect("invalid MAC secret: crypto/aes: invalid key size");
         let iv = [0u8; 16];
-        let enc = Ctr::new_from_slices(&sec.aes, &iv).expect("invalid AES secret");
-        let dec = Ctr::new_from_slices(&sec.aes, &iv).expect("invalid AES secret");
+        let enc = Ctr::new(&sec.aes, &iv).expect("invalid AES secret: crypto/aes: invalid key size");
+        let dec = Ctr::new(&sec.aes, &iv).expect("invalid AES secret: crypto/aes: invalid key size");
         HandshakeState {
             rd: ReadState { dec, mac_cipher: macc.clone(), ingress_mac: sec.ingress_mac },
             wr: WriteState { enc, mac_cipher: macc, egress_mac: sec.egress_mac },

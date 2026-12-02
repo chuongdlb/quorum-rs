@@ -92,13 +92,18 @@ pub async fn send_with_no_encoding(w: &dyn MsgWriter, msgcode: u64, payload: &[u
 /// Go `SendItems`: writes an RLP list with the given (already encoded) items as message
 /// payload. Use [`rlp_item`] to encode each element.
 pub async fn send_items(w: &dyn MsgWriter, msgcode: u64, elems: &[Vec<u8>]) -> Result<()> {
+    w.write_msg(Msg::new(msgcode, rlp_list(elems))).await
+}
+
+/// Wraps already encoded items into an RLP list.
+pub fn rlp_list(elems: &[Vec<u8>]) -> Vec<u8> {
     let mut out = Vec::new();
     quorum_rlp::encode_list(&mut out, |o| {
         for e in elems {
             o.extend_from_slice(e);
         }
     });
-    w.write_msg(Msg::new(msgcode, out)).await
+    out
 }
 
 /// Encodes one value for [`send_items`].
