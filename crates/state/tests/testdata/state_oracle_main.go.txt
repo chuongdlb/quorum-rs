@@ -1,0 +1,149 @@
+// Go oracle for the quorum-state interop test: builds / mutates / dumps a real LevelDB
+// state database with GoQuorum's own core/state.
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"math/big"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/rawdb"
+	"github.com/ethereum/go-ethereum/core/state"
+	"github.com/ethereum/go-ethereum/ethdb"
+	"github.com/ethereum/go-ethereum/private/engine"
+)
+
+func must(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func openDB(dir string) ethdb.Database {
+	db, err := rawdb.NewLevelDBDatabase(dir, 16, 16, "", false)
+	must(err)
+	return db
+}
+
+func unhex(s string) []byte {
+	return common.FromHex(s)
+}
+
+// apply: <dbdir> <startroot> <script>
+func apply(dir, start, script string) {
+	db := openDB(dir)
+	defer db.Close()
+	sdb := state.NewDatabase(db)
+	st, err := state.New(common.HexToHash(start), sdb, nil)
+	must(err)
+	f, err := os.Open(script)
+	must(err)
+	defer f.Close()
+	var revs []int
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<24)
+	for sc.Scan() {
+		p := strings.Fields(sc.Text())
+		if len(p) == 0 {
+			continue
+		}
+		switch p[0] {
+		case "bal":
+			b, _ := new(big.Int).SetString(p[2], 10)
+			st.SetBalance(common.HexToAddress(p[1]), b)
+		case "addbal":
+			b, _ := new(big.Int).SetString(p[2], 10)
+			st.AddBalance(common.HexToAddress(p[1]), b)
+		case "nonce":
+			n, _ := strconv.ParseUint(p[2], 10, 64)
+			st.SetNonce(common.HexToAddress(p[1]), n)
+		case "code":
+			st.SetCode(common.HexToAddress(p[1]), unhex(p[2]))
+		case "state":
+			st.SetState(common.HexToAddress(p[1]), common.HexToHash(p[2]), common.HexToHash(p[3]))
+		case "suicide":
+			st.Suicide(common.HexToAddress(p[1]))
+		case "pm":
+			fl, _ := strconv.ParseUint(p[3], 10, 64)
+			st.SetPrivacyMetadata(common.HexToAddress(p[1]), state.NewStatePrivacyMetadata(common.BytesToEncryptedPayloadHash(unhex(p[2])), engine.PrivacyFlagType(fl)))
+		case "pmnil":
+			st.SetPrivacyMetadata(common.HexToAddress(p[1]), nil)
+		case "parties":
+			st.SetManagedParties(common.HexToAddress(p[1]), strings.Split(p[2], ","))
+		case "snap":
+			revs = append(revs, st.Snapshot())
+		case "revert":
+			st.RevertToSnapshot(revs[len(revs)-1])
+			revs = revs[:len(revs)-1]
+		case "finalise":
+			st.Finalise(true)
+			revs = nil
+		case "inter":
+			fmt.Printf("inter %x\n", st.IntermediateRoot(true))
+			revs = nil
+		case "commit", "commit0":
+			root, err := st.Commit(p[0] == "commit")
+			must(err)
+			must(sdb.TrieDB().Commit(root, false, nil))
+			fmt.Printf("root %x\n", root)
+			revs = nil
+			st, err = state.New(root, sdb, nil)
+			must(err)
+		default:
+			must(fmt.Errorf("unknown op %q", p[0]))
+		}
+	}
+	must(sc.Err())
+}
+
+// dump: <dbdir> <root> <script>   (the script only provides the set of addresses to probe)
+func dump(dir, root, script string) {
+	db := openDB(dir)
+	defer db.Close()
+	sdb := state.NewDatabase(db)
+	st, err := state.New(common.HexToHash(root), sdb, nil)
+	must(err)
+	fmt.Printf("%s\n", st.Dump(false, false, false))
+	f, err := os.Open(script)
+	must(err)
+	defer f.Close()
+	seen := map[string]bool{}
+	var addrs []string
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<24)
+	for sc.Scan() {
+		p := strings.Fields(sc.Text())
+		if len(p) > 1 && len(p[1]) == 42 && !seen[p[1]] {
+			seen[p[1]] = true
+			addrs = append(addrs, p[1])
+		}
+	}
+	sort.Strings(addrs)
+	for _, a := range addrs {
+		addr := common.HexToAddress(a)
+		pm, err := st.GetPrivacyMetadata(addr)
+		mp, err2 := st.GetManagedParties(addr)
+		pms := "nil"
+		if pm != nil {
+			pms = fmt.Sprintf("%x/%d", pm.CreationTxHash.Bytes(), uint64(pm.PrivacyFlag))
+		}
+		fmt.Printf("extra %x pm=%s err=%v parties=%v err2=%v\n", addr, pms, err, mp, err2)
+	}
+}
+
+func main() {
+	switch os.Args[1] {
+	case "apply":
+		apply(os.Args[2], os.Args[3], os.Args[4])
+	case "dump":
+		dump(os.Args[2], os.Args[3], os.Args[4])
+	default:
+		must(fmt.Errorf("unknown command"))
+	}
+}
