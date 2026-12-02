@@ -217,7 +217,7 @@ pub struct Handler {
     pub(crate) tx_fetcher: Arc<TxFetcher>,
     pub peers: PeerSet,
 
-    txs_sub: Mutex<Option<Subscription<NewTxsEvent>>>,
+    pub(crate) txs_sub: Mutex<Option<Subscription<NewTxsEvent>>>,
     mined_blocks: Mutex<Option<(Receiver<NewMinedBlockEvent>, Subscription<NewMinedBlockEvent>)>>,
     mined_sub: Mutex<Option<Subscription<NewMinedBlockEvent>>>,
 
@@ -231,7 +231,7 @@ pub struct Handler {
     pub(crate) peer_event_tx: mpsc::Sender<()>,
     pub(crate) peer_event_rx: Mutex<Option<mpsc::Receiver<()>>>,
 
-    tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    pub(crate) tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     pub(crate) peer_wg: Arc<WaitGroup>,
 
     // Quorum
@@ -241,6 +241,11 @@ pub struct Handler {
     consensus_algorithm: ConsensusAlgorithm,
     quorum_protocol: Option<quorum_consensus::Protocol>,
     pub(crate) sync_status_hook: Option<Arc<dyn Fn() + Send + Sync>>,
+
+    /// Quorum qlight: set when this handler is the qlight client's (`newQLightClientHandler`)
+    pub(crate) qlight_client: std::sync::OnceLock<crate::handler_qlight::QLightClient>,
+    /// Quorum qlight: set when this handler is the qlight server's (`newQLightServerHandler`)
+    pub(crate) qlight_server: std::sync::OnceLock<crate::handler_qlight::QLightServer>,
 
     pub(crate) rt: Handle,
 }
@@ -416,6 +421,8 @@ impl Handler {
                 consensus_algorithm: config.consensus_algorithm,
                 quorum_protocol: config.quorum_protocol,
                 sync_status_hook: config.sync_status_hook,
+                qlight_client: std::sync::OnceLock::new(),
+                qlight_server: std::sync::OnceLock::new(),
                 rt: rt.clone(),
             }
         });
@@ -696,6 +703,10 @@ impl Handler {
         if let Some(s) = self.mined_sub.lock().unwrap().take() {
             s.unsubscribe();
         }
+        // Quorum qlight server: quits newBlockBroadcastLoop
+        if let Some(q) = self.qlight_server.get() {
+            q.unsubscribe_head();
+        }
 
         // Quit chainSync and txsync64. After this is done, no new peers will be accepted.
         self.quit_sync.fire();
@@ -720,6 +731,10 @@ impl Handler {
     /// Go `BroadcastBlock`: will either propagate a block to a subset of its peers, or will
     /// only announce its availability (depending what's requested).
     pub fn broadcast_block(&self, block: &Arc<Block>, propagate: bool) {
+        // Quorum qlight client: Go's `BroadcastBlockQLightClient` does nothing
+        if self.qlight_client.get().is_some() {
+            return;
+        }
         let hash = block.hash();
         let peers = self.peers.peers_without_block(&hash);
 
@@ -803,7 +818,7 @@ impl Handler {
     }
 
     /// Go `txBroadcastLoop`: announces new transactions to connected peers.
-    fn tx_broadcast_loop(self: Arc<Self>, rx: Receiver<NewTxsEvent>) {
+    pub(crate) fn tx_broadcast_loop(self: Arc<Self>, rx: Receiver<NewTxsEvent>) {
         while let Ok(ev) = rx.recv() {
             self.rt.block_on(self.broadcast_transactions(&ev.txs));
         }

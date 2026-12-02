@@ -2036,6 +2036,7 @@ dependencies = [
 name = "quorum-eth"
 version = "24.4.1"
 dependencies = [
+ "async-trait",
  "getrandom 0.3.4",
  "hex",
  "quorum-clique",

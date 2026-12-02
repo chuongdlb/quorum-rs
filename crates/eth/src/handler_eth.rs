@@ -112,7 +112,7 @@ impl Handler {
 
     /// Go `handleBodies`: invoked from a peer's message handler when it transmits a batch of
     /// block bodies for the local node to process.
-    async fn handle_bodies(self: &Arc<Self>, peer: &Arc<EthProtoPeer>, mut txs: Vec<Vec<Arc<Transaction>>>, mut uncles: Vec<Vec<Header>>) -> Result<()> {
+    pub(crate) async fn handle_bodies(self: &Arc<Self>, peer: &Arc<EthProtoPeer>, mut txs: Vec<Vec<Arc<Transaction>>>, mut uncles: Vec<Vec<Header>>) -> Result<()> {
         // Filter out any explicitly requested bodies, deliver the rest to the downloader
         let filter = !txs.is_empty() || !uncles.is_empty();
         if filter {
@@ -156,7 +156,7 @@ impl Handler {
 
     /// Go `handleBlockBroadcast`: invoked from a peer's message handler when it transmits a
     /// block broadcast for the local node to process.
-    async fn handle_block_broadcast(self: &Arc<Self>, peer: &Arc<EthProtoPeer>, block: Arc<Block>, td: U256) -> Result<()> {
+    pub(crate) async fn handle_block_broadcast(self: &Arc<Self>, peer: &Arc<EthProtoPeer>, block: Arc<Block>, td: U256) -> Result<()> {
         // Schedule the block for import
         let _ = self.block_fetcher.enqueue(peer.id(), block.clone());
 

@@ -1,8 +1,5 @@
 //! Port of `eth/peerset.go` and `eth/peer.go`: the collection of active peers participating in
 //! the `eth` protocol, with or without the `snap` extension.
-//!
-//! Not ported: `registerQPeer` and `UpdateTokenForRunningQPeers` (Quorum light client, see the
-//! qlight gap).
 
 use crate::protocols::eth::{self, Peer as EthProtoPeer};
 use crate::protocols::snap;
@@ -122,13 +119,15 @@ pub struct EthPeer {
     pub peer: Arc<EthProtoPeer>,
     /// Satellite `snap` connection
     pub snap_ext: Option<SnapPeer>,
+    /// Quorum: the `qlight` peer sharing the connection (Go `ethPeer.qlight`)
+    pub qlight: Option<Arc<crate::protocols::qlight::Peer>>,
     /// Connection dropper if `eth` sync progress isn't validated in time
     sync_drop: Mutex<Option<SyncDrop>>,
 }
 
 impl EthPeer {
     pub(crate) fn new(peer: Arc<EthProtoPeer>, snap_ext: Option<Arc<snap::Peer>>) -> EthPeer {
-        EthPeer { peer, snap_ext: snap_ext.map(|peer| SnapPeer { peer }), sync_drop: Mutex::new(None) }
+        EthPeer { peer, snap_ext: snap_ext.map(|peer| SnapPeer { peer }), qlight: None, sync_drop: Mutex::new(None) }
     }
 
     pub fn id(&self) -> &str {
@@ -283,6 +282,46 @@ impl PeerSet {
         }
         g.peers.insert(id, Arc::new(EthPeer::new(peer, ext)));
         Ok(())
+    }
+
+    /// Go `registerQPeer`: injects a new `qlight` peer into the working set, or returns an error
+    /// if the peer is already known.
+    pub fn register_q_peer(&self, peer: Arc<crate::protocols::qlight::Peer>) -> Result<(), PeerSetError> {
+        // Start tracking the new peer
+        let mut g = self.inner.lock().unwrap();
+
+        if g.closed {
+            return Err(PeerSetError::Closed);
+        }
+        let id = peer.id().to_string();
+        if g.peers.contains_key(&id) {
+            return Err(PeerSetError::AlreadyRegistered);
+        }
+        let mut eth = EthPeer::new(peer.eth_peer.clone(), None);
+        eth.qlight = Some(peer);
+        g.peers.insert(id, Arc::new(eth));
+        Ok(())
+    }
+
+    /// Go `UpdateTokenForRunningQPeers`: sends the new token to every `qlight` peer (the first
+    /// failure ends the loop). Go holds the set's lock while sending; here the peers are
+    /// snapshotted first.
+    pub async fn update_token_for_running_q_peers(&self, token: &str) -> Result<(), String> {
+        let peers: Vec<Arc<EthPeer>> = self.inner.lock().unwrap().peers.values().cloned().collect();
+        for p in peers {
+            if let Some(q) = &p.qlight {
+                q.send_new_auth_token(token).await.map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Go `qlightPeersWithoutBlock`: the `qlight` peers that do not have the given block in
+    /// their set of known hashes (Go dereferences `p.qlight` of every peer; the server's set
+    /// only holds `qlight` peers).
+    pub fn qlight_peers_without_block(&self, hash: &Hash) -> Vec<Arc<EthPeer>> {
+        let g = self.inner.lock().unwrap();
+        g.peers.values().filter(|p| p.qlight.as_ref().map_or(false, |q| !q.known_block(hash))).cloned().collect()
     }
 
     /// Go `unregisterPeer`: removes a remote peer from the active set, disabling any further
