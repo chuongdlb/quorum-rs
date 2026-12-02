@@ -1,0 +1,29 @@
+[package]
+name = "quorum-extension"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Port of GoQuorum extension/: contract extension service (management contract, state sharing through the PTM, quorumExtension_* API)"
+
+[dependencies]
+quorum-common = { workspace = true }
+quorum-rlp = { workspace = true }
+quorum-types = { path = "../types" }
+quorum-params = { path = "../params" }
+quorum-state = { path = "../state" }
+quorum-vm = { path = "../vm" }
+quorum-core = { path = "../core" }
+quorum-private = { path = "../private" }
+quorum-accounts = { path = "../accounts" }
+quorum-rpc = { path = "../rpc" }
+quorum-ethapi = { path = "../ethapi" }
+quorum-multitenancy = { path = "../multitenancy" }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+hex = { workspace = true }
+num-bigint = "0.4.6"
+log = "0.4"
+
+[dev-dependencies]
+quorum-ethdb = { path = "../ethdb" }
+quorum-trie = { path = "../trie" }

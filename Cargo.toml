@@ -18,6 +18,7 @@ members = [
     "crates/node",
     "crates/eth",
     "crates/ethapi",
+    "crates/extension",
     "crates/miner",
     "crates/p2p",
     "crates/params",
