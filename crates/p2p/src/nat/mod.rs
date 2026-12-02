@@ -77,17 +77,17 @@ const MAP_TIMEOUT: Duration = Duration(10 * 60 * 1_000_000_000);
 /// Go `nat.Map`: adds a port mapping on m and keeps it alive until `c` is closed (its sender
 /// dropped or a message sent). This function is typically invoked in its own thread.
 pub fn map(m: &dyn Interface, c: Receiver<()>, protocol: &str, extport: u16, intport: u16, name: &str) {
-    let ctx = [
-        ("proto", protocol.to_string()),
-        ("extport", extport.to_string()),
-        ("intport", intport.to_string()),
-        ("interface", m.string()),
+    let ctx: [(&str, crate::log::LogVal); 4] = [
+        ("proto", protocol.into()),
+        ("extport", crate::log::LogVal::int(extport as i64)),
+        ("intport", crate::log::LogVal::int(intport as i64)),
+        ("interface", m.string().into()),
     ];
     let refresh = MAP_TIMEOUT.to_std().unwrap();
     match m.add_mapping(protocol, extport, intport, name, MAP_TIMEOUT) {
         Err(e) => {
             let mut c2 = ctx.to_vec();
-            c2.push(("err", e.to_string()));
+            c2.push(("err", e.to_string().into()));
             crate::log::debug("Couldn't add port mapping", &c2)
         }
         Ok(()) => crate::log::info("Mapped network port", &ctx),
@@ -100,7 +100,7 @@ pub fn map(m: &dyn Interface, c: Receiver<()>, protocol: &str, extport: u16, int
                 crate::log::trace("Refreshing port mapping", &ctx);
                 if let Err(e) = m.add_mapping(protocol, extport, intport, name, MAP_TIMEOUT) {
                     let mut c2 = ctx.to_vec();
-                    c2.push(("err", e.to_string()));
+                    c2.push(("err", e.to_string().into()));
                     crate::log::debug("Couldn't add port mapping", &c2)
                 }
             }

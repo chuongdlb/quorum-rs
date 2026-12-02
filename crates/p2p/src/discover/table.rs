@@ -320,7 +320,7 @@ impl Table {
         let mut seeds = wrap_nodes(&seeds);
         seeds.extend(self.inner.state.lock().unwrap().nursery.iter().cloned());
         for seed in seeds {
-            crate::log::trace("Found seed node in database", &[("id", seed.id().to_string()), ("addr", seed.addr().to_string())]);
+            crate::log::trace("Found seed node in database", &[("id", crate::log::LogVal::id(&seed.id())), ("addr", (seed.addr().to_string()).into())]);
             self.add_seen_node(seed);
         }
     }
@@ -342,7 +342,7 @@ impl Table {
         if last.seq() < remote_seq {
             match self.inner.net.request_enr(&last.node).await {
                 Err(e) => {
-                    crate::log::debug("ENR request failed", &[("id", last.id().to_string()), ("addr", last.addr().to_string()), ("err", e.to_string())]);
+                    crate::log::debug("ENR request failed", &[("id", crate::log::LogVal::id(&last.id())), ("addr", (last.addr().to_string()).into()), ("err", e.to_string().into())]);
                 }
                 Ok(n) => {
                     last = DNode { node: n, added_at: last.added_at, liveness_checks: last.liveness_checks };
@@ -354,16 +354,16 @@ impl Table {
         if ping.is_ok() {
             // The node responded, move it to the front.
             last.liveness_checks += 1;
-            crate::log::debug("Revalidated node", &[("b", bi.to_string()), ("id", last.id().to_string()), ("checks", last.liveness_checks.to_string())]);
+            crate::log::debug("Revalidated node", &[("b", bi.to_string().into()), ("id", crate::log::LogVal::id(&last.id())), ("checks", last.liveness_checks.to_string().into())]);
             self.bump_in_bucket(&mut st, bi, &last);
             return;
         }
         // No reply received, pick a replacement or delete the node if there aren't any
         // replacements.
         if let Some(r) = self.replace(&mut st, bi, &last) {
-            crate::log::debug("Replaced dead node", &[("b", bi.to_string()), ("id", last.id().to_string()), ("r", r.id().to_string())]);
+            crate::log::debug("Replaced dead node", &[("b", bi.to_string().into()), ("id", crate::log::LogVal::id(&last.id())), ("r", crate::log::LogVal::id(&r.id()))]);
         } else {
-            crate::log::debug("Removed dead node", &[("b", bi.to_string()), ("id", last.id().to_string())]);
+            crate::log::debug("Removed dead node", &[("b", bi.to_string().into()), ("id", crate::log::LogVal::id(&last.id()))]);
         }
     }
 
@@ -530,11 +530,11 @@ impl Table {
             return true;
         }
         if !st.ips.add(&ip) {
-            crate::log::debug("IP exceeds table limit", &[("ip", ip.to_string())]);
+            crate::log::debug("IP exceeds table limit", &[("ip", ip.to_string().into())]);
             return false;
         }
         if !st.buckets[bi].ips.add(&ip) {
-            crate::log::debug("IP exceeds bucket limit", &[("ip", ip.to_string())]);
+            crate::log::debug("IP exceeds bucket limit", &[("ip", ip.to_string().into())]);
             st.ips.remove(&ip);
             return false;
         }

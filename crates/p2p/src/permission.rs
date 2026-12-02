@@ -49,7 +49,7 @@ impl FileBasedPermissioning {
     /// Go `IsNodePermissioned`: checks if a given node is permissioned to connect to the chain.
     pub fn is_node_permissioned(&self, nodename: &str, current_node: &str, datadir: &str, direction: &str) -> bool {
         let permissioned: Vec<String> = self.parse_permissioned_nodes(datadir).iter().map(|n| n.id().to_string()).collect();
-        crate::log::debug("IsNodePermissioned", &[("permissionedList", format!("{permissioned:?}"))]);
+        crate::log::debug("IsNodePermissioned", &[("permissionedList", (format!("{permissioned:?}")).into())]);
         for v in &permissioned {
             if v == nodename {
                 crate::log::debug(
@@ -69,12 +69,12 @@ impl FileBasedPermissioning {
 
     /// Go `ParsePermissionedNodes`.
     pub fn parse_permissioned_nodes(&self, data_dir: &str) -> Vec<Node> {
-        crate::log::debug("parsePermissionedNodes", &[("DataDir", data_dir.into()), ("file", self.permission_file.clone())]);
+        crate::log::debug("parsePermissionedNodes", &[("DataDir", data_dir.into()), ("file", self.permission_file.clone().into())]);
         let path = Path::new(data_dir).join(&self.permission_file);
         if let Err(e) = std::fs::metadata(&path) {
             crate::log::error(
                 "Read Error for permissioned-nodes file. This is because 'permissioned' flag is specified but no permissioned-nodes file is present.",
-                &[("fileName", self.permission_file.clone()), ("err", e.to_string())],
+                &[("fileName", self.permission_file.clone().into()), ("err", e.to_string().into())],
             );
             return vec![];
         }
@@ -82,14 +82,14 @@ impl FileBasedPermissioning {
         let blob = match std::fs::read(&path) {
             Ok(b) => b,
             Err(e) => {
-                crate::log::error("parsePermissionedNodes: Failed to access nodes", &[("err", e.to_string())]);
+                crate::log::error("parsePermissionedNodes: Failed to access nodes", &[("err", e.to_string().into())]);
                 return vec![];
             }
         };
         let nodelist: Vec<String> = match serde_json::from_slice(&blob) {
             Ok(l) => l,
             Err(e) => {
-                crate::log::error("parsePermissionedNodes: Failed to load nodes", &[("err", e.to_string())]);
+                crate::log::error("parsePermissionedNodes: Failed to load nodes", &[("err", e.to_string().into())]);
                 return vec![];
             }
         };
@@ -102,7 +102,7 @@ impl FileBasedPermissioning {
             }
             match parse_v4(&url) {
                 Ok(n) => nodes.push(n),
-                Err(e) => crate::log::error("parsePermissionedNodes: Node URL", &[("url", url.clone()), ("err", e.to_string())]),
+                Err(e) => crate::log::error("parsePermissionedNodes: Node URL", &[("url", url.clone().into()), ("err", e.to_string().into())]),
             }
         }
         nodes
@@ -114,26 +114,26 @@ impl FileBasedPermissioning {
     /// entry in the file panics (and takes the node down). Here the file is treated like an
     /// unparsable one and the node is denied (fail closed), as Go does for invalid JSON.
     pub fn is_node_disallowed(&self, node_name: &str, data_dir: &str) -> bool {
-        crate::log::debug("isNodeDisallowed", &[("DataDir", data_dir.into()), ("file", self.disallowed_file.clone())]);
+        crate::log::debug("isNodeDisallowed", &[("DataDir", data_dir.into()), ("file", self.disallowed_file.clone().into())]);
         let path = Path::new(data_dir).join(&self.disallowed_file);
         if let Err(e) = std::fs::metadata(&path) {
             crate::log::debug(
                 "Read Error for disallowed-nodes file. disallowed-nodes file is not present.",
-                &[("fileName", self.disallowed_file.clone()), ("err", e.to_string())],
+                &[("fileName", self.disallowed_file.clone().into()), ("err", e.to_string().into())],
             );
             return false;
         }
         let blob = match std::fs::read(&path) {
             Ok(b) => b,
             Err(e) => {
-                crate::log::debug("isNodeDisallowed: Failed to access nodes", &[("err", e.to_string())]);
+                crate::log::debug("isNodeDisallowed: Failed to access nodes", &[("err", e.to_string().into())]);
                 return true;
             }
         };
         let nodelist: Vec<String> = match serde_json::from_slice(&blob) {
             Ok(l) => l,
             Err(e) => {
-                crate::log::debug("parsePermissionedNodes: Failed to load nodes", &[("err", e.to_string())]);
+                crate::log::debug("parsePermissionedNodes: Failed to load nodes", &[("err", e.to_string().into())]);
                 return true;
             }
         };
@@ -145,7 +145,7 @@ impl FileBasedPermissioning {
                     }
                 }
                 Err(e) => {
-                    crate::log::error("isNodeDisallowed: invalid node URL (Go panics here)", &[("url", v), ("err", e.to_string())]);
+                    crate::log::error("isNodeDisallowed: invalid node URL (Go panics here)", &[("url", v.into()), ("err", e.to_string().into())]);
                     return true;
                 }
             }

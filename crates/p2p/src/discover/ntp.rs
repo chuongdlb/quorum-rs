@@ -18,7 +18,7 @@ pub(crate) fn check_clock_drift() {
         crate::log::warn(&format!("System clock seems off by {}ns, which can prevent network connectivity", drift), &[]);
         crate::log::warn("Please enable network time synchronisation in system settings.", &[]);
     } else {
-        crate::log::debug("NTP sanity check done", &[("drift", format!("{drift}ns"))]);
+        crate::log::debug("NTP sanity check done", &[("drift", (format!("{drift}ns")).into())]);
     }
 }
 

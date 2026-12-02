@@ -476,7 +476,7 @@ impl UdpV5 {
                         match self.verify_response_node(dest, record, Some(distances), &mut seen) {
                             Ok(n) => nodes.push(n),
                             Err(e) => {
-                                crate::log::debug(&format!("Invalid record in {}", "NODES/v5"), &[("id", dest.id().to_string()), ("err", e)]);
+                                crate::log::debug(&format!("Invalid record in {}", "NODES/v5"), &[("id", crate::log::LogVal::id(&dest.id())), ("err", e.into())]);
                             }
                         }
                     }
@@ -691,7 +691,7 @@ impl UdpV5 {
         let (enc, nonce) = match enc {
             Ok(r) => r,
             Err(e) => {
-                crate::log::warn(&format!(">> {}", packet.name()), &[("id", to_id.to_string()), ("addr", addr), ("err", e.to_string())]);
+                crate::log::warn(&format!(">> {}", packet.name()), &[("id", crate::log::LogVal::id(&to_id)), ("addr", addr.into()), ("err", e.to_string().into())]);
                 return ([0; 12], Err(e.to_string()));
             }
         };
@@ -699,7 +699,7 @@ impl UdpV5 {
             Some(ip) => self.inner.conn.write_to_udp(&enc, SocketAddr::new(ip, to.port)).await.map(|_| ()).map_err(|e| e.to_string()),
             None => Err("no IP address".to_string()),
         };
-        crate::log::trace(&format!(">> {}", packet.name()), &[("id", to_id.to_string()), ("addr", addr)]);
+        crate::log::trace(&format!(">> {}", packet.name()), &[("id", crate::log::LogVal::id(&to_id)), ("addr", addr.into())]);
         (nonce, res)
     }
 
@@ -726,13 +726,13 @@ impl UdpV5 {
                     }
                     Err(e) if netutil::is_temporary_error(&e) => {
                         // Ignore temporary read errors.
-                        crate::log::debug("Temporary UDP read error", &[("err", e.to_string())]);
+                        crate::log::debug("Temporary UDP read error", &[("err", e.to_string().into())]);
                         continue;
                     }
                     Err(e) => {
                         // Shut down the loop for permament errors.
                         if e.kind() != std::io::ErrorKind::UnexpectedEof {
-                            crate::log::debug("UDP read error", &[("err", e.to_string())]);
+                            crate::log::debug("UDP read error", &[("err", e.to_string().into())]);
                         }
                         return;
                     }
@@ -759,7 +759,7 @@ impl UdpV5 {
         let (from_node, packet) = match res {
             Ok(r) => r,
             Err(e) => {
-                crate::log::debug("Bad discv5 packet", &[("id", from_id.to_string()), ("addr", addr), ("err", e.to_string())]);
+                crate::log::debug("Bad discv5 packet", &[("id", crate::log::LogVal::id(&from_id)), ("addr", addr.into()), ("err", e.to_string().into())]);
                 return Err(e.to_string());
             }
         };
@@ -769,7 +769,7 @@ impl UdpV5 {
         }
         if packet.kind() != v5wire::WHOAREYOU_PACKET {
             // WHOAREYOU logged separately to report errors.
-            crate::log::trace(&format!("<< {}", packet.name()), &[("id", from_id.to_string()), ("addr", addr)]);
+            crate::log::trace(&format!("<< {}", packet.name()), &[("id", crate::log::LogVal::id(&from_id)), ("addr", addr.into())]);
         }
         self.handle(st, packet, from_id, from_addr).await;
         Ok(())
@@ -778,19 +778,19 @@ impl UdpV5 {
     /// Go `handleCallResponse`: dispatches a response packet to the call waiting for it.
     fn handle_call_response(&self, st: &mut DispatchState, from_id: &ID, from_addr: SocketAddr, p: &Packet) -> bool {
         let Some(ac) = st.active_call_by_node.get_mut(from_id) else {
-            crate::log::debug(&format!("Unsolicited/late {} response", p.name()), &[("id", from_id.to_string()), ("addr", from_addr.to_string())]);
+            crate::log::debug(&format!("Unsolicited/late {} response", p.name()), &[("id", crate::log::LogVal::id(&from_id)), ("addr", from_addr.to_string().into())]);
             return false;
         };
         if p.request_id() != Some(&ac.reqid[..]) {
-            crate::log::debug(&format!("Unsolicited/late {} response", p.name()), &[("id", from_id.to_string()), ("addr", from_addr.to_string())]);
+            crate::log::debug(&format!("Unsolicited/late {} response", p.name()), &[("id", crate::log::LogVal::id(&from_id)), ("addr", from_addr.to_string().into())]);
             return false;
         }
         if !ip_equal(Some(from_addr.ip()), ac.node.ip()) || from_addr.port() != ac.node.udp() {
-            crate::log::debug(&format!("{} from wrong endpoint", p.name()), &[("id", from_id.to_string()), ("addr", from_addr.to_string())]);
+            crate::log::debug(&format!("{} from wrong endpoint", p.name()), &[("id", crate::log::LogVal::id(&from_id)), ("addr", from_addr.to_string().into())]);
             return false;
         }
         if p.kind() != ac.response_type {
-            crate::log::debug(&format!("Wrong discv5 response type {}", p.name()), &[("id", from_id.to_string()), ("addr", from_addr.to_string())]);
+            crate::log::debug(&format!("Wrong discv5 response type {}", p.name()), &[("id", crate::log::LogVal::id(&from_id)), ("addr", from_addr.to_string().into())]);
             return false;
         }
         self.start_response_timeout(ac);
@@ -853,13 +853,13 @@ impl UdpV5 {
         let node_id = match self.match_with_call(st, &from_id, &p.nonce) {
             Ok(id) => id,
             Err(e) => {
-                crate::log::debug("Invalid WHOAREYOU/v5", &[("addr", from_addr.to_string()), ("err", e.to_string())]);
+                crate::log::debug("Invalid WHOAREYOU/v5", &[("addr", from_addr.to_string().into()), ("err", e.to_string().into())]);
                 return;
             }
         };
         // Resend the call that was answered by WHOAREYOU.
         let mut c = st.active_call_by_node.remove(&node_id).expect("matched above");
-        crate::log::trace("<< WHOAREYOU/v5", &[("id", c.node.id().to_string()), ("addr", from_addr.to_string())]);
+        crate::log::trace("<< WHOAREYOU/v5", &[("id", crate::log::LogVal::id(&c.node.id())), ("addr", from_addr.to_string().into())]);
         c.handshake_count += 1;
         p.node = Some(c.node.clone());
         c.challenge = Some(p);

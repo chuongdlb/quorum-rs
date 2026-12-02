@@ -127,7 +127,7 @@ impl Client {
                 let res = ctx.run(self.cfg.resolver.lookup_txt(&loc.domain)).await?;
                 crate::log::trace(
                     "Updating DNS discovery root",
-                    &[("tree", loc.domain.clone()), ("err", res.as_ref().err().cloned().unwrap_or_default())],
+                    &[("tree", loc.domain.clone().into()), ("err", (res.as_ref().err().cloned().unwrap_or_default()).into())],
                 );
                 let txts = res.map_err(Error::Other)?;
                 for txt in &txts {
@@ -165,7 +165,7 @@ impl Client {
         let want_hash = base32::decode(hash).map_err(|_| Error::Other("invalid base32 hash".into()))?;
         let name = format!("{hash}.{domain}");
         let res = ctx.run(self.cfg.resolver.lookup_txt(&name)).await?;
-        crate::log::trace("DNS discovery lookup", &[("name", name.clone()), ("err", res.as_ref().err().cloned().unwrap_or_default())]);
+        crate::log::trace("DNS discovery lookup", &[("name", name.clone().into()), ("err", (res.as_ref().err().cloned().unwrap_or_default()).into())]);
         let txts = res.map_err(Error::Other)?;
         for txt in &txts {
             let parsed = parse_entry(txt, &*self.cfg.valid_schemes);
@@ -258,7 +258,7 @@ impl RandomIterator {
                     if err == Error::Canceled && self.cancel.is_fired() {
                         return None; // context canceled.
                     }
-                    crate::log::debug("Error in DNS random node sync", &[("tree", ct.loc.domain.clone()), ("err", err.to_string())]);
+                    crate::log::debug("Error in DNS random node sync", &[("tree", ct.loc.domain.clone().into()), ("err", err.to_string().into())]);
                     continue;
                 }
                 Ok(Some(n)) => return Some(n),
@@ -316,7 +316,7 @@ impl RandomIterator {
         }
         let min_tree = min_tree.unwrap();
         let sleep = next_check.sub(self.c.clock.now());
-        crate::log::debug("DNS iterator waiting for root updates", &[("sleep", format!("{sleep:?}")), ("tree", min_tree.loc.domain.clone())]);
+        crate::log::debug("DNS iterator waiting for root updates", &[("sleep", (format!("{sleep:?}")).into()), ("tree", min_tree.loc.domain.clone().into())]);
         self.c.clock_wait(ctx, sleep).await
     }
 

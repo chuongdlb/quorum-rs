@@ -323,7 +323,7 @@ impl LoopState {
                 Some(node) = nodes_rx.recv(), if accept_nodes => {
                     match self.check_dial(&node) {
                         Err(e) => crate::log::trace("Discarding dial candidate", &[
-                            ("id", node.id().to_string()), ("ip", fmt_ip(&node)), ("reason", e.to_string())]),
+                            ("id", crate::log::LogVal::id(&node.id())), ("ip", fmt_ip(&node).into()), ("reason", e.to_string().into())]),
                         Ok(()) => self.start_dial(Arc::new(DialTask::new(node, DYN_DIALED_CONN))),
                     }
                 }
@@ -375,7 +375,7 @@ impl LoopState {
             Cmd::AddStatic(node, ack) => {
                 let id = node.id();
                 let exists = self.static_.contains_key(&id);
-                crate::log::trace("Adding static node", &[("id", id.to_string()), ("ip", fmt_ip(&node)), ("added", (!exists).to_string())]);
+                crate::log::trace("Adding static node", &[("id", crate::log::LogVal::id(&id)), ("ip", fmt_ip(&node).into()), ("added", ((!exists).to_string()).into())]);
                 if !exists {
                     let task = Arc::new(DialTask::new(node.clone(), STATIC_DIALED_CONN));
                     self.static_.insert(id, task.clone());
@@ -388,7 +388,7 @@ impl LoopState {
             Cmd::RemoveStatic(node, ack) => {
                 let id = node.id();
                 let task = self.static_.get(&id).cloned();
-                crate::log::trace("Removing static node", &[("id", id.to_string()), ("ok", task.is_some().to_string())]);
+                crate::log::trace("Removing static node", &[("id", crate::log::LogVal::id(&id)), ("ok", (task.is_some().to_string()).into())]);
                 if let Some(task) = task {
                     self.static_.remove(&id);
                     let idx = task.static_pool_index.load(Ordering::SeqCst);
@@ -411,9 +411,9 @@ impl LoopState {
             crate::log::info(
                 "Looking for peers",
                 &[
-                    ("peercount", self.peers.len().to_string()),
-                    ("tried", self.done_since_last_log.to_string()),
-                    ("static", self.static_.len().to_string()),
+                    ("peercount", (self.peers.len().to_string()).into()),
+                    ("tried", self.done_since_last_log.to_string().into()),
+                    ("static", (self.static_.len().to_string()).into()),
                 ],
             );
         }
@@ -554,7 +554,7 @@ impl LoopState {
         let dest = task.dest();
         crate::log::trace(
             "Starting p2p dial",
-            &[("id", dest.id().to_string()), ("ip", fmt_ip(&dest)), ("flag", flags_string(task.flags))],
+            &[("id", crate::log::LogVal::id(&dest.id())), ("ip", fmt_ip(&dest).into()), ("flag", flags_string(task.flags).into())],
         );
         self.history.add_bytes(&dest.id().0, self.sh.clock.now().add(DIAL_HISTORY_EXPIRATION));
         self.dialing.insert(dest.id(), task.clone());
@@ -627,13 +627,13 @@ impl DialTask {
                     delay = MAX_RESOLVE_DELAY;
                 }
                 st.resolve_delay = delay;
-                crate::log::debug("Resolving node failed", &[("id", dest.id().to_string()), ("newdelay", delay.go_string())]);
+                crate::log::debug("Resolving node failed", &[("id", crate::log::LogVal::id(&dest.id())), ("newdelay", delay.go_string().into())]);
                 false
             }
             Some(n) => {
                 st.resolve_delay = INITIAL_RESOLVE_DELAY;
                 st.dest = n.clone();
-                crate::log::debug("Resolved node", &[("id", n.id().to_string()), ("addr", node_addr(&n))]);
+                crate::log::debug("Resolved node", &[("id", crate::log::LogVal::id(&n.id())), ("addr", node_addr(&n).into())]);
                 true
             }
         }
@@ -646,7 +646,7 @@ impl DialTask {
             Err(e) => {
                 crate::log::trace(
                     "Dial error",
-                    &[("id", dest.id().to_string()), ("addr", node_addr(dest)), ("conn", flags_string(self.flags)), ("err", e.to_string())],
+                    &[("id", crate::log::LogVal::id(&dest.id())), ("addr", node_addr(dest).into()), ("conn", flags_string(self.flags).into()), ("err", e.to_string().into())],
                 );
                 return Err(DialErr::Dial);
             }

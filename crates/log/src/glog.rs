@@ -109,6 +109,12 @@ impl GlogHandler {
         self.level.store(level as u32, Ordering::SeqCst);
     }
 
+    /// Go `Verbosity(Lvl(n))` for any integer `n`: Go stores `uint32(level)`, so values above
+    /// Trace log everything and negative values wrap to a huge ceiling.
+    pub fn verbosity_raw(&self, level: i64) {
+        self.level.store(level as u32, Ordering::SeqCst);
+    }
+
     /// Go `Vmodule`: sets the glog verbosity pattern, a comma-separated list of `pattern=N`.
     /// Go matches against `<import path>/<file>.go`; here the file is `quorum/<crate>/<file>.rs`,
     /// so a trailing `.go` in a pattern is accepted as `.rs`.

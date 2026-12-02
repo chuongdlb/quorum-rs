@@ -616,7 +616,7 @@ impl NodeStateMachine {
             if key.len() != self.db_node_key.len() + 32 {
                 log::error(
                     "Node state db entry with invalid length",
-                    &[("found", key.len().to_string()), ("expected", (self.db_node_key.len() + 32).to_string())],
+                    &[("found", (key.len().to_string()).into()), ("expected", ((self.db_node_key.len() + 32).to_string()).into())],
                 );
                 continue;
             }
@@ -632,14 +632,14 @@ impl NodeStateMachine {
         let enc: NodeInfoEnc = match quorum_rlp::decode(data) {
             Ok(e) => e,
             Err(e) => {
-                log::error("Failed to decode node info", &[("id", id.to_string()), ("error", e.to_string())]);
+                log::error("Failed to decode node info", &[("id", crate::log::LogVal::id(&id)), ("error", (e.to_string()).into())]);
                 return;
             }
         };
         let n = match Node::new(&DummyIdentity(id), &enc.enr) {
             Ok(n) => n,
             Err(e) => {
-                log::error("Failed to create node from stored record", &[("id", id.to_string()), ("error", e.to_string())]);
+                log::error("Failed to create node from stored record", &[("id", crate::log::LogVal::id(&id)), ("error", (e.to_string()).into())]);
                 return;
             }
         };
@@ -647,12 +647,12 @@ impl NodeStateMachine {
         node.db = true;
 
         if enc.version != self.version {
-            log::debug("Removing stored node with unknown version", &[("current", self.version.to_string()), ("stored", enc.version.to_string())]);
+            log::debug("Removing stored node with unknown version", &[("current", (self.version.to_string()).into()), ("stored", (enc.version.to_string()).into())]);
             self.delete_node(id);
             return;
         }
         if enc.fields.len() > g.fields.len() {
-            log::error("Invalid node field count", &[("id", id.to_string()), ("stored", enc.fields.len().to_string())]);
+            log::error("Invalid node field count", &[("id", crate::log::LogVal::id(&id)), ("stored", (enc.fields.len().to_string()).into())]);
             return;
         }
         // Resolve persisted node fields
@@ -667,12 +667,12 @@ impl NodeStateMachine {
                         node.field_count += 1;
                     }
                     Err(e) => {
-                        log::error("Failed to decode node field", &[("id", id.to_string()), ("field name", g.fields[i].def.name.clone()), ("error", e)]);
+                        log::error("Failed to decode node field", &[("id", crate::log::LogVal::id(&id)), ("field name", (g.fields[i].def.name.clone()).into()), ("error", (e).into())]);
                         return;
                     }
                 },
                 None => {
-                    log::error("Cannot decode node field", &[("id", id.to_string()), ("field name", g.fields[i].def.name.clone())]);
+                    log::error("Cannot decode node field", &[("id", crate::log::LogVal::id(&id)), ("field name", (g.fields[i].def.name.clone()).into())]);
                     return;
                 }
             }
@@ -681,7 +681,7 @@ impl NodeStateMachine {
         node.state = enc.state;
         let fields = node.fields.clone();
         g.offline_callback_list.push(OfflineCallback { node: node.node.clone(), state: node.state, fields });
-        log::debug("Loaded node state", &[("id", id.to_string()), ("state", self.flags(enc.state).to_string())]);
+        log::debug("Loaded node state", &[("id", crate::log::LogVal::id(&id)), ("state", (self.flags(enc.state).to_string()).into())]);
         g.nodes.insert(id, node);
     }
 
@@ -701,7 +701,7 @@ impl NodeStateMachine {
             stored_state &= !t.mask.load(Ordering::SeqCst);
         }
         let mut enc = NodeInfoEnc { enr: node.node.record(), version: self.version, state: stored_state, fields: vec![Vec::new(); field_defs.len()] };
-        log::debug("Saved node state", &[("id", id.to_string()), ("state", self.flags(enc.state).to_string())]);
+        log::debug("Saved node state", &[("id", crate::log::LogVal::id(&id)), ("state", (self.flags(enc.state).to_string()).into())]);
         let mut last_index: isize = -1;
         for (i, f) in node.fields.iter().enumerate() {
             let Some(f) = f else { continue };
@@ -743,7 +743,7 @@ impl NodeStateMachine {
         for (id, node) in nodes.iter_mut() {
             if node.dirty {
                 if let Err(e) = self.save_node(*id, node, fields, &hook) {
-                    log::error("Failed to save node", &[("id", id.to_string()), ("error", e)]);
+                    log::error("Failed to save node", &[("id", crate::log::LogVal::id(&id)), ("error", (e).into())]);
                 }
             }
         }
@@ -773,7 +773,7 @@ impl NodeStateMachine {
             if node.dirty {
                 let r = self.save_node(id, node, fields, &hook);
                 if let Err(e) = &r {
-                    log::error("Failed to save node", &[("id", id.to_string()), ("error", e.clone())]);
+                    log::error("Failed to save node", &[("id", crate::log::LogVal::id(&id)), ("error", (e.clone()).into())]);
                 }
                 return r.map_err(Error::Other);
             }
@@ -1090,7 +1090,7 @@ impl NodeStateMachine {
         };
         if let Some(v) = &value {
             if v.type_id() != ftype {
-                log::error("Invalid field type", &[("required", ftype_name.to_string())]);
+                log::error("Invalid field type", &[("required", (ftype_name.to_string()).into())]);
                 return Err(Error::InvalidField);
             }
         }
@@ -1181,7 +1181,7 @@ impl NodeStateMachine {
                 if new_match {
                     c = count.fetch_add(1, Ordering::SeqCst) + 1;
                     if !name.is_empty() {
-                        log::debug("Node entered", &[("set", name.clone()), ("id", n.id().to_string()), ("count", c.to_string())]);
+                        log::debug("Node entered", &[("set", (name.clone()).into()), ("id", crate::log::LogVal::id(&n.id())), ("count", (c.to_string()).into())]);
                     }
                     if let Some(m) = &in_meter {
                         m.mark(1);
@@ -1189,7 +1189,7 @@ impl NodeStateMachine {
                 } else {
                     c = count.fetch_sub(1, Ordering::SeqCst) - 1;
                     if !name.is_empty() {
-                        log::debug("Node left", &[("set", name.clone()), ("id", n.id().to_string()), ("count", c.to_string())]);
+                        log::debug("Node left", &[("set", (name.clone()).into()), ("id", crate::log::LogVal::id(&n.id())), ("count", (c.to_string()).into())]);
                     }
                     if let Some(m) = &out_meter {
                         m.mark(1);

@@ -78,7 +78,7 @@ impl Tracker {
         if st.pending.contains_key(&id) {
             crate::log::error(
                 "Network request id collision",
-                &[("protocol", self.protocol.clone()), ("version", version.to_string()), ("code", req_code.to_string()), ("id", id.to_string())],
+                &[("protocol", self.protocol.clone().into()), ("version", version.to_string().into()), ("code", req_code.to_string().into()), ("id", id.to_string().into())],
             );
             return;
         }
@@ -88,11 +88,11 @@ impl Tracker {
             crate::log::error(
                 "Request tracker exceeded allowance",
                 &[
-                    ("pending", pending.to_string()),
-                    ("peer", peer.to_string()),
-                    ("protocol", self.protocol.clone()),
-                    ("version", version.to_string()),
-                    ("code", req_code.to_string()),
+                    ("pending", pending.to_string().into()),
+                    ("peer", peer.to_string().into()),
+                    ("protocol", self.protocol.clone().into()),
+                    ("version", version.to_string().into()),
+                    ("code", req_code.to_string().into()),
                 ],
             );
             return;
@@ -173,8 +173,8 @@ impl Tracker {
             crate::log::warn(
                 "Network response id collision",
                 &[
-                    ("have", format!("{}:{}/{}:{}", peer, self.protocol, version, code)),
-                    ("want", format!("{}:{}/{}:{}", peer, self.protocol, req.version, req.res_code)),
+                    ("have", (format!("{}:{}/{}:{}", peer, self.protocol, version, code)).into()),
+                    ("want", (format!("{}:{}/{}:{}", peer, self.protocol, req.version, req.res_code)).into()),
                 ],
             );
             return;

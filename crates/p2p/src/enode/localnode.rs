@@ -297,11 +297,11 @@ impl LocalNode {
         crate::log::info(
             "New local node record",
             &[
-                ("seq", st.seq.to_string()),
-                ("id", n.id().to_string()),
-                ("ip", n.ip().map(|i| ip_string(&i)).unwrap_or_else(|| "<nil>".into())),
-                ("udp", n.udp().to_string()),
-                ("tcp", n.tcp().to_string()),
+                ("seq", crate::log::LogVal::uint(st.seq)),
+                ("id", crate::log::LogVal::id(&n.id())),
+                ("ip", (n.ip().map(|i| ip_string(&i)).unwrap_or_else(|| "<nil>".into())).into()),
+                ("udp", (n.udp().to_string()).into()),
+                ("tcp", (n.tcp().to_string()).into()),
             ],
         );
         st.cur = Some(n);

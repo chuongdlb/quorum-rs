@@ -88,7 +88,7 @@ pub async fn new_qlight_client_transport(conn: BoxStream, dial_dest: Option<Publ
                 Arc::new(new_rlpx(Box::new(tls), dial_dest))
             }
             Ok(Err(e)) => {
-                crate::log::error("Failure setting up qlight client transport", &[("err", e.to_string())]);
+                crate::log::error("Failure setting up qlight client transport", &[("err", e.to_string().into())]);
                 tls_error(e)
             }
             Err(_) => {
@@ -116,7 +116,7 @@ pub async fn new_qlight_server_transport(conn: BoxStream, dial_dest: Option<Publ
                 Arc::new(new_rlpx(Box::new(tls), dial_dest))
             }
             Ok(Err(e)) => {
-                crate::log::error("Failure setting up qlight server transport", &[("err", e.to_string())]);
+                crate::log::error("Failure setting up qlight server transport", &[("err", e.to_string().into())]);
                 tls_error(e)
             }
             Err(_) => {

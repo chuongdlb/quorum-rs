@@ -401,7 +401,7 @@ impl UdpV4 {
                     match t.node_from_rpc(&toaddr, rn) {
                         Ok(n) => nodes2.lock().unwrap().push(n),
                         Err(e) => {
-                            crate::log::trace("Invalid neighbor node received", &[("addr", toaddr.to_string()), ("err", e.to_string())]);
+                            crate::log::trace("Invalid neighbor node received", &[("addr", toaddr.to_string().into()), ("err", e.to_string().into())]);
                         }
                     }
                 }
@@ -616,7 +616,7 @@ impl UdpV4 {
         };
         crate::log::trace(
             &format!(">> {what}"),
-            &[("id", toid.to_string()), ("addr", toaddr.to_string()), ("err", res.err().map(|e| e.to_string()).unwrap_or_default())],
+            &[("id", crate::log::LogVal::id(&toid)), ("addr", toaddr.to_string().into()), ("err", (res.err().map(|e| e.to_string()).unwrap_or_default()).into())],
         );
     }
 
@@ -627,12 +627,12 @@ impl UdpV4 {
             let (nbytes, from) = match self.inner.conn.read_from_udp(&mut buf).await {
                 Ok(x) => x,
                 Err(e) if netutil::is_temporary_error(&e) => {
-                    crate::log::debug("Temporary UDP read error", &[("err", e.to_string())]);
+                    crate::log::debug("Temporary UDP read error", &[("err", e.to_string().into())]);
                     continue;
                 }
                 Err(e) => {
                     if e.kind() != std::io::ErrorKind::UnexpectedEof {
-                        crate::log::debug("UDP read error", &[("err", e.to_string())]);
+                        crate::log::debug("UDP read error", &[("err", e.to_string().into())]);
                     }
                     return;
                 }
@@ -649,7 +649,7 @@ impl UdpV4 {
         let (packet, from_key, hash) = match v4wire::decode(buf) {
             Ok(x) => x,
             Err(e) => {
-                crate::log::debug("Bad discv4 packet", &[("addr", from.to_string()), ("err", e.err.to_string())]);
+                crate::log::debug("Bad discv4 packet", &[("addr", from.to_string().into()), ("err", e.err.to_string().into())]);
                 return Err(DiscError::Other(e.err.to_string()));
             }
         };
@@ -658,7 +658,7 @@ impl UdpV4 {
         let pre = self.preverify(&packet, from, from_id, &from_key).await;
         crate::log::trace(
             &format!("<< {}", packet.name()),
-            &[("id", from_id.to_string()), ("addr", from.to_string()), ("err", pre.as_ref().err().map(|e| e.to_string()).unwrap_or_default())],
+            &[("id", crate::log::LogVal::id(&from_id)), ("addr", from.to_string().into()), ("err", (pre.as_ref().err().map(|e| e.to_string()).unwrap_or_default()).into())],
         );
         let sender_key = pre?;
         self.handle(&packet, from, from_id, &hash, sender_key).await;

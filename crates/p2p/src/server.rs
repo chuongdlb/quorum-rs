@@ -640,7 +640,7 @@ impl Server {
             // the same port.
             let conn: Arc<dyn UdpConn> = Arc::new(capture_err(bind_udp(&listen_addr).await)?);
             let realaddr = UdpConn::local_addr(&*conn);
-            crate::log::debug("UDP listener up", &[("addr", realaddr.to_string())]);
+            crate::log::debug("UDP listener up", &[("addr", realaddr.to_string().into())]);
             if let Some(n) = &cfg.nat {
                 if !realaddr.ip().is_loopback() {
                     let (tx, rx) = std::sync::mpsc::channel();
@@ -767,7 +767,7 @@ impl Server {
 
     /// Go `run`: the main loop of the server.
     async fn run(self: Arc<Self>, st: Arc<Started>, mut cmd_rx: mpsc::UnboundedReceiver<RunCmd>, mut delpeer_rx: mpsc::UnboundedReceiver<PeerDrop>) {
-        crate::log::info("Started P2P networking", &[("self", st.local_node.node().url_v4())]);
+        crate::log::info("Started P2P networking", &[("self", (st.local_node.node().url_v4()).into())]);
         let mut peers: PeerMap = HashMap::new();
         let mut inbound_count: i64 = 0;
         // Put trusted nodes into a map to speed up checks. Trusted peers are loaded on startup
@@ -781,14 +781,14 @@ impl Server {
                 Some(cmd) = cmd_rx.recv() => match cmd {
                     RunCmd::AddTrusted(n) => {
                         // This is used by AddTrustedPeer to add a node to the trusted node set.
-                        crate::log::trace("Adding trusted node", &[("node", n.to_string())]);
+                        crate::log::trace("Adding trusted node", &[("node", n.to_string().into())]);
                         trusted.insert(n.id());
                         if let Some(p) = peers.get(&n.id()) {
                             p.rw.set(TRUSTED_CONN, true);
                         }
                     }
                     RunCmd::RemoveTrusted(n) => {
-                        crate::log::trace("Removing trusted node", &[("node", n.to_string())]);
+                        crate::log::trace("Removing trusted node", &[("node", n.to_string().into())]);
                         trusted.remove(&n.id());
                         if let Some(p) = peers.get(&n.id()) {
                             p.rw.set(TRUSTED_CONN, false);
@@ -815,8 +815,8 @@ impl Server {
                             let p = self.launch_peer(&st, c.clone());
                             peers.insert(c.node.id(), p.clone());
                             crate::log::debug("Adding p2p peer", &[
-                                ("peercount", peers.len().to_string()), ("id", p.id().to_string()),
-                                ("conn", crate::conn::flags_string(c.flags())), ("addr", p.remote_addr().to_string()), ("name", p.name())]);
+                                ("peercount", (peers.len().to_string()).into()), ("id", crate::log::LogVal::id(&p.id())),
+                                ("conn", (crate::conn::flags_string(c.flags())).into()), ("addr", (p.remote_addr().to_string()).into()), ("name", p.name().into())]);
                             st.dialsched.peer_added(&c).await;
                             if p.inbound() {
                                 inbound_count += 1;
@@ -831,8 +831,8 @@ impl Server {
                     let d = mclock::now().sub(pd.peer.created());
                     peers.remove(&pd.peer.id());
                     crate::log::debug("Removing p2p peer", &[
-                        ("peercount", peers.len().to_string()), ("id", pd.peer.id().to_string()),
-                        ("duration", d.go_string()), ("req", pd.requested.to_string()), ("err", pd.err.to_string())]);
+                        ("peercount", (peers.len().to_string()).into()), ("id", crate::log::LogVal::id(&pd.peer.id())),
+                        ("duration", d.go_string().into()), ("req", pd.requested.to_string().into()), ("err", pd.err.to_string().into())]);
                     st.dialsched.peer_removed(&pd.peer.rw).await;
                     if pd.peer.inbound() {
                         inbound_count -= 1;
@@ -901,7 +901,7 @@ impl Server {
 
     /// Go `listenLoop`: accepts inbound connections.
     async fn listen_loop(self: Arc<Self>, st: Arc<Started>, listener: Arc<dyn Listener>) {
-        crate::log::debug("TCP listener up", &[("addr", listener.addr().to_string())]);
+        crate::log::debug("TCP listener up", &[("addr", (listener.addr().to_string()).into())]);
 
         // The slots limit accepts of new connections.
         let tokens = if self.config.max_pending_peers > 0 { self.config.max_pending_peers } else { DEFAULT_MAX_PENDING_PEERS };
@@ -917,13 +917,13 @@ impl Server {
                     Ok(fd) => break fd,
                     Err(e) if netutil::is_temporary_error(&e) => {
                         if last_log.map(|t| t.elapsed() > std::time::Duration::from_secs(1)).unwrap_or(true) {
-                            crate::log::debug("Temporary read error", &[("err", e.to_string())]);
+                            crate::log::debug("Temporary read error", &[("err", e.to_string().into())]);
                             last_log = Some(std::time::Instant::now());
                         }
                         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                     }
                     Err(e) => {
-                        crate::log::debug("Read error", &[("err", e.to_string())]);
+                        crate::log::debug("Read error", &[("err", e.to_string().into())]);
                         // Wait for slots to be returned on exit. This ensures all connection
                         // tasks are down before listen_loop returns.
                         drop(permit);
@@ -938,13 +938,13 @@ impl Server {
                 Addr::Pipe => None,
             };
             if let Err(e) = self.check_inbound_conn(&st, remote_ip) {
-                crate::log::debug("Rejected inbound connection", &[("addr", fd.remote.to_string()), ("err", e)]);
+                crate::log::debug("Rejected inbound connection", &[("addr", fd.remote.to_string().into()), ("err", e.into())]);
                 drop(fd);
                 continue;
             }
             let fd = if remote_ip.is_some() {
                 let fd = crate::metrics::new_metered_conn(fd, true);
-                crate::log::trace("Accepted connection", &[("addr", fd.remote.to_string())]);
+                crate::log::trace("Accepted connection", &[("addr", fd.remote.to_string().into())]);
                 fd
             } else {
                 fd
@@ -1005,7 +1005,7 @@ impl Server {
         if let Some(d) = &dial_dest {
             if d.pubkey().is_none() {
                 let err = Error::msg("dial destination doesn't have a secp256k1 public key");
-                crate::log::trace("Setting up connection failed", &[("addr", remote.to_string()), ("conn", crate::conn::flags_string(flags)), ("err", err.to_string())]);
+                crate::log::trace("Setting up connection failed", &[("addr", remote.to_string().into()), ("conn", (crate::conn::flags_string(flags)).into()), ("err", err.to_string().into())]);
                 return Err(err);
             }
         }
@@ -1014,7 +1014,7 @@ impl Server {
         let remote_pubkey = match transport.do_enc_handshake(key).await {
             Ok(k) => k,
             Err(e) => {
-                crate::log::trace("Failed RLPx handshake", &[("addr", remote.to_string()), ("conn", crate::conn::flags_string(flags)), ("err", e.to_string())]);
+                crate::log::trace("Failed RLPx handshake", &[("addr", remote.to_string().into()), ("conn", (crate::conn::flags_string(flags)).into()), ("err", e.to_string().into())]);
                 return Err(e);
             }
         };
@@ -1024,8 +1024,8 @@ impl Server {
             None => node_from_conn(&remote_pubkey, &remote),
         };
         let mut c = Conn::new(local, remote, Some(transport.clone()), node, flags);
-        let clog = |msg: &str, extra: &[(&str, String)]| {
-            let mut ctx = vec![("id", c.node.id().to_string()), ("addr", remote.to_string()), ("conn", crate::conn::flags_string(c.flags()))];
+        let clog = |msg: &str, extra: &[(&str, crate::log::LogVal)]| {
+            let mut ctx: Vec<(&str, crate::log::LogVal)> = vec![("id", crate::log::LogVal::id(&c.node.id())), ("addr", remote.to_string().into()), ("conn", crate::conn::flags_string(c.flags()).into())];
             ctx.extend(extra.iter().map(|(k, v)| (*k, v.clone())));
             crate::log::trace(msg, &ctx);
         };
@@ -1036,7 +1036,7 @@ impl Server {
         if let Some(check) = raft {
             if !check(&c.node) {
                 let node = c.node.id().to_string();
-                crate::log::trace("incoming connection peer is not in the raft cluster", &[("enode.id", node.clone())]);
+                crate::log::trace("incoming connection peer is not in the raft cluster", &[("enode.id", node.clone().into())]);
                 let (a, b) = short_id(&node);
                 return Err(Error::Peer(PeerError::new(ERR_NOT_IN_RAFT_CLUSTER, &format!("id={a}…{b}"))));
             }
@@ -1048,13 +1048,13 @@ impl Server {
         clog(
             "Quorum permissioning",
             &[
-                ("EnableNodePermission", self.config.enable_node_permission.to_string()),
-                ("DataDir", self.config.data_dir.clone()),
-                ("Current Node ID", current_node.clone()),
-                ("Node Name", cnode_name),
-                ("Dialed Dest", dial_dest.as_ref().map(|d| d.to_string()).unwrap_or_else(|| "<nil>".into())),
-                ("Connection ID", c.node.id().to_string()),
-                ("Connection String", c.node.id().to_string()),
+                ("EnableNodePermission", self.config.enable_node_permission.to_string().into()),
+                ("DataDir", self.config.data_dir.clone().into()),
+                ("Current Node ID", current_node.clone().into()),
+                ("Node Name", cnode_name.into()),
+                ("Dialed Dest", dial_dest.as_ref().map(|d| d.to_string()).unwrap_or_else(|| "<nil>".to_string()).into()),
+                ("Connection ID", crate::log::LogVal::id(&c.node.id())),
+                ("Connection String", c.node.id().to_string().into()),
             ],
         );
 
@@ -1087,7 +1087,7 @@ impl Server {
         match self.checkpoint_post_handshake(&st, c.node.id(), c.flags()).await {
             Ok(f) => c.set(TRUSTED_CONN, f & TRUSTED_CONN != 0 || c.is(TRUSTED_CONN)),
             Err(e) => {
-                clog("Rejected peer", &[("err", e.to_string())]);
+                clog("Rejected peer", &[("err", e.to_string().into())]);
                 return Err(e);
             }
         }
@@ -1096,13 +1096,13 @@ impl Server {
         let mut phs = match transport.do_proto_handshake(&st.our_handshake).await {
             Ok(p) => p,
             Err(e) => {
-                clog("Failed p2p handshake", &[("err", e.to_string())]);
+                clog("Failed p2p handshake", &[("err", e.to_string().into())]);
                 return Err(e);
             }
         };
         let id = c.node.id();
         if keccak256(&phs.id).0 != id.0 {
-            clog("Wrong devp2p handshake identity", &[("phsid", hex::encode(&phs.id))]);
+            clog("Wrong devp2p handshake identity", &[("phsid", hex::encode(&phs.id).into())]);
             return Err(Error::Disc(DiscReason::DiscUnexpectedIdentity));
         }
         // To continue support of IBFT1.0 with besu
@@ -1113,7 +1113,7 @@ impl Server {
         c.name = phs.name;
         let c = Arc::new(c);
         if let Err(e) = self.checkpoint_add_peer(&st, c.clone()).await {
-            crate::log::trace("Rejected peer", &[("id", id.to_string()), ("addr", remote.to_string()), ("conn", crate::conn::flags_string(c.flags())), ("err", e.to_string())]);
+            crate::log::trace("Rejected peer", &[("id", crate::log::LogVal::id(&id)), ("addr", remote.to_string().into()), ("conn", (crate::conn::flags_string(c.flags())).into()), ("err", e.to_string().into())]);
             return Err(e);
         }
         Ok(())
