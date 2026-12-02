@@ -315,6 +315,7 @@ fn parse_url_matches_go() {
 struct GoDns {
     child: std::process::Child,
     addr: std::net::SocketAddr,
+    file: PathBuf,
 }
 
 impl GoDns {
@@ -327,7 +328,7 @@ impl GoDns {
         let mut line = String::new();
         std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
         let addr = line.trim().strip_prefix("listening ").unwrap_or_else(|| panic!("bad dnsserve line {line:?}")).parse().unwrap();
-        GoDns { child, addr }
+        GoDns { child, addr, file: f }
     }
 }
 
@@ -335,6 +336,7 @@ impl Drop for GoDns {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        let _ = std::fs::remove_file(&self.file);
     }
 }
 

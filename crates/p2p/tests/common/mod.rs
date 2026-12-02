@@ -48,11 +48,44 @@ pub fn free_udp_port() -> u16 {
 }
 
 /// A short unique scratch directory (IPC socket paths are limited to ~104 bytes on macOS).
+///
+/// The directories are removed when the test process exits, unless a test panicked (then they stay
+/// for the post-mortem).
 pub fn short_dir(tag: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let d = PathBuf::from(format!("/tmp/qrs-{}-{}-{}", std::process::id(), tag, n));
     std::fs::create_dir_all(&d).unwrap();
+    register_cleanup(&d);
     d
+}
+
+static CLEANUP_DIRS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+static CLEANUP_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+extern "C" fn cleanup_at_exit() {
+    if CLEANUP_FAILED.load(Ordering::SeqCst) {
+        return;
+    }
+    if let Ok(dirs) = CLEANUP_DIRS.lock() {
+        for d in dirs.iter() {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+}
+
+fn register_cleanup(d: &std::path::Path) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            CLEANUP_FAILED.store(true, Ordering::SeqCst);
+            prev(info);
+        }));
+        unsafe {
+            libc::atexit(cleanup_at_exit);
+        }
+    });
+    CLEANUP_DIRS.lock().unwrap().push(d.to_path_buf());
 }
 
 pub struct Geth {
