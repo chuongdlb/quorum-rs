@@ -1,0 +1,71 @@
+//! Port of go-ethereum/GoQuorum `common`: fixed-size primitive types and hex helpers.
+//!
+//! API frozen for the other crates:
+//! - [`Address`] (20 bytes), [`Hash`] (32 bytes), [`EncryptedPayloadHash`] (64 bytes, Quorum)
+//! - [`Bytes`] (hex-serialised byte vector, Go `hexutil.Bytes`)
+//! - [`U256`] (re-export of `ruint::aliases::U256`)
+//! - [`keccak256`]
+//! - [`hexutil`] (Go `common/hexutil` string forms)
+
+pub mod hexutil;
+mod types;
+
+pub use ruint;
+pub use ruint::aliases::U256;
+pub use types::{Address, Bytes, EncryptedPayloadHash, Hash};
+
+/// Keccak-256 of the concatenation of `parts` is `keccak256_concat`; this hashes one slice.
+pub fn keccak256(data: &[u8]) -> Hash {
+    keccak256_concat(&[data])
+}
+
+/// Keccak-256 over several slices, as Go `crypto.Keccak256(data...)`.
+pub fn keccak256_concat(parts: &[&[u8]]) -> Hash {
+    use tiny_keccak::{Hasher, Keccak};
+    let mut k = Keccak::v256();
+    for p in parts {
+        k.update(p);
+    }
+    let mut out = [0u8; 32];
+    k.finalize(&mut out);
+    Hash(out)
+}
+
+/// Hash of the empty byte string (Go `crypto.Keccak256(nil)`, the empty code hash).
+pub const EMPTY_CODE_HASH: Hash = Hash([
+    0xc5, 0xd2, 0x46, 0x01, 0x86, 0xf7, 0x23, 0x3c, 0x92, 0x7e, 0x7d, 0xb2, 0xdc, 0xc7, 0x03, 0xc0,
+    0xe5, 0x00, 0xb6, 0x53, 0xca, 0x82, 0x27, 0x3b, 0x7b, 0xfa, 0xd8, 0x04, 0x5d, 0x85, 0xa4, 0x70,
+]);
+
+/// Root hash of an empty trie (Go `types.EmptyRootHash`).
+pub const EMPTY_ROOT_HASH: Hash = Hash([
+    0x56, 0xe8, 0x1f, 0x17, 0x1b, 0xcc, 0x55, 0xa6, 0xff, 0x83, 0x45, 0xe6, 0x92, 0xc0, 0xf8, 0x6e,
+    0x5b, 0x48, 0xe0, 0x1b, 0x99, 0x6c, 0xad, 0xc0, 0x01, 0x62, 0x2f, 0xb5, 0xe3, 0x63, 0xb4, 0x21,
+]);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constants() {
+        assert_eq!(keccak256(&[]), EMPTY_CODE_HASH);
+        assert_eq!(keccak256(&[0x80]), EMPTY_ROOT_HASH);
+    }
+
+    #[test]
+    fn address_checksum() {
+        let a: Address = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed".parse().unwrap();
+        assert_eq!(a.to_string(), "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed");
+        assert_eq!(serde_json::to_string(&a).unwrap(), "\"0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed\"");
+    }
+
+    #[test]
+    fn set_bytes_semantics() {
+        // Go SetBytes: longer input keeps the rightmost bytes, shorter is left-padded.
+        let h = Hash::from_slice(&[1, 2]);
+        assert_eq!(h.0[30..], [1, 2]);
+        let long = [7u8; 40];
+        assert_eq!(Address::from_slice(&long).0, [7u8; 20]);
+    }
+}

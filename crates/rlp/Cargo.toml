@@ -1,0 +1,12 @@
+[package]
+name = "quorum-rlp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+hex.workspace = true
