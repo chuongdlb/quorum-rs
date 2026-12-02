@@ -724,7 +724,14 @@ class Rehearsal:
                               "committers": sorted(c.lower() for c in (sg.get("Committers") or sg.get("committers") or []))}
                 except Exception as e:
                     a[who] = {"error": repr(e)[:160]}
-            same = same and len({json.dumps(v, sort_keys=True) for v in a.values()}) == 1
+            # the committed seals are outside the block hash and each node keeps the quorum of seals it
+            # collected (or received), so the committer SET legitimately differs between nodes, Go ones
+            # included (seen 2026-12-03: block 120, same hash, node 4's seals differ from nodes 2, 3, 5).
+            # Equal: keys, miner, author; per node: committers are >= 3 distinct validators
+            vals = set(addr(i) for i in VALIDATORS)
+            core = {json.dumps({k: v.get(k) for k in ("keys", "miner", "author", "error")}, sort_keys=True) for v in a.values()}
+            quorum = all(len(set(v.get("committers", [])) & vals) >= 3 for v in a.values())
+            same = same and len(core) == 1 and quorum
             rows.append({"height": x, **a})
         self.res["measure"]["authorship"] = rows
         self.check(f"authorship-rpc-same-on-go-and-{n.impl}", same, rows[:3])
