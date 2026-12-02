@@ -1,0 +1,6 @@
+# sha256 of the Go-produced datadir archives in scratch/auditor/datadirs (make_datadirs.py)
+859b9e649ca193965ddca33720a66b4a1cfe71c53f993c85ff584af078f11c19  D2-qbft-full-snap.tar.gz
+fcc9b29469fa556b87823889b613c2b23ee503d24917da82491ec0201f7188b9  D3-ibft.tar.gz
+75384ead588a560e663a9e154e509eaa8732936320ea538f4a3e6a77de6a552a  D4-raft.tar.gz
+3af65d0a3763854aad7012f5c269432aa4409add0d8319954d86440dc66d4282  D7-qbft-archive.tar.gz
+ad367499521c62c935bbbdfc550c0f92512608197364811cbcc52387cc4c4c8c  D8-qbft-nosnap.tar.gz

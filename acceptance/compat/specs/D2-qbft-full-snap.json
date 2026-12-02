@@ -1,0 +1,54 @@
+{
+ "api": "admin,eth,net,web3,txpool,debug,personal,istanbul",
+ "built_with": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+ "desc": "single QBFT validator, gcmode full (default), snapshot enabled (default)",
+ "engine": "qbft",
+ "facts": {
+  "head": 163,
+  "stop_exit": 0
+ },
+ "flags": [],
+ "genesis": "genesis-qbft1.json",
+ "id": "D2-qbft-full-snap",
+ "invariants": {
+  "db_inspect": [
+   "|    DATABASE     |      CATEGORY      |    SIZE     | ITEMS |",
+   "| Key-Value store | Headers            | 108.36 KiB  |   164 |",
+   "| Key-Value store | Bodies             | 72.08 KiB   |   164 |",
+   "| Key-Value store | Receipt lists      | 28.66 KiB   |   164 |",
+   "| Key-Value store | Difficulties       | 6.92 KiB    |   164 |",
+   "| Key-Value store | Block number->hash | 6.73 KiB    |   164 |",
+   "| Key-Value store | Block hash->number | 6.57 KiB    |   164 |",
+   "| Key-Value store | Transaction index  | 19.92 KiB   |   600 |",
+   "| Key-Value store | Bloombit index     | 0.00 B      |     0 |",
+   "| Key-Value store | Contract codes     | 129.00 B    |     2 |",
+   "| Key-Value store | Trie nodes         | 377.46 KiB  |  3339 |",
+   "| Key-Value store | Trie preimages     | 160.51 KiB  |  2226 |",
+   "| Key-Value store | Account snapshot   | 888.00 B    |    18 |",
+   "| Key-Value store | Storage snapshot   | 0.00 B      |     0 |",
+   "| Key-Value store | Clique snapshots   | 0.00 B      |     0 |",
+   "| Key-Value store | Singleton metadata | 166.66 KiB  |     8 |",
+   "| Key-Value store | Shutdown metadata  | 19.00 B     |     1 |",
+   "| Ancient store   | Headers            | 6.00 B      |     0 |",
+   "| Ancient store   | Bodies             | 6.00 B      |     0 |",
+   "| Ancient store   | Receipt lists      | 6.00 B      |     0 |",
+   "| Ancient store   | Difficulties       | 6.00 B      |     0 |",
+   "| Ancient store   | Block number->hash | 6.00 B      |     0 |",
+   "| Light client    | CHT trie nodes     | 0.00 B      |     0 |",
+   "| Light client    | Bloom trie nodes   | 0.00 B      |     0 |",
+   "|                         TOTAL        | 1007.73 KIB |       |"
+  ],
+  "files": [
+   "LOCK",
+   "chaindata",
+   "lightchaindata",
+   "nodekey",
+   "nodes",
+   "transactions.rlp",
+   "triecache"
+  ],
+  "frozen_items": 0,
+  "keystore_files": 2,
+  "oracle_head": 163
+ }
+}

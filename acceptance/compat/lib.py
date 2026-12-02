@@ -22,6 +22,18 @@ PTM_KEYS = ["BULeR8JyUWhiuuCMU/HLA0Q5pzkYT+cHII3ZKBey3Bo=",   # resident key A
             "1iTZde/ndBHvzhcl7V68x44Vx7pl8nwx9LqnM/AfJUg="]   # remote party C (never resident)
 
 
+def default_path(spec):
+    """RPC path for a datadir: MPS nodes have no "private" PSI, so every call names one (PS1 by
+    default; a PTM key's own PSI when sending from it)."""
+    return "/?PSI=PS1" if spec.get("mps") else "/"
+
+
+def psi_path_for_key(spec, ptm_key):
+    if not spec.get("mps"):
+        return "/"
+    return "/?PSI=PS1" if ptm_key == PTM_KEYS[0] else "/?PSI=PS2"
+
+
 def keys():
     return json.load(open(os.path.join(GEN, "keys.json")))
 
@@ -109,8 +121,8 @@ class GethProc:
     def ready(self, timeout=180):
         return wait_rpc(self.http, timeout=timeout, proc=type("P", (), {"alive": lambda s: self.proc.poll() is None})())
 
-    def rpc(self):
-        return RPC(self.http, timeout=120)
+    def rpc(self, path=None):
+        return RPC(self.http, timeout=120, path=path or default_path(self.spec))
 
     def stop(self, kill=False, grace=120):
         if self.proc.poll() is not None:

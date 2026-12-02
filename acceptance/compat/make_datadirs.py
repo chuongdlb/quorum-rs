@@ -18,8 +18,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import (ARCHIVES, GEN, GO, GO_RAFTLO, PASSWORD, PTM, PTM_KEYS, GethProc, RPC, archive, free_port,  # noqa: E402
-                 keys, run)
+from lib import (ARCHIVES, GEN, GO, GO_RAFTLO, PASSWORD, PTM, PTM_KEYS, GethProc, RPC, archive, extract,  # noqa: E402
+                 free_port, keys, psi_path_for_key, run)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COUNTER_RUNTIME = "3660201460195733546001018033556000523360206000a1005b6000355460005260206000f3"
@@ -68,8 +68,8 @@ def init_datadir(geth, spec, data, account_keys):
     shutil.rmtree(tmp)
 
 
-def send_presigned(rpc, n, rate=50.0):
-    txs = [json.loads(l) for l in open(os.path.join(GEN, "txs-w5.jsonl"))][:n]
+def send_presigned(rpc, n, rate=50.0, offset=0):
+    txs = [json.loads(l) for l in open(os.path.join(GEN, "txs-w5.jsonl"))][offset:offset + n]
     nxt = time.time()
     for t in txs:
         d = nxt - time.time()
@@ -91,7 +91,7 @@ def wait_receipts(rpc, hashes, timeout=300):
     assert not pend, f"{len(pend)} txs not mined"
 
 
-def wait_head(rpc, n, timeout=300):
+def wait_head(rpc, n, timeout=600):
     deadline = time.time() + timeout
     while time.time() < deadline:
         if int(rpc.call("eth_blockNumber"), 16) >= n:
@@ -100,14 +100,26 @@ def wait_head(rpc, n, timeout=300):
     raise AssertionError(f"head did not reach {n}")
 
 
-def private_txs(rpc, frm, mps=False):
-    """Private contract deployments and calls through personal_sendTransaction (node signs)."""
+# Head floor for produced chains: past the 128-block in-memory trie window of gcmode full and the
+# 128-layer snapshot diff stack, so state at old heights really comes from disk (or is pruned).
+HEAD_FLOOR = 140
+SPREAD_RATE = 4.0   # txs/s on 1-second-period chains
+
+
+def private_txs(node, frm, mps=False):
+    """Private contract deployments and calls through personal_sendTransaction (node signs).
+    On MPS each send goes to the PSI that owns its privateFrom key."""
     out = []
+    rpc = node.rpc()
 
     def send(args):
         base = {"from": frm, "gas": "0x40000", "gasPrice": "0x0"}
         base.update(args)
-        h = rpc.call("personal_sendTransaction", base, PASSWORD)
+        r = node.rpc(psi_path_for_key(node.spec, args.get("privateFrom", PTM_KEYS[0])))
+        h = r.call("personal_sendTransaction", base, PASSWORD)
+        # PP/PSV simulation runs against the latest *mined* state (sender nonce included), so each
+        # private tx waits for its receipt before the next is simulated
+        wait_receipts(r, [h])
         out.append(h)
         return h
 
@@ -157,23 +169,31 @@ def build(did, spec, workdir):
     if spec.get("ptm"):
         ptm = PTM(os.path.join(root, "ptm.json"), os.path.join(root, "ptm-build.log"), mps=spec.get("mps", False))
     acct1 = k["nodes"][1]["address"]
+    nodes = []
+
+    def startnode(mode, name="build"):
+        n = GethProc(geth, spec, data, root, mode, ptm=ptm, name=name)
+        nodes.append(n)
+        assert n.ready(), f"node did not start, see {n.log}"
+        return n
+
+    def imp(chain):
+        rc, out = run([geth, "--datadir", data, "--ipcdisable", "--nodiscover", "--nat", "none", "import",
+                       os.path.join(GEN, chain)], spec, timeout=7200)
+        assert rc == 0, out[-2000:]
+
     try:
         if did == "D1-clique-freezer":
-            rc, out = run([geth, "--datadir", data, "--ipcdisable", "--nodiscover", "--nat", "none", "import",
-                           os.path.join(GEN, "chain-freezer.gen.rlp")], timeout=7200)
-            assert rc == 0, out[-2000:]
-            node = GethProc(geth, spec, data, root, "mine", name="build")
-            assert node.ready()
+            imp("chain-freezer.gen.rlp")
+            node = startnode("mine")
             # The freezer moves blocks older than 90,000 below head into ancients; it re-checks every
             # minute, so keep the node sealing long enough for at least two passes.
             time.sleep(150)
-            rpc = node.rpc()
-            facts["head"] = int(rpc.call("eth_blockNumber"), 16)
-            rc2 = node.stop()
-            facts["stop_exit"] = rc2
+            facts["head"] = int(node.rpc().call("eth_blockNumber"), 16)
+            facts["stop_exit"] = node.stop()
         elif did == "D10-keystore-txjournal":
-            node = GethProc(geth, spec, data, root, "static", name="build")
-            assert node.ready()
+            imp("chain-w4.gen.rlp")   # 3,000 blocks of history so the datadir is not genesis-only
+            node = startnode("static")
             rpc = node.rpc()
             hs = []
             for nonce in (0, 1, 2, 5):   # 0..2 pending, 5 queued (nonce gap)
@@ -181,82 +201,146 @@ def build(did, spec, workdir):
                                                                 "value": hex(1000 + nonce), "gas": "0x5208", "gasPrice": "0x0",
                                                                 "nonce": hex(nonce)}, PASSWORD))
             st = rpc.call("txpool_status")
-            facts.update(txpool_status=st, local_txs=hs)
+            facts.update(txpool_status=st, local_txs=hs, head=int(rpc.call("eth_blockNumber"), 16))
             assert int(st["pending"], 16) == 3 and int(st["queued"], 16) == 1, st
             facts["stop_exit"] = node.stop()
             assert os.path.getsize(os.path.join(data, "geth", "transactions.rlp")) > 0
+        elif did == "D9-qbft-unclean":
+            # session 1: clean stop past the head floor, so a committed trie exists on disk
+            node = startnode("mine", "build1")
+            rpc = node.rpc()
+            txs = send_presigned(rpc, 300, rate=SPREAD_RATE)
+            wait_receipts(rpc, [t["hash"] for t in txs[-10:]])
+            wait_head(rpc, HEAD_FLOOR)
+            facts["head_session1"] = int(rpc.call("eth_blockNumber"), 16)
+            facts["stop_exit_session1"] = node.stop()
+            # session 2: kill -9 in the middle of the load
+            node = startnode("mine", "build2")
+            rpc = node.rpc()
+            send_presigned(rpc, 600, offset=300)
+            facts["head_before_kill"] = int(rpc.call("eth_blockNumber"), 16)
+            facts["kill_exit"] = node.stop(kill=True)
         else:
-            node = GethProc(geth, spec, data, root, "mine", ptm=ptm, name="build")
-            assert node.ready()
+            node = startnode("mine")
             rpc = node.rpc()
             n = 1200 if spec["engine"] == "raft" else 600
-            if did == "D9-qbft-unclean":
-                # kill -9 in the middle of the load
-                send_presigned(rpc, 900)
-                facts["head_before_kill"] = int(rpc.call("eth_blockNumber"), 16)
-                facts["kill_exit"] = node.stop(kill=True)
-            else:
-                txs = send_presigned(rpc, n)
-                wait_receipts(rpc, [t["hash"] for t in txs[-10:]])
-                if spec.get("ptm"):
-                    facts["private"] = private_txs(rpc, acct1, mps=spec.get("mps", False))
-                if spec["engine"] != "raft":
-                    wait_head(rpc, int(rpc.call("eth_blockNumber"), 16) + 10)
-                facts["head"] = int(rpc.call("eth_blockNumber"), 16)
-                facts["stop_exit"] = node.stop()
+            # BFT: spread the txs over ~150 one-second blocks, so state differs between the sampled
+            # heights (H/4, H/2, 3H/4) instead of every tx landing in the first dozen blocks.
+            txs = send_presigned(rpc, n, rate=50.0 if spec["engine"] == "raft" else SPREAD_RATE)
+            wait_receipts(rpc, [t["hash"] for t in txs[-10:]])
+            if spec.get("ptm"):
+                facts["private"] = private_txs(node, acct1, mps=spec.get("mps", False))
+            if spec["engine"] != "raft":
+                wait_head(rpc, max(int(rpc.call("eth_blockNumber"), 16) + 10, HEAD_FLOOR))
+            facts["head"] = int(rpc.call("eth_blockNumber"), 16)
+            facts["stop_exit"] = node.stop()
     finally:
+        for n in nodes:
+            n.stop(kill=True, grace=0) if n.proc.poll() is None else None
         if ptm:
             ptm.stop()
-    facts.update(invariants(did, spec, geth, root, data))
     spec = dict(spec)
     spec["id"] = did
-    spec["facts"] = facts
     spec["built_with"] = geth
+    spec["facts"] = facts
+    # the archive holds exactly what Go left behind; nothing opens `data` before it is archived
     json.dump(spec, open(os.path.join(root, "spec.json"), "w"), indent=1, sort_keys=True)
-    for f in ("build.toml", "build.log", "pw.txt"):
+    for f in ("build.toml", "build.log", "build1.toml", "build1.log", "build2.toml", "build2.log", "pw.txt"):
         p = os.path.join(root, f)
         if os.path.exists(p):
             os.replace(p, os.path.join(workdir, did + "-" + f))
     path, sha = archive(root, did)
+    shutil.rmtree(root)
+    spec["invariants"] = invariants(did, spec, geth, path, workdir)
     return spec, path, sha
 
 
-def invariants(did, spec, geth, root, data):
-    """Anti-vacuity assertions on what Go left on disk."""
+def freezer_items(data):
+    idx = os.path.join(data, "geth", "chaindata", "ancient", "headers.cidx")
+    return os.path.getsize(idx) // 6 - 1 if os.path.exists(idx) else 0
+
+
+def invariants(did, spec, geth, archive_path, workdir):
+    """Anti-vacuity assertions, run by the oracle on a throw-away extracted copy of the archive."""
+    k = keys()
     f = {}
-    rc, out = run([geth, "--datadir", data, "--ipcdisable", "db", "inspect"], spec, timeout=3600)
-    assert rc == 0, out[-2000:]
-    anc = {}
-    for line in out.splitlines():
-        if "Ancient store" in line and "|" in line:
-            cols = [c.strip() for c in line.strip().strip("|").split("|")]
-            anc[cols[1]] = cols[2]
-    f["db_inspect_ancient"] = anc
-    rc, out = run([geth, "--datadir", data, "--ipcdisable", "db", "get", "0x4c617374426c6f636b"], spec)
-    f["last_block_key"] = [l for l in out.splitlines() if l.startswith("key ")]
-    g = os.path.join(data, "geth")
-    f["files"] = sorted(os.listdir(g))
-    if did == "D1-clique-freezer":
-        bodies = anc.get("Bodies", "0.00 B")
-        assert not bodies.startswith("0.00"), f"freezer empty: {anc}"
-    if spec["engine"] == "raft":
-        snaps = os.listdir(os.path.join(data, "raft-snap")) if os.path.isdir(os.path.join(data, "raft-snap")) else []
-        wals = os.listdir(os.path.join(data, "raft-wal")) if os.path.isdir(os.path.join(data, "raft-wal")) else []
-        f["raft_snap_files"], f["raft_wal_files"] = sorted(snaps), sorted(wals)
-        assert any(s.endswith(".snap") for s in snaps), f"no raft snapshot: {snaps}"
-        assert wals, "no raft WAL"
-        assert os.path.isdir(os.path.join(data, "quorum-raft-state"))
-    if did == "D9-qbft-unclean":
-        rc, out = run([geth, "--datadir", data, "--ipcdisable", "db", "get", "0x" + b"unclean-shutdown".hex()], spec)
-        f["unclean_marker"] = [l for l in out.splitlines() if l.startswith("key ")]
-        assert f["unclean_marker"], "no unclean-shutdown marker"
-    if spec.get("ptm"):
-        st = json.load(open(os.path.join(root, "ptm.json")))
-        f["ptm_entries"] = len(st["tx"])
-        assert f["ptm_entries"] >= 12
-    ks = os.listdir(os.path.join(data, "keystore"))
-    f["keystore_files"] = len(ks)
-    assert len(ks) == 2
+    root = extract(archive_path, os.path.join(workdir, did + "-inv"))
+    data = os.path.join(root, "data")
+    try:
+        f["frozen_items"] = freezer_items(data)
+        if did == "D1-clique-freezer":
+            assert f["frozen_items"] > 10000, f"freezer holds {f['frozen_items']} blocks"
+        g = os.path.join(data, "geth")
+        f["files"] = sorted(os.listdir(g))
+        if spec["engine"] == "raft":
+            snaps = os.listdir(os.path.join(data, "raft-snap")) if os.path.isdir(os.path.join(data, "raft-snap")) else []
+            wals = os.listdir(os.path.join(data, "raft-wal")) if os.path.isdir(os.path.join(data, "raft-wal")) else []
+            f["raft_snap_files"], f["raft_wal_files"] = sorted(snaps), sorted(wals)
+            assert any(s.endswith(".snap") for s in snaps), f"no raft snapshot: {snaps}"
+            assert wals, "no raft WAL"
+            assert os.path.isdir(os.path.join(data, "quorum-raft-state"))
+        ks = os.listdir(os.path.join(data, "keystore"))
+        f["keystore_files"] = len(ks)
+        assert len(ks) == 2
+        if did == "D9-qbft-unclean":
+            rc, out = run([geth, "--datadir", data, "--ipcdisable", "db", "get", "0x" + b"unclean-shutdown".hex()], spec)
+            f["unclean_marker"] = [l for l in out.splitlines() if l.startswith("key ")]
+            assert f["unclean_marker"], "no unclean-shutdown marker"
+        rc, out = run([geth, "--datadir", data, "--ipcdisable", "db", "inspect"], spec, timeout=3600)
+        assert rc == 0, out[-2000:]
+        f["db_inspect"] = [l for l in out.splitlines() if l.startswith("|") and "|" in l[1:]]
+        # oracle static start on the copy: the head Go recovers, plus content assertions
+        ptm = None
+        if spec.get("ptm"):
+            ptm = PTM(os.path.join(root, "ptm.json"), os.path.join(workdir, did + "-inv-ptm.log"), mps=spec.get("mps", False))
+        node = GethProc(geth, spec, data, os.path.join(workdir, did + "-invnode"), "static", ptm=ptm, name="inv")
+        try:
+            assert node.ready(300), f"oracle did not start on the archive copy ({node.log})"
+            rpc = node.rpc()
+            H = int(rpc.call("eth_blockNumber"), 16)
+            f["oracle_head"] = H
+            facts = spec["facts"]
+            if did == "D9-qbft-unclean":
+                assert facts["head_session1"] <= H <= facts["head_before_kill"], (H, facts)
+                f["rewound"] = H < facts["head_before_kill"]
+            elif did == "D10-keystore-txjournal":
+                assert H >= 3000, H
+                st = rpc.call("txpool_status")
+                f["txpool_after_restart"] = st
+                assert int(st["pending"], 16) == 3 and int(st["queued"], 16) == 1, st
+            else:
+                assert H == facts["head"], (H, facts["head"])
+                assert H >= HEAD_FLOOR, H
+            priv = facts.get("private")
+            if priv:
+                n1 = "0x" + k["nodes"][1]["address"][2:].lower().rjust(64, "0")
+                for h in priv["deploy_txs"] + priv["call_txs"]:
+                    r = node.rpc(psi_path_for_key(spec, PTM_KEYS[0])).call("eth_getTransactionReceipt", h)
+                    if spec.get("mps") and r is None:
+                        r = node.rpc(psi_path_for_key(spec, PTM_KEYS[1])).call("eth_getTransactionReceipt", h)
+                    assert r and r["status"] == "0x1", (h, r)
+                # where each private contract must (and must not) exist
+                if spec.get("mps"):
+                    where = [("/?PSI=PS1", "/?PSI=PS2"), ("/?PSI=PS1",), ("/?PSI=PS2",)]
+                else:
+                    where = [("/",)] * 3
+                f["private_storage"] = {}
+                for c, present in zip(priv["contracts"], where):
+                    for path in ("/?PSI=PS1", "/?PSI=PS2") if spec.get("mps") else ("/",):
+                        r = node.rpc(path)
+                        code = r.call("eth_getCode", c, "latest")
+                        slot = r.call("eth_getStorageAt", c, n1, "latest")
+                        f["private_storage"][f"{c}{path}"] = [len(code), slot]
+                        if path in present:
+                            assert len(code) > 2 and int(slot, 16) == 3, (c, path, code[:20], slot)
+                        else:
+                            assert code == "0x", (c, path, "visible in a PSI that is not a party")
+        finally:
+            node.stop()
+            if ptm:
+                ptm.stop()
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
     return f
 
 
@@ -283,7 +367,8 @@ def main():
             f.write("# sha256 of the Go-produced datadir archives in scratch/auditor/datadirs (make_datadirs.py)\n")
             for n in sorted(shas):
                 f.write(f"{shas[n]}  {n}\n")
-        print(f"{did}: {path} sha256={sha} ({time.time()-t0:.0f}s) facts={json.dumps(spec['facts'])[:300]}", flush=True)
+        print(f"{did}: {path} sha256={sha} ({time.time()-t0:.0f}s) facts={json.dumps(spec['facts'])[:300]} "
+              f"oracle_head={spec['invariants'].get('oracle_head')} frozen={spec['invariants'].get('frozen_items')}", flush=True)
 
 
 if __name__ == "__main__":

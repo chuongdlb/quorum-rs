@@ -325,7 +325,10 @@ markers — plus roll-back: data written by Rust must stay readable and extensib
 
 ### 2.1 The datadir corpus (C-DATA)
 
-Built only with the Go oracle binaries driving real nodes, by `compat/make_datadirs.py`;
+Built only with the Go oracle binaries driving real nodes, by `compat/make_datadirs.py`.
+Nothing opens a datadir between the Go node's stop and the archive; the invariants below are
+asserted afterwards on a throw-away extracted copy (`db inspect`, `db get`, and a static Go start
+that reads the head, private state and txpool), and the build fails if any does not hold;
 each is archived as `scratch/auditor/datadirs/<id>.tar.gz` (sha256 in `compat/ARCHIVES.sha256`,
 the build facts and flags in `compat/specs/<id>.json`). All use chainId 2026, `isQuorum`,
 the bench genesis family, node-0 as validator/signer, and a keystore (`geth account import`,
@@ -334,16 +337,16 @@ oracle (BASELINE.md); its on-disk output is the oracle's.
 
 | Id | Content | Anti-vacuity invariant asserted at build time |
 |---|---|---|
-| D1-clique-freezer | clique; 100,000 blocks (~400k txs: transfers, contract creations, storage writes, logs, failed txs) imported with `geth import`, then live sealing ≥150 s so the freezer runs | head > 100,000; `db inspect` shows non-empty ancient Headers/Bodies/Receipts; RPC heights 10, 5,000, 50,000, 89,999 are inside the freezer |
-| D2-qbft-full-snap | single QBFT validator, default gcmode=full and snapshot on, 600 W5 txs | head ≥ 30, logs present, snapshot journal present (verify-state passes on Go) |
+| D1-clique-freezer | clique; 100,000 blocks (~400k txs: transfers, contract creations, storage writes, logs, failed txs) imported with `geth import`, then live sealing ≥150 s so the freezer runs | Go reopens at the build head (> 100,000); freezer holds > 10,000 blocks (item count `F` from `ancient/headers.cidx`); the RPC heights include 10, F/2, F−1 (last frozen), F (first in LevelDB), F+1 |
+| D2-qbft-full-snap | single QBFT validator, default gcmode=full and snapshot on, 600 W5 txs, then idle sealing to the head floor | Go reopens at the build head, head ≥ 140 (past the 128-block in-memory trie window and the 128-layer snapshot diff stack) |
 | D3-ibft | single IBFT validator, 600 txs | as D2 |
-| D4-raft | single raft node, 1,200 txs | `raft-snap/*.snap` exists (snapshotPeriod 250), `raft-wal/*.wal`, `quorum-raft-state/` |
-| D5-private-pe | QBFT + mock Tessera (`compat/mock_ptm.py`, store shipped in the archive), `privacyEnhancementsBlock: 0`; private contracts deployed with privacyFlag 0, 1 (PP), 3 (PSV) and called 3× each | ≥ 12 PTM entries; private storage non-zero |
-| D6-mps | as D5 with `isMPS: true`, two resident groups PS1/PS2; contracts private to both / PS1 only / PS2 only | private state differs between PSIs |
-| D7-qbft-archive | as D2 with `--gcmode archive` | old-height state readable on Go |
-| D8-qbft-nosnap | as D2 with `--snapshot=false` (every state read goes through the trie) | no snapshot root key |
-| D9-qbft-unclean | as D2, `kill -9` in the middle of the load | `unclean-shutdown` marker present |
-| D10-keystore-txjournal | clique, non-sealing node, 2 keystore accounts, local txs: 3 pending + 1 queued (nonce gap) in `transactions.rlp` | txpool_status 3/1 before stop; journal non-empty |
+| D4-raft | single raft node, 1,200 txs | `raft-snap/*.snap` exists (snapshotPeriod 250), `raft-wal/*.wal`, `quorum-raft-state/`; head ≥ 140 |
+| D5-private-pe | QBFT + mock Tessera (`compat/mock_ptm.py`, store shipped in the archive), `privacyEnhancementsBlock: 0`; private contracts deployed with privacyFlag 0, 1 (PP), 3 (PSV) and called 3× each | every private tx receipt status 1; each contract has code and its counter slot for node-1 = 3 on a Go reopen |
+| D6-mps | as D5 with `isMPS: true`, two resident groups PS1/PS2; contracts private to both / PS1 only / PS2 only; every RPC names a PSI (`?PSI=`; an MPS node has no default `private` PSI) | each contract present with slot = 3 in the PSIs that are parties and **absent** (`eth_getCode` = `0x`) in the other |
+| D7-qbft-archive | as D2 with `--gcmode archive` | as D2; recorded answers for state at every height (latest, H/2, 1) are results, not errors |
+| D8-qbft-nosnap | as D2 with `--snapshot=false` (every state read goes through the trie) | as D2 |
+| D9-qbft-unclean | session 1: 300 txs, sealing to head ≥ 140, clean stop; session 2: 600 more txs, `kill -9` during the load | `unclean-shutdown` marker present; Go reopens at a head `h` with head(session 1) ≤ h ≤ head before the kill (recorded whether Go rewound) |
+| D10-keystore-txjournal | clique, the 3,000-block W4 chain imported (history, not genesis-only), non-sealing node, 2 keystore accounts, local txs: 3 pending + 1 queued (nonce gap) in `transactions.rlp` | txpool_status 3/1 before the stop **and again after a Go restart** (journal reloaded); head ≥ 3,000 |
 
 ### 2.2 Checks per datadir (C-COMPAT), `compat/check.py --id <id> --candidate <dir>`
 
@@ -353,12 +356,14 @@ the mock PTM restarted on the archived store for private datadirs.
 
 | Phase | What | PASS iff |
 |---|---|---|
-| A | Go oracle, static (no block production): fixed RPC script `rpc_script()` | equals the committed `compat/expected/<id>.json` (oracle determinism) |
-| B | candidate on a copy, same flags, static, **no migration/import step** | same head; every answer identical to A (canonical JSON, errors included); clean stop; `DatabaseVersion` key unchanged |
+| A | Go oracle, static (no block production): fixed RPC script `rpc_script()` | equals the committed `compat/expected/<id>.json` (oracle determinism). When recording, the answers must pass `expected_problems()`: no error for engine and private methods, block/tx/receipt/log reads or `latest` state; on D7 no error at any height; ≥ 50 non-empty results. The per-method error tally is stored with the answers |
+| B (dbversion) | `DatabaseVersion` is read by Go on a separate copy before the candidate's first open | |
+| B | candidate on a copy, same flags, static, **no migration/import step**; this is the first process to open that copy | same head; every answer identical to A (canonical JSON, errors included); clean stop; `DatabaseVersion` key unchanged |
 | B′ | candidate on a copy with `geth/triecache` removed | identical to A (state not served from a loaded clean cache) |
 | C | candidate with block production on (sealing / raft minting): ≥ 10 new blocks with txs from the keystore account via `personal_sendTransaction` (+ private calls on D5/D6) | head grew by ≥ 10 (raft ≥ 5), txs mined |
 | C2 | candidate restarted static on that copy: RPC script over all heights incl. new | (recorded) |
 | D | Go oracle on the candidate-written copy: `geth snapshot verify-state` (if the datadir has a snapshot), `geth snapshot traverse-state` (walks the whole head state trie), then static start + RPC script | both commands exit 0; head = candidate's head; answers identical to C2 |
+| D-reexec | Go exports the candidate's new blocks (h0+1..h1) from that copy and `geth import`s them into a fresh copy of the Go archive (PTM on the candidate-extended store) | import exits 0 and block h1 there has the same hash and stateRoot as the candidate's block h1 (Go re-executes every candidate block, public and private) |
 | E | Go oracle, block production on the same copy | ≥ 5 more blocks (roll-back keeps working) |
 
 The RPC script covers: `eth_blockNumber`; for heights {0, 1, 2, H/4, H/2, 3H/4, H−1, H} (+
@@ -375,6 +380,13 @@ private datadirs, per PSI (`?PSI=PS1|PS2` on MPS): `eth_getPSI`, private tx by h
 `eth_getQuorumPayload`, `eth_getContractPrivacyMetadata`, private `eth_getCode/getStorageAt/
 eth_call/eth_storageRoot`.
 
+Controls (CRITERIA 0.3), re-run whenever `compat/` changes: the Go oracle as candidate must
+PASS every datadir; these candidates must FAIL: `bench/stub` (exits at once),
+`compat/mutants/fresh-db` (real Go geth that moves the Go-written chaindata aside and starts a
+fresh chain from the same genesis: it starts, answers, extends and is re-read by Go, so only
+phase B/B′ can catch it) and, on D5/D6, `compat/mutants/no-ptm` (real Go geth without its
+private transaction manager).
+
 The criterion passes iff C-COMPAT passes on all ten datadirs. Running Rust on raft datadirs
 binds rafthttp on 0.0.0.0 (Go behaviour); that run needs the orchestrator's explicit approval
 of that bind, otherwise the raft rows stay open (not passed).
@@ -383,15 +395,20 @@ of that bind, otherwise the raft rows stay open (not passed).
 
 | Vacuity | Guard |
 |---|---|
-| datadir with only genesis / few blocks | build-time invariants (head, tx/log counts, ancients non-empty) asserted before archiving; D1 RPC heights are inside the freezer |
+| datadir with only genesis / few blocks | head floor 140 on every produced chain, D10 carries 3,000 imported blocks, D1 > 100,000 with > 10,000 frozen; all asserted by a Go reopen of the archived copy |
+| ancient/LevelDB boundary never crossed by the queries | D1 heights F−1, F, F+1 derived from the freezer item count of the archive |
+| a self-consistent but wrong state root written by the candidate (Go reads it back as stored, so D's script and `traverse-state` agree) | D-reexec: Go re-executes the candidate's blocks from the Go archive and must reach the same block hash |
+| errors compare equal, so a script that mostly returns errors "passes" | `expected_problems()` when recording; the error tally per method is part of the expected file |
+| the harness opens (and recovers) the datadir with Go before the candidate sees it | build archives before any reopen; invariants run on an extracted copy; `DatabaseVersion` read from a separate copy; copy B is opened first by the candidate |
+| D9 killed before any trie reached disk, so recovery rewinds to genesis | D9 session 1 stops cleanly at head ≥ 140 before the killed session; recovered head asserted ≥ that |
 | answers served from caches loaded at start, never from LevelDB | every phase is a fresh process; B′ deletes the clean-cache journal; old-height reads and `eth_getProof` need trie nodes from disk; D8 has no snapshot so even head reads use the trie |
 | snapshot layer hides a broken trie reader (or the reverse) | D8 (no snapshot) and `eth_getProof` (trie only) vs D2 (snapshot); phase D runs Go's `traverse-state` over the Rust-written trie |
 | pruned state hides a trie bug (full gcmode answers "missing trie node" for everything old) | D7 archive datadir: all old-height queries must succeed; on full-gcmode datadirs the error text itself is compared |
 | candidate "migrates" the DB on open and then reads its own format | phase B checks `DatabaseVersion` unchanged and phase D/E require Go to read and extend the result; a rewrite into a Go-unreadable format fails D |
-| private state never exercised (PTM down → empty private answers on both sides) | PTM entries asserted at build; private storage values non-zero in expected answers; the mock PTM logs every request |
+| private state never exercised (PTM down → empty private answers on both sides) | private receipts status 1 and counter slot = 3 asserted on a Go reopen; private methods may not return errors in the expected file; on MPS, absence in the non-party PSI is asserted; the mock PTM logs every request |
 | Go's own answers non-deterministic so "equal to Go" is unstable | phase A is compared to the committed expected file on every run; an oracle mismatch invalidates the run |
 | unclean shutdown recovery differs but heads happen to match | D9 phase B compares the full answer set after Go's/Rust's own recovery on identical copies |
-| tx journal ignored | D10 txpool_content must list the 3 pending + 1 queued local txs, and phase C must mine the pending ones |
+| tx journal ignored | D10: Go restart shows 3 pending + 1 queued at build time; the expected `txpool_content` lists them; phase C must mine the pending ones |
 | candidate only reads, never writes Go-compatible data | phases C/D/E: Go re-reads and extends what Rust wrote |
 
 ## 3. Footprint: "cpu/mem footprint should be cut in half"
@@ -426,7 +443,7 @@ W3, whose idle CPU is the quantity of interest.
 | W3-<engine> | `geth init` then an idle single node for 120 s; engines: clique (period 1 s, signer unlocked), ibft (single validator, blockperiod 1 s), qbft (single validator, blockperiod 1 s), raft (single node, no blocks without txs) | genesis hash; head height within [0.8·D−5, 1.05·D+2] for D = 120 s at 1 block/s (exactly 0 for raft); the candidate's own `geth export 1 <head>` imported by the Go oracle into a fresh datadir, reaching the candidate's head hash (Go re-verifies every seal and header) |
 | W4 | `geth import` of `chain-w4.gen.rlp` (clique, 3,000 blocks, 12,003 txs: value transfers, contract deployments, storage writes, log-emitting calls, out-of-gas failures) into a fresh `geth init` datadir. The chain is generated deterministically by `bench/gen/main.go` with the Go library (core.GenerateChain + clique sealing) and validated by the Go binary: `geth import` then `geth export 1 3000` reproduces the file byte-for-byte (sha256 9f3c6253…) | candidate's `geth export 1 3000` byte-identical to the input; Go `geth dump 3000` run on the candidate's datadir byte-identical to the dump of Go's own import |
 | W5 | single QBFT validator (blockperiod 1 s) + `bench/load.py`: 6,000 presigned raw txs from 10 senders at 50 tx/s via eth_sendRawTransaction, concurrently 20 eth_call/s and 5 eth_getLogs/s; then wait until all mined | per-tx receipt (status, gasUsed, contractAddress, logs without block fields), final state root, answers to a fixed post-load read set; mid-load reads: zero JSON-RPC errors |
-| W6-qbft / W6-raft | 4-node network on 127.0.0.1 (QBFT 4 validators blockperiod 1 s; raft 4 nodes), W5 load spread over the 4 nodes' RPC endpoints, 6,000 txs at 50 tx/s (120 s) then all txs mined | as W5 on every node + all nodes report the same hash at every height |
+| W6-qbft / W6-raft | 4-node network on 127.0.0.1 (QBFT 4 validators blockperiod 1 s; raft 4 nodes), W5 load spread over the 4 nodes' RPC endpoints, 6,000 txs at 50 tx/s (120 s) then all txs mined | as W5 on every node + all nodes report the same hash at every height. W6-raft: raft credits the ethash block reward to the minter (`raft/minter.go:344`) and the number of blocks depends on timing, so the state root is excluded from the raft digest and replaced by the storage roots (`eth_getProof` storageHash) of the two fixed contracts; balances of the minter are not compared (see §4) |
 
 Network constraints for node workloads: `--nodiscover --nat none --ipcdisable`, HTTP on
 127.0.0.1 with random high ports, p2p `ListenAddr` set to 127.0.0.1 through a TOML config
@@ -474,3 +491,23 @@ for how that is handled.
 - Plugins (gRPC), multitenancy/OAuth, USB wallets/smartcards, UPnP/NAT-PMP, ethstats against a
   real server, and gomobile bindings cannot be exercised on this machine as provisioned.
 - The machine is shared with build agents; footprint decisions must be taken only under 3.3.1.
+- W3 CPU for every engine is below 1 s per 120 s run (0.4–0.7 s for Go), so the 10 ms clock
+  resolution is 1.5–2.5 % of it and the ratio is dominated by runtime housekeeping.
+- W6-raft compares contract storage roots, receipts and block-hash agreement but not the full
+  state root (block rewards depend on how many blocks raft minted); an error confined to
+  minter-balance accounting would only be caught by C-COMPAT D-reexec on D4 (Go re-executes
+  the candidate's raft blocks there and the root is compared).
+- W5/W6 mid-load reads (eth_call, eth_getLogs) are only counted for JSON-RPC errors; their
+  values are not compared (they race with block production). The post-load read set is.
+- C-COMPAT on full-gcmode datadirs: state at H/2 is pruned and both sides answer
+  "missing trie node"; the error text is compared, but historic-state correctness comes from
+  D7 (archive) only. D2/D3/D8 history before the 128-block window is read only via blocks,
+  receipts, logs and the genesis state.
+- C-COMPAT private datadirs use the mock PTM, not Tessera; a Rust PTM client that only works
+  with the mock's interpretation of an endpoint would pass. The mock follows the Go client's
+  request shapes (`private/engine/tessera`), not Tessera's server code.
+- C-COMPAT has no permissioned-network datadir (`permission-config.json`, permission contracts),
+  no multitenancy datadir, and no legacy-encoding datadir from an older Go release (only
+  24.4.1-written data); PORTING rule 10 names legacy encodings, so those rows remain open.
+- Raft C-COMPAT rows for the candidate need the 0.0.0.0 rafthttp bind (Go behaviour) to be
+  approved, or a loopback-patched candidate equivalent to `gobin-raftlo`.

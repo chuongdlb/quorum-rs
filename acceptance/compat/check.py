@@ -31,8 +31,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import (ARCHIVES, GO, GO_RAFTLO, PASSWORD, PTM, PTM_KEYS, GethProc, extract, keys, run,  # noqa: E402
-                 sha256_file)
+from lib import (ARCHIVES, GO, GO_RAFTLO, PASSWORD, PTM, PTM_KEYS, GethProc, default_path, extract, keys,  # noqa: E402
+                 psi_path_for_key, run, sha256_file)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DBVERSION_KEY = "0x" + b"DatabaseVersion".hex()
@@ -49,8 +49,10 @@ def call(port, method, params, path="/"):
 
 def heights_for(spec, H):
     hs = {0, 1, 2, H // 4, H // 2, (3 * H) // 4, max(H - 1, 0), H}
-    if spec["id"].startswith("D1"):
-        hs |= {10, 5000, 50000, 89999, 90000, 90001}
+    fz = spec.get("invariants", {}).get("frozen_items", 0)
+    if fz:
+        # both sides of the ancient/LevelDB boundary as Go left it, and deep inside the freezer
+        hs |= {10, fz // 2, fz - 1, fz, fz + 1}
     return sorted(h for h in hs if 0 <= h <= H)
 
 
@@ -60,13 +62,27 @@ def rpc_script(port, spec, lo=0):
     k = keys()
     out = []
 
-    def q(method, params, path="/"):
+    def q(method, params, path=None):
+        path = path or default_path(spec)
         out.append([[method, params, path], call(port, method, params, path)])
         return out[-1][1].get("result") if isinstance(out[-1][1], dict) else None
 
+    if spec["engine"] == "raft":
+        # leader election after a restart takes a moment; wait (unrecorded) until this node mints
+        deadline = time.time() + 60
+        while time.time() < deadline and (call(port, "raft_leader", [], default_path(spec)) or {}).get("result") is None:
+            time.sleep(0.5)
     H = int(q("eth_blockNumber", []), 16)
     txs = []
-    for h in heights_for(spec, H):
+    hs = set(heights_for(spec, H))
+    if H <= 5000:
+        # plus up to 6 evenly spaced heights that carry transactions (the scan itself is not
+        # recorded; a candidate with wrong tx counts picks other heights and differs anyway)
+        busy = [h for h in range(1, H + 1)
+                if int(call(port, "eth_getBlockTransactionCountByNumber", [hex(h)], default_path(spec)).get("result") or "0x0", 16) > 0]
+        if busy:
+            hs |= {busy[(i * (len(busy) - 1)) // 5] for i in range(6)}
+    for h in sorted(hs):
         if h < lo:
             continue
         b = q("eth_getBlockByNumber", [hex(h), True])
@@ -112,15 +128,17 @@ def rpc_script(port, spec, lo=0):
         q("raft_role", [])
         q("raft_leader", [])
         q("raft_cluster", [])
-        q("raft_getRaftId", [k["nodes"][0]["pubkey"]])
+        # raft_getRaftId only searches the *other* peers (raft/handler.go FetchRaftId), so on a
+        # single-node cluster it can only answer "node not found"; it is not part of the script.
     q("txpool_status", [])
     q("txpool_content", [])
     q("eth_accounts", [])
     q("personal_listAccounts", [])
-    info = call(port, "admin_nodeInfo", [])
+    info = call(port, "admin_nodeInfo", [], default_path(spec))
     r = info.get("result") or {}
-    out.append([["admin_nodeInfo", [], "/"], {"id": r.get("id"), "enode_pubkey": (r.get("enode") or "")[8:136],
-                                              "protocols": sorted((r.get("protocols") or {}).keys())}])
+    out.append([["admin_nodeInfo", [], "/"], {"result": {"id": r.get("id"), "enode_pubkey": (r.get("enode") or "")[8:136],
+                                                         "protocols": sorted((r.get("protocols") or {}).keys())}}
+                if "result" in info else info])
     facts = spec.get("facts", {}).get("private")
     if facts:
         paths = ["/"] if not spec.get("mps") else ["/?PSI=PS1", "/?PSI=PS2"]
@@ -139,6 +157,51 @@ def rpc_script(port, spec, lo=0):
                 q("eth_call", [{"to": c, "data": n1}, "latest"], path)
                 q("eth_storageRoot", [c, "latest"], path)
     return H, out
+
+
+ENGINE_METHODS = ("clique_", "istanbul_", "raft_")
+PRIVATE_METHODS = ("eth_getPSI", "eth_getQuorumPayload", "eth_getContractPrivacyMetadata", "eth_storageRoot")
+
+
+def is_error(ans):
+    return not (isinstance(ans, dict) and "result" in ans)
+
+
+def error_tally(out):
+    t = {}
+    for (m, _p, _path), ans in out:
+        if is_error(ans):
+            t[m] = t.get(m, 0) + 1
+    return t
+
+
+def expected_problems(spec, out):
+    """Anti-vacuity rules for the recorded oracle answers (CRITERIA 2.3): equal errors compare equal,
+    so the answers that carry the criterion must be results."""
+    bad = []
+    for (m, p, path), ans in out:
+        err = is_error(ans)
+        if err and (m.startswith(ENGINE_METHODS) or m in PRIVATE_METHODS):
+            bad.append([m, p, path, ans])
+        if err and m in ("eth_getBlockByNumber", "eth_getBlockByHash", "eth_getTransactionByHash",
+                         "eth_getTransactionReceipt", "eth_getLogs", "eth_blockNumber"):
+            bad.append([m, p, path, ans])
+        if err and m in ("eth_getBalance", "eth_getTransactionCount", "eth_getCode", "eth_getStorageAt",
+                         "eth_call", "eth_getProof") and (p[-1] == "latest" or "--gcmode" in spec.get("flags", [])):
+            bad.append([m, p, path, ans])   # latest state everywhere; every height on the archive datadir
+    receipts = sum(1 for (m, _p, _x), ans in out if m == "eth_getTransactionReceipt" and not is_error(ans) and ans.get("result"))
+    if receipts < 5:
+        bad.append(["fewer than 5 receipts in the sampled blocks", receipts])
+    if "--gcmode" in spec.get("flags", []):
+        # archive: some state at an old height must differ from latest, or "historic" reads are head reads
+        latest = {(m, p[0]): ans for (m, p, _x), ans in out if m in ("eth_getBalance", "eth_getTransactionCount") and p[1] == "latest"}
+        old = [(m, p[0], ans) for (m, p, _x), ans in out if m in ("eth_getBalance", "eth_getTransactionCount") and p[1] not in ("latest", "0x1")]
+        if not any(latest.get((m, a)) != ans for m, a, ans in old):
+            bad.append(["archive: state at H/2 equals latest for every probed account"])
+    n_results = sum(1 for _r, ans in out if not is_error(ans) and ans.get("result") not in (None, [], "0x"))
+    if n_results < 50:
+        bad.append(["too few non-empty results", n_results])
+    return bad
 
 
 def diff(a, b, limit=10):
@@ -178,7 +241,7 @@ def extend(node, spec, n_blocks):
             args = {"from": frm, "to": c, "data": "0x01", "gas": "0x40000", "gasPrice": "0x0", "privateFor": [PTM_KEYS[2] if not spec.get("mps") else PTM_KEYS[1]]}
             if spec.get("mps"):
                 args["privateFrom"] = PTM_KEYS[0]
-            sent.append(rpc.call("personal_sendTransaction", args, PASSWORD))
+            sent.append(node.rpc(psi_path_for_key(spec, PTM_KEYS[0])).call("personal_sendTransaction", args, PASSWORD))
         i += 1
         time.sleep(0.3 if spec["engine"] == "raft" else 1.0)
     # all sent txs mined
@@ -186,6 +249,43 @@ def extend(node, spec, n_blocks):
     while time.time() < end and any(rpc.call("eth_getTransactionReceipt", h) is None for h in sent[-3:]):
         time.sleep(0.5)
     return H0, int(rpc.call("eth_blockNumber"), 16), sent
+
+
+def head_hash(geth, spec, data, work, tag, ptm, number):
+    n = start(geth, spec, data, os.path.join(work, tag), "static", ptm, tag)
+    try:
+        b = n.rpc().call("eth_getBlockByNumber", hex(number), False)
+        return b and {"hash": b["hash"], "stateRoot": b["stateRoot"]}
+    finally:
+        n.stop()
+
+
+def reexec(ogeth, spec, copy, work, data_ext, h0, h1, ptm_for):
+    r = {"from": h0 + 1, "to": h1}
+    if h1 <= h0:
+        r["same_hash"] = False
+        r["error"] = "nothing to re-execute"
+        return r
+    exp = os.path.join(work, "reexec.rlp")
+    rc, o = run([ogeth, "--datadir", data_ext, "--ipcdisable", "export", exp, str(h0 + 1), str(h1)], spec)
+    r["export_exit"], r["export_tail"] = rc, o[-300:]
+    rootR, dataR = copy("R")
+    ptm = ptm_for(os.path.dirname(data_ext), "R")   # the PTM store as extended by the candidate
+    try:
+        cmd = [ogeth, "--datadir", dataR, "--ipcdisable", "--nodiscover", "--nat", "none"]
+        cmd += spec.get("flags", [])
+        if ptm:
+            cmd += ["--ptm.url", ptm.url(), "--ptm.timeout", "5"]
+        rc, o = run(cmd + ["import", exp], spec)
+        r["import_exit"], r["import_tail"] = rc, o[-500:]
+        want = head_hash(ogeth, spec, data_ext, work, "R-ext", ptm, h1)
+        got = head_hash(ogeth, spec, dataR, work, "R-imp", ptm, h1)
+    finally:
+        if ptm:
+            ptm.stop()
+        shutil.rmtree(rootR, ignore_errors=True)
+    r.update(candidate_block=want, reimported_block=got, same_hash=bool(rc == 0 and want and got and want == got))
+    return r
 
 
 def dbversion(oracle_geth, spec, data):
@@ -245,9 +345,14 @@ def main():
         HA, outA, rcA = static_script(ogeth, rootA, dataA, "A")
         ph["A"] = {"head": HA, "answers": len(outA), "stop_exit": rcA}
         exp_path = os.path.join(HERE, "expected", a.id + ".json")
+        tally = error_tally(outA)
+        ph["A"]["error_tally"] = tally
         if a.record_expected:
+            problems = expected_problems(spec, outA)
+            if problems:
+                raise AssertionError(f"oracle answers fail the anti-vacuity rules: {problems[:10]}")
             os.makedirs(os.path.dirname(exp_path), exist_ok=True)
-            json.dump({"head": HA, "answers": outA}, open(exp_path, "w"), indent=0, sort_keys=True)
+            json.dump({"head": HA, "answers": outA, "error_tally": tally}, open(exp_path, "w"), indent=0, sort_keys=True)
         else:
             exp = json.load(open(exp_path))
             ph["A"]["equals_committed_expected"] = exp["answers"] == outA and exp["head"] == HA
@@ -255,8 +360,10 @@ def main():
                 ph["A"]["diff_vs_committed"] = diff(exp["answers"], outA)
         shutil.rmtree(rootA)
         # B: candidate, as-is
+        rootV, dataV = copy("V")
+        dbv0 = dbversion(ogeth, spec, dataV)   # read on its own copy; copy B is first opened by the candidate
+        shutil.rmtree(rootV)
         rootB, dataB = copy("B")
-        dbv0 = dbversion(ogeth, spec, dataB)
         HB, outB, rcB = static_script(cgeth, rootB, dataB, "B")
         dv = diff(outA, outB)
         ph["B"] = {"head": HB, "same_head": HB == HA, "answers_equal": not dv, "diff": dv, "stop_exit": rcB,
@@ -295,6 +402,9 @@ def main():
         HD, outD, _ = static_script(ogeth, rootB, dataB, "D")
         dd = diff(outC2, outD)
         d.update(head=HD, same_head_as_candidate=HD == HC2, answers_equal_candidate=not dd, diff=dd)
+        # D-reexec: Go re-executes the candidate's new blocks on a fresh copy of the Go datadir and
+        # must arrive at the same head hash (catches a self-consistent but wrong state root).
+        d["reexec"] = reexec(ogeth, spec, copy, work, dataB, HA, HD, ptm_for)   # from the archive head
         ph["D"] = d
         # E: oracle continues producing blocks on the candidate-written datadir
         ptm = ptm_for(rootB, "E")
@@ -311,6 +421,7 @@ def main():
         ok = (ph["B"]["same_head"] and ph["B"]["answers_equal"] and ph["B"]["dbversion_unchanged"]
               and ph["B2_no_triecache"]["answers_equal"] and ph["B2_no_triecache"]["same_head"]
               and ph["C"]["extended_10"] and ph["D"]["same_head_as_candidate"] and ph["D"]["answers_equal_candidate"]
+              and ph["D"]["reexec"]["same_hash"]
               and ph["D"]["traverse_state_exit"] == 0 and ph["D"].get("verify_state_exit", 0) == 0 and ph["E"]["extended_5"]
               and ph["A"].get("equals_committed_expected", True))
         res["pass"] = bool(ok)

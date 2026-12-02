@@ -1,0 +1,64 @@
+{
+ "api": "admin,eth,net,web3,txpool,debug,personal,raft",
+ "built_with": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/gobin-raftlo/geth",
+ "desc": "single raft node with WAL and >= 1 raft snapshot",
+ "engine": "raft",
+ "facts": {
+  "head": 449,
+  "stop_exit": 0
+ },
+ "flags": [],
+ "genesis": "genesis-raft.json",
+ "id": "D4-raft",
+ "invariants": {
+  "db_inspect": [
+   "|    DATABASE     |      CATEGORY      |    SIZE    | ITEMS |",
+   "| Key-Value store | Headers            | 289.34 KiB |   450 |",
+   "| Key-Value store | Bodies             | 149.70 KiB |   450 |",
+   "| Key-Value store | Receipt lists      | 62.16 KiB  |   450 |",
+   "| Key-Value store | Difficulties       | 20.53 KiB  |   450 |",
+   "| Key-Value store | Block number->hash | 18.46 KiB  |   450 |",
+   "| Key-Value store | Block hash->number | 18.02 KiB  |   450 |",
+   "| Key-Value store | Transaction index  | 40.32 KiB  |  1200 |",
+   "| Key-Value store | Bloombit index     | 0.00 B     |     0 |",
+   "| Key-Value store | Contract codes     | 129.00 B   |     2 |",
+   "| Key-Value store | Trie nodes         | 843.38 KiB |  7022 |",
+   "| Key-Value store | Trie preimages     | 319.36 KiB |  4427 |",
+   "| Key-Value store | Account snapshot   | 2.02 KiB   |    47 |",
+   "| Key-Value store | Storage snapshot   | 20.80 KiB  |   250 |",
+   "| Key-Value store | Clique snapshots   | 0.00 B     |     0 |",
+   "| Key-Value store | Singleton metadata | 260.78 KiB |     8 |",
+   "| Key-Value store | Shutdown metadata  | 24.00 B    |     1 |",
+   "| Ancient store   | Headers            | 6.00 B     |     0 |",
+   "| Ancient store   | Bodies             | 6.00 B     |     0 |",
+   "| Ancient store   | Receipt lists      | 6.00 B     |     0 |",
+   "| Ancient store   | Difficulties       | 6.00 B     |     0 |",
+   "| Ancient store   | Block number->hash | 6.00 B     |     0 |",
+   "| Light client    | CHT trie nodes     | 0.00 B     |     0 |",
+   "| Light client    | Bloom trie nodes   | 0.00 B     |     0 |",
+   "|                         TOTAL        |  2.14 MIB  |       |"
+  ],
+  "files": [
+   "LOCK",
+   "chaindata",
+   "lightchaindata",
+   "nodekey",
+   "nodes",
+   "transactions.rlp",
+   "triecache"
+  ],
+  "frozen_items": 0,
+  "keystore_files": 2,
+  "oracle_head": 449,
+  "raft_snap_files": [
+   "0000000000000001-0000000000000001.snap",
+   "0000000000000002-00000000000000fb.snap"
+  ],
+  "raft_wal_files": [
+   "0000000000000000-0000000000000000.wal"
+  ]
+ },
+ "p2pport": 62150,
+ "raftlo": true,
+ "raftport": 62149
+}

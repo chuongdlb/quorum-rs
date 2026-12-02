@@ -208,8 +208,8 @@ def run_timed(name, cmd, workdir, timeout=3600, env=None, cwd=None):
 class RPC:
     """Minimal persistent-connection JSON-RPC client."""
 
-    def __init__(self, port, host="127.0.0.1", timeout=30):
-        self.host, self.port, self.timeout = host, port, timeout
+    def __init__(self, port, host="127.0.0.1", timeout=30, path="/"):
+        self.host, self.port, self.timeout, self.path = host, port, timeout, path
         self.conn = None
         self.id = 0
         self.lock = threading.Lock()
@@ -225,7 +225,7 @@ class RPC:
                 try:
                     if self.conn is None:
                         self._connect()
-                    self.conn.request("POST", "/", body, {"Content-Type": "application/json"})
+                    self.conn.request("POST", self.path, body, {"Content-Type": "application/json"})
                     resp = self.conn.getresponse()
                     data = resp.read()
                     return json.loads(data)
