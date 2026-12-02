@@ -1271,35 +1271,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "quorum-params"
-version = "24.4.1"
-dependencies = [
- "quorum-common",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
 name = "quorum-rlp"
 version = "24.4.1"
 dependencies = [
  "hex",
  "quorum-common",
- "thiserror",
-]
-
-[[package]]
-name = "quorum-types"
-version = "24.4.1"
-dependencies = [
- "hex",
- "quorum-common",
- "quorum-crypto",
- "quorum-params",
- "quorum-rlp",
- "serde",
- "serde_json",
  "thiserror",
 ]
 
