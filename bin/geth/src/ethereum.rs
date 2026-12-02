@@ -207,6 +207,8 @@ pub struct Ethereum {
     closed: Mutex<bool>,
     /// `s.handler`: the protocol manager (none for the commands that do not network)
     pub handler: Option<Arc<Handler>>,
+    /// `s.consensusServicePendingLogsFeed`
+    consensus_service_pending_logs_feed: Arc<quorum_core::feed::Feed<Vec<quorum_types::Log>>>,
     /// the forwarder of the downloader's events to the miner
     downloader_sub: Mutex<Option<quorum_core::feed::Subscription<DownloaderEvent>>>,
 }
@@ -247,17 +249,24 @@ impl quorum_miner::Backend for MinerBackend {
 }
 
 /// The miner's pending block as the API backend's `PendingProvider`.
-struct MinerPending(Arc<Miner>);
+struct MinerPending {
+    miner: Arc<Miner>,
+    /// Go `SubscribePendingLogs`: with `RaftMode` the logs come from the consensus service's feed
+    consensus_feed: Option<Arc<quorum_core::feed::Feed<Vec<quorum_types::Log>>>>,
+}
 
 impl PendingProvider for MinerPending {
     fn pending_block(&self) -> Option<Arc<quorum_types::Block>> {
-        self.0.pending_block()
+        self.miner.pending_block()
     }
     fn pending(&self, psi: &quorum_types::PrivateStateIdentifier) -> Option<(Arc<quorum_types::Block>, Rc<quorum_state::StateDb>, Rc<quorum_state::StateDb>)> {
-        self.0.pending(psi)
+        self.miner.pending(psi)
     }
     fn subscribe_pending_logs_event(&self) -> Option<quorum_ethapi::backend::Sub<Vec<quorum_types::Log>>> {
-        Some(self.0.subscribe_pending_logs())
+        match &self.consensus_feed {
+            Some(feed) => Some(feed.subscribe()),
+            None => Some(self.miner.subscribe_pending_logs()),
+        }
     }
 }
 
@@ -495,9 +504,15 @@ impl Ethereum {
         if let Err(e) = miner.set_extra(&make_extra_data(&config.miner_extra_data, blockchain.config().is_quorum)) {
             log::error!("Failed to set the miner extra data err={}", e);
         }
+        // Quorum: the feed of the logs of the pending block of a consensus service that does not
+        // use the miner (raft)
+        let consensus_service_pending_logs_feed = Arc::new(quorum_core::feed::Feed::new());
         let mut backend = ChainBackend::new(blockchain.clone(), chain_db.clone(), node.account_manager_arc(), backend_cfg)
             .with_tx_pool(Arc::new(CoreTxPool(tx_pool.clone())))
-            .with_pending(Arc::new(MinerPending(miner.clone())));
+            .with_pending(Arc::new(MinerPending {
+                miner: miner.clone(),
+                consensus_feed: if config.raft_mode { Some(consensus_service_pending_logs_feed.clone()) } else { None },
+            }));
 
         // the protocol manager (Go `newHandler`) and its protocols
         let mut handler = None;
@@ -573,6 +588,7 @@ impl Ethereum {
             gas_price,
             closed: Mutex::new(false),
             handler,
+            consensus_service_pending_logs_feed,
             downloader_sub: Mutex::new(downloader_sub),
         }))
     }
@@ -602,6 +618,18 @@ impl Ethereum {
 }
 
 impl Ethereum {
+    /// Go `ConsensusServicePendingLogsFeed`.
+    pub fn consensus_service_pending_logs_feed(&self) -> Arc<quorum_core::feed::Feed<Vec<quorum_types::Log>>> {
+        self.consensus_service_pending_logs_feed.clone()
+    }
+
+    /// Go `Ethereum.CalcGasLimit`: the gas limit of the block after `block`. `s.config.Genesis` is
+    /// only set for the dev and test networks, so the default minimum applies.
+    pub fn calc_gas_limit(&self) -> quorum_raft::minter::CalcGasLimitFn {
+        let (floor, ceil) = (self.config.miner_gas_floor, self.config.miner_gas_ceil);
+        Arc::new(move |block: &quorum_types::Block| quorum_core::block_validator::calc_gas_limit(block, quorum_params::DEFAULT_MIN_GAS_LIMIT, floor, ceil))
+    }
+
     /// Go `Ethereum.Etherbase`.
     pub fn etherbase(&self) -> Result<Address, String> {
         let eb = *self.etherbase.lock().unwrap();

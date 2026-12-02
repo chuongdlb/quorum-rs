@@ -2181,6 +2181,7 @@ dependencies = [
  "quorum-p2p",
  "quorum-params",
  "quorum-private",
+ "quorum-raft",
  "quorum-rlp",
  "quorum-rpc",
  "quorum-state",

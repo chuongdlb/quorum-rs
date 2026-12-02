@@ -34,6 +34,7 @@ quorum-node = { path = "../../crates/node" }
 quorum-p2p = { path = "../../crates/p2p" }
 quorum-params = { path = "../../crates/params" }
 quorum-private = { path = "../../crates/private" }
+quorum-raft = { path = "../../crates/raft" }
 quorum-rpc = { path = "../../crates/rpc" }
 quorum-state = { path = "../../crates/state" }
 quorum-types = { path = "../../crates/types" }
