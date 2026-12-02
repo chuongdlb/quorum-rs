@@ -18,20 +18,55 @@ pub fn archives_dir() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs"))
 }
 
-/// A fresh empty directory under the target dir (unique per call).
-pub fn scratch(name: &str) -> PathBuf {
+/// A fresh empty directory (unique per call) that is removed when the guard drops, unless the
+/// test is panicking: then it is kept for inspection and its path is printed. Derefs to the
+/// path to use (the directory itself, or a path inside it for `extract_datadir`).
+pub struct Scratch {
+    root: PathBuf,
+    path: PathBuf,
+}
+
+impl std::ops::Deref for Scratch {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.path
+    }
+}
+
+impl AsRef<Path> for Scratch {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("test failed: keeping work dir {}", self.root.display());
+            println!("test failed: keeping work dir {}", self.root.display());
+        } else if std::env::var("QUORUM_KEEP_SCRATCH").map(|v| v == "1").unwrap_or(false) {
+            println!("QUORUM_KEEP_SCRATCH=1: keeping work dir {}", self.root.display());
+        } else {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+}
+
+/// A fresh empty directory under the target dir (unique per call), removed on drop unless the
+/// test fails.
+pub fn scratch(name: &str) -> Scratch {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
     let base = std::env::var("CARGO_TARGET_TMPDIR").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
     let d = base.join(format!("raft-{}-{}-{}", name, std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    d
+    Scratch { root: d.clone(), path: d }
 }
 
-/// Extracts the auditor archive `<id>.tar.gz` and returns `<dir>/<id>/data`.
+/// Extracts the auditor archive `<id>.tar.gz` and returns the guard whose path is `<dir>/<id>/data`.
 /// Returns `None` only with `QUORUM_NO_GO_ORACLE=1`; panics when the archive is missing.
-pub fn extract_datadir(id: &str) -> Option<PathBuf> {
+pub fn extract_datadir(id: &str) -> Option<Scratch> {
     let tgz = archives_dir().join(format!("{}.tar.gz", id));
     if !tgz.exists() {
         if no_go_oracle() {
@@ -39,10 +74,11 @@ pub fn extract_datadir(id: &str) -> Option<PathBuf> {
         }
         panic!("Go-written datadir archive {} is missing (set QUORUM_NO_GO_ORACLE=1 to skip)", tgz.display());
     }
-    let d = scratch(id);
-    let st = Command::new("tar").arg("-xzf").arg(&tgz).arg("-C").arg(&d).status().expect("tar");
+    let mut d = scratch(id);
+    let st = Command::new("tar").arg("-xzf").arg(&tgz).arg("-C").arg(&d.root).status().expect("tar");
     assert!(st.success(), "tar failed");
-    Some(d.join(id).join("data"))
+    d.path = d.root.join(id).join("data");
+    Some(d)
 }
 
 pub fn dir_listing(p: &Path) -> Vec<String> {

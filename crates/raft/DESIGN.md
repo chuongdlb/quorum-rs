@@ -212,7 +212,27 @@ is a complete example of the wiring (a node with the p2p server, the eth `Handle
 mode and the service) and is the Rust member of the mixed-cluster tests.
 
 Deliberate differences from Go: `addPeer` records the peer before it asks the p2p server to
-dial it and does not hold the handler lock across that request (Go's `addPeer` holds `pm.mu`
-while the p2p server loop may wait for it in `peerExist`: a lock inversion that hangs a Go
-member now and then); the `raft_cluster` peers are listed in raft id order (Go ranges over a
-map); `syncBlockchainUntil` without peers sleeps instead of spinning.
+dial it and does not hold the handler lock across those calls (Go's `addPeer`, handler.go:795,
+holds `pm.mu` through `p2pServer.AddPeer` and `transport.AddPeer`); the `raft_cluster` peers are
+listed in raft id order (Go ranges over a map); `syncBlockchainUntil` without peers sleeps instead of spinning.
+
+## 6. Go behaviours the mixed tests had to account for
+
+* A Go member now and then did not answer RPC at start in the mixed tests (once in about 70
+  member starts, with three clusters running at a time). The harness probes each started Go
+  member, dumps the goroutine stacks with SIGQUIT when it hangs (kept under
+  `QUORUM_HANG_DUMP_DIR`), restarts it, counts it, and every test asserts a count of 0 (a Go-only
+  control: `QUORUM_CLUSTER_ALL_GO=1`, which only reports the rate). The cause is not
+  established. A candidate from the source is the recursive read lock in Go's `NodeInfo()`
+  (handler.go:192, then `isVerifierNode` -> `isVerifier` takes `pm.mu.RLock` again at about
+  handler.go:767): a writer waiting between the two RLocks (`addPeer` 796, `handleRoleChange`
+  700) would block `pm.mu` for good. `go_only_raft_role_hammer` (about 190,000 `raft_role`
+  calls on Go-only clusters with leader kills) did not reproduce it, so it stays a candidate.
+  The Rust `node_info` releases the lock before it calls `is_verifier_node`.
+* A learner process that starts before the voters have applied its ConfChange makes its
+  start-up static dials while the voters still refuse it; the refused dials sit in the dial
+  history for `inboundThrottleTime + 5 s` = 35 s in Go and in Rust alike, and the learner
+  spins in `syncBlockchainUntil` ("peer is unknown or unhealthy") until they expire. The
+  `stall_voters_only_*` and `learner_*_started_before_it_is_added` tests reproduce it with a Go
+  and with a Rust learner and show the same 35 s. Promoting such a learner at once and killing
+  the leader leaves the cluster without a quorum for as long (interop row I-RAFT under a stall).

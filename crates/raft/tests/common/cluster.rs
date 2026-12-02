@@ -180,6 +180,96 @@ pub struct GoMember {
     pub log: PathBuf,
 }
 
+
+/// Maximum size of a member's log file (the head is kept; the rest is discarded).
+pub const LOG_CAP: u64 = 16 * 1024 * 1024;
+
+/// Copies the child's stdout and stderr into `path`, at most `LOG_CAP` bytes in all.
+fn capped_log(child: &mut Child, path: &Path) {
+    use std::sync::{Arc, Mutex};
+    let f = Arc::new(Mutex::new((std::fs::File::create(path).unwrap(), 0u64)));
+    fn pump(mut r: impl Read + Send + 'static, f: Arc<Mutex<(std::fs::File, u64)>>) {
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = r.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let mut g = f.lock().unwrap();
+                if g.1 < LOG_CAP {
+                    let take = n.min((LOG_CAP - g.1) as usize);
+                    let _ = g.0.write_all(&buf[..take]);
+                    g.1 += take as u64;
+                    if g.1 >= LOG_CAP {
+                        let _ = g.0.write_all(b"\n[log truncated by the test harness]\n");
+                    }
+                }
+            }
+        });
+    }
+    if let Some(o) = child.stdout.take() {
+        pump(o, f.clone());
+    }
+    if let Some(e) = child.stderr.take() {
+        pump(e, f);
+    }
+}
+
+thread_local! {
+    /// Go members started and Go members found hung at start by the current test thread.
+    static GO_STARTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static GO_HANGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// `(go members started, go members that hung at start)` on this test thread.
+pub fn go_start_stats() -> (usize, usize) {
+    (GO_STARTS.with(|c| c.get()), GO_HANGS.with(|c| c.get()))
+}
+
+/// Control mode: `QUORUM_CLUSTER_ALL_GO=1` starts every member as Go (a Go-only cluster of the
+/// same scenarios) and hangs are reported, not asserted.
+pub fn all_go() -> bool {
+    std::env::var("QUORUM_CLUSTER_ALL_GO").map(|v| v == "1").unwrap_or(false)
+}
+
+/// End of a test: prints the Go start hang rate and asserts there was no hang (a hang of a Go
+/// member must be shown to occur in a Go-only cluster before it is excused: see DESIGN.md).
+pub fn assert_no_go_hang(tag: &str) {
+    let (starts, hangs) = go_start_stats();
+    println!("[{tag}] go-start-hangs {hangs} of {starts} go member starts");
+    if !all_go() {
+        assert_eq!(hangs, 0, "[{tag}] {hangs} Go member(s) hung at start: restart count must be 0 (control: QUORUM_CLUSTER_ALL_GO=1)");
+    }
+}
+
+/// Calls `method` in a tight loop on one keep-alive connection until `stop`; returns the
+/// number of calls made, or `None` when a call did not answer within 6 s (a hung member).
+pub fn rpc_hammer(port: u16, method: &str, stop: &std::sync::atomic::AtomicBool) -> Option<u64> {
+    let body = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": []}).to_string();
+    let mut n = 0u64;
+    let mut conn: Option<std::io::BufReader<std::net::TcpStream>> = None;
+    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+        if conn.is_none() {
+            match std::net::TcpStream::connect(("127.0.0.1", port)) {
+                Ok(s) => {
+                    s.set_read_timeout(Some(Duration::from_secs(6))).unwrap();
+                    conn = Some(std::io::BufReader::new(s));
+                }
+                Err(_) => {
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+            }
+        }
+        match http_post(conn.as_mut().unwrap(), &body) {
+            Ok(_) => n += 1,
+            Err(e) if e.contains("timed out") || e.contains("temporarily unavailable") || e.contains("WouldBlock") => return None,
+            Err(_) => conn = None, // the member was killed or restarted
+        }
+    }
+    Some(n)
+}
+
 /// A single JSON-RPC call on a fresh connection that gives up after `secs` seconds.
 fn rpc_probe(port: u16, secs: u64) -> bool {
     let body = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "raft_leader", "params": []}).to_string();
@@ -192,13 +282,10 @@ fn rpc_probe(port: u16, secs: u64) -> bool {
     matches!(s.read(&mut buf), Ok(n) if n > 0)
 }
 
-/// How many Go members had to be restarted because they hung on a lock inversion of Quorum's
-/// raft handler (`addPeer` holds `pm.mu` while the p2p server loop waits for it in `peerExist`).
-pub static GO_DEADLOCK_RESTARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
 pub fn start_go(spec: &Spec, join_existing: u16, work: &Path) -> GoMember {
     for attempt in 0..4 {
         let mut m = spawn_go(spec, join_existing, work);
+        GO_STARTS.with(|c| c.set(c.get() + 1));
         // a Go member whose handler deadlocks answers nothing (also not `raft_leader`) for ever
         let end = Instant::now() + Duration::from_secs(5);
         let mut hung = false;
@@ -213,27 +300,43 @@ pub fn start_go(spec: &Spec, join_existing: u16, work: &Path) -> GoMember {
             return m;
         }
         println!("Go member on port {} hung at start (attempt {attempt}, log {}): restarting it", m.spec.http, m.log.display());
-        GO_DEADLOCK_RESTARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        GO_HANGS.with(|c| c.set(c.get() + 1));
+        dump_go_stacks(&mut m);
         m.kill();
     }
     panic!("a Go member kept hanging at start");
 }
 
-fn spawn_go(spec: &Spec, join_existing: u16, work: &Path) -> GoMember {
-    std::fs::create_dir_all(work).unwrap();
-    let toml = work.join(format!("{}.toml", spec.http));
-    std::fs::write(&toml, format!("[Node.P2P]\nListenAddr = \"127.0.0.1:{}\"\nNoDiscovery = true\nDiscoveryV5 = false\n", spec.p2p)).unwrap();
-    let logp = work.join(format!("go-{}-{}.log", spec.http, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()));
-    let log = std::fs::File::create(&logp).unwrap();
-    let home = work.join("home");
-    std::fs::create_dir_all(&home).unwrap();
-    let mut c = Command::new(GO_RAFTLO_GETH);
-    c.arg("--datadir").arg(&spec.dir).arg("--config").arg(&toml).args(["--nodiscover", "--nat", "none", "--ipcdisable", "--networkid", "2026", "--syncmode", "full", "--http", "--http.addr", "127.0.0.1", "--http.port"]).arg(spec.http.to_string()).args(["--http.api", "admin,eth,net,web3,txpool,debug,personal,raft", "--allow-insecure-unlock", "--verbosity", "3", "--raft", "--raftport"]).arg(spec.raft.to_string()).args(["--raftblocktime", "50"]);
-    if join_existing > 0 {
-        c.arg("--raftjoinexisting").arg(join_existing.to_string());
+/// SIGQUIT makes the Go runtime print every goroutine's stack and exit: the dump is the
+/// evidence of what a hung member waits on (kept in its log, quoted for the lock cycle).
+pub fn dump_go_stacks_pub(m: &mut GoMember) {
+    dump_go_stacks(m)
+}
+
+fn dump_go_stacks(m: &mut GoMember) {
+    unsafe {
+        libc::kill(m.child.id() as i32, libc::SIGQUIT);
     }
-    let child = c.env("HOME", &home).env("PRIVATE_CONFIG", "ignore").stdout(Stdio::null()).stderr(log).spawn().expect("spawn go geth");
-    let mut m = GoMember { spec: spec.clone(), child, log: logp };
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && m.child.try_wait().unwrap().is_none() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let log = std::fs::read_to_string(&m.log).unwrap_or_default();
+    let keep = std::env::var("QUORUM_HANG_DUMP_DIR").ok();
+    if let Some(d) = keep {
+        let _ = std::fs::create_dir_all(&d);
+        let _ = std::fs::write(Path::new(&d).join(format!("go-hang-{}.txt", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis())), &log);
+    }
+    println!("go stack dump of the hung member (log {}):", m.log.display());
+    for l in log.lines().filter(|l| l.contains("peerExist") || l.contains("addPeer") || l.contains("NodeInfo") || l.contains("isVerifier") || l.contains("isLearner") || l.contains("handleRoleChange") || l.contains("sync.(*RWMutex)") || l.contains("dialScheduler") || l.contains("semacquire")).take(30) {
+        println!("    {l}");
+    }
+}
+
+fn spawn_go(spec: &Spec, join_existing: u16, work: &Path) -> GoMember {
+    let (child, log) = spawn_geth(GO_RAFTLO_GETH, "go", spec, join_existing, work);
+    let mut m = GoMember { spec: spec.clone(), child, log };
     wait_for("go rpc", 180, || {
         if let Some(st) = m.child.try_wait().unwrap() {
             panic!("go geth exited early: {st}; log {}", m.log.display());
@@ -241,6 +344,25 @@ fn spawn_go(spec: &Spec, join_existing: u16, work: &Path) -> GoMember {
         std::net::TcpStream::connect(("127.0.0.1", m.spec.http)).ok().map(|_| ())
     });
     m
+}
+
+/// Starts a `geth` (Go's, or `QUORUM_RUST_GETH`) with the flags the interop harness uses for a
+/// raft node (`acceptance/interop/adapters/go.py`): archive mode, full sync, raft block time 50.
+fn spawn_geth(bin: &str, prefix: &str, spec: &Spec, join_existing: u16, work: &Path) -> (Child, PathBuf) {
+    std::fs::create_dir_all(work).unwrap();
+    let toml = work.join(format!("{}.toml", spec.http));
+    std::fs::write(&toml, format!("[Node.P2P]\nListenAddr = \"127.0.0.1:{}\"\nNoDiscovery = true\nDiscoveryV5 = false\n", spec.p2p)).unwrap();
+    let logp = work.join(format!("{prefix}-{}-{}.log", spec.http, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()));
+    let home = work.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut c = Command::new(bin);
+    c.arg("--datadir").arg(&spec.dir).arg("--config").arg(&toml).args(["--nodiscover", "--nat", "none", "--ipcdisable", "--nousb", "--networkid", "2026", "--syncmode", "full", "--gcmode", "archive", "--http", "--http.addr", "127.0.0.1", "--http.port"]).arg(spec.http.to_string()).args(["--http.api", "admin,eth,net,web3,txpool,debug,personal,raft", "--allow-insecure-unlock", "--verbosity", "3", "--raft", "--raftport"]).arg(spec.raft.to_string()).args(["--raftblocktime", "50"]);
+    if join_existing > 0 {
+        c.arg("--raftjoinexisting").arg(join_existing.to_string());
+    }
+    let mut child = c.env("HOME", &home).env("PRIVATE_CONFIG", "ignore").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn geth");
+    capped_log(&mut child, &logp);
+    (child, logp)
 }
 
 impl GoMember {
@@ -279,21 +401,40 @@ pub struct RustMember {
     pub spec: Spec,
     pub child: Child,
     pub log: PathBuf,
+    /// The member is the real `geth` binary (`QUORUM_RUST_GETH=<path>`), not `raft-member`: it
+    /// has the `eth_*` RPC and no `tst_*`.
+    pub real_geth: bool,
+}
+
+/// `QUORUM_RUST_GETH`: run the Rust members as the real `geth --raft` binary.
+pub fn rust_geth() -> Option<String> {
+    std::env::var("QUORUM_RUST_GETH").ok().filter(|s| !s.is_empty())
 }
 
 /// Starts the `raft-member` binary (see `tests/bin/raft_member.rs`) on the datadir.
 pub fn start_rust(spec: &Spec, join_existing: u16, work: &Path) -> RustMember {
+    if let Some(bin) = rust_geth() {
+        let (child, log) = spawn_geth(&bin, "rustgeth", spec, join_existing, work);
+        let mut m = RustMember { spec: spec.clone(), child, log, real_geth: true };
+        wait_for("rust geth rpc", 180, || {
+            if let Some(st) = m.child.try_wait().unwrap() {
+                panic!("geth exited early: {st}; log {}:\n{}", m.log.display(), std::fs::read_to_string(&m.log).unwrap_or_default().lines().rev().take(15).collect::<Vec<_>>().join("\n"));
+            }
+            std::net::TcpStream::connect(("127.0.0.1", m.spec.http)).ok().map(|_| ())
+        });
+        return m;
+    }
     std::fs::create_dir_all(work).unwrap();
     let logp = work.join(format!("rust-{}-{}.log", spec.http, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()));
-    let log = std::fs::File::create(&logp).unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_raft-member"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_raft-member"))
         .arg(&spec.dir)
         .args([spec.p2p.to_string(), spec.raft.to_string(), spec.http.to_string(), join_existing.to_string()])
-        .stdout(log.try_clone().unwrap())
-        .stderr(log)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .expect("spawn raft-member");
-    let mut m = RustMember { spec: spec.clone(), child, log: logp };
+    capped_log(&mut child, &logp);
+    let mut m = RustMember { spec: spec.clone(), child, log: logp, real_geth: false };
     wait_for("rust member rpc", 180, || {
         if let Some(st) = m.child.try_wait().unwrap() {
             panic!("raft-member exited early: {st}; log {}:\n{}", m.log.display(), std::fs::read_to_string(&m.log).unwrap_or_default().lines().rev().take(15).collect::<Vec<_>>().join("\n"));
@@ -357,6 +498,7 @@ impl Member {
     pub fn head(&self) -> u64 {
         match self {
             Member::Go(g) => hex_u64(&rpc_call(g.spec.http, "eth_blockNumber", serde_json::json!([]))["result"]),
+            Member::Rust(r) if r.real_geth => hex_u64(&rpc_call(r.spec.http, "eth_blockNumber", serde_json::json!([]))["result"]),
             Member::Rust(r) => rpc_call(r.spec.http, "tst_head", serde_json::json!([]))["result"].as_u64().unwrap(),
         }
     }
@@ -364,6 +506,10 @@ impl Member {
         match self {
             Member::Go(g) => {
                 let v = rpc_call(g.spec.http, "eth_getBlockByNumber", serde_json::json!([format!("{:#x}", n), false]));
+                v["result"]["hash"].as_str().unwrap_or("").to_string()
+            }
+            Member::Rust(r) if r.real_geth => {
+                let v = rpc_call(r.spec.http, "eth_getBlockByNumber", serde_json::json!([format!("{:#x}", n), false]));
                 v["result"]["hash"].as_str().unwrap_or("").to_string()
             }
             Member::Rust(r) => rpc_call(r.spec.http, "tst_hashAt", serde_json::json!([n]))["result"].as_str().unwrap_or("").to_string(),
@@ -385,6 +531,10 @@ impl Member {
                 let v = rpc_call(g.spec.http, "eth_sendRawTransaction", serde_json::json!([format!("0x{}", hex_enc(raw))]));
                 assert!(v.get("error").is_none(), "go rejected tx: {v}");
             }
+            Member::Rust(r) if r.real_geth => {
+                let v = rpc_call(r.spec.http, "eth_sendRawTransaction", serde_json::json!([format!("0x{}", hex_enc(raw))]));
+                assert!(v.get("error").is_none(), "rust geth rejected tx: {v}");
+            }
             Member::Rust(r) => {
                 let v = rpc_call(r.spec.http, "tst_sendRaw", serde_json::json!([format!("0x{}", hex_enc(raw))]));
                 assert!(v.get("error").is_none(), "rust rejected tx: {v}");
@@ -394,8 +544,27 @@ impl Member {
     /// A number from the `tst` namespace of a Rust member.
     pub fn tst(&self, method: &str) -> u64 {
         match self {
-            Member::Rust(r) => rpc_call(r.spec.http, method, serde_json::json!([]))["result"].as_u64().unwrap(),
+            Member::Rust(r) if !r.real_geth => rpc_call(r.spec.http, method, serde_json::json!([]))["result"].as_u64().unwrap(),
+            Member::Rust(_) => panic!("tst_ methods exist on the raft-member binary only"),
             Member::Go(_) => panic!("tst_ methods exist on Rust members only"),
+        }
+    }
+    pub fn pid(&self) -> i32 {
+        match self {
+            Member::Go(g) => g.child.id() as i32,
+            Member::Rust(r) => r.child.id() as i32,
+        }
+    }
+    /// SIGSTOP: the process makes no progress (a machine-wide stall such as a seconds-long
+    /// fsync) until `resume`.
+    pub fn pause(&self) {
+        unsafe {
+            libc::kill(self.pid(), libc::SIGSTOP);
+        }
+    }
+    pub fn resume(&self) {
+        unsafe {
+            libc::kill(self.pid(), libc::SIGCONT);
         }
     }
     /// SIGKILL.

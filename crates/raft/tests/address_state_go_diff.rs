@@ -321,7 +321,8 @@ fn quorum_raft_state_reads_d4_and_roundtrips_with_go() {
     assert_eq!(state_get(&db), "applied=451 len=8");
 
     // Rust writes, Go reads
-    let fresh = scratch("rsstate").join("quorum-raft-state");
+    let fresh_dir = scratch("rsstate");
+    let fresh = fresh_dir.join("quorum-raft-state");
     {
         let st = RaftState::open(&fresh).unwrap();
         assert_eq!(st.load_applied_index().unwrap(), 0);

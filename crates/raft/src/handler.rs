@@ -841,10 +841,10 @@ impl ProtocolManager {
 
         let p2p_node = enode::new_v4_hostname(&pub_key, &address.hostname_str(), address.p2p_port, 0, address.raft_port);
         let url = self.raft_url(&address);
-        // Go holds `pm.mu` while it asks the p2p server to dial the node, so a handshake that
-        // consults `peerExist` meanwhile finds the peer (or, when the server loop is blocked on
-        // that very lock, deadlocks: the Go node can hang for good). Here the peer is recorded
-        // first and the requests are made without the lock, which has the first effect only.
+        // Go holds `pm.mu` while it asks the p2p server to dial the node and the raft transport
+        // to start the peer. Here the peer is recorded first and the requests are made without the
+        // lock, so a handshake that consults `peerExist` meanwhile finds the peer and no call out
+        // runs under the lock (the visible effect is the same).
         self.mu.write().unwrap().peers.insert(raft_id, Peer { address, p2p_node: p2p_node.clone() });
 
         // Add P2P connection:
