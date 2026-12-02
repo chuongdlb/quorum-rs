@@ -9,6 +9,9 @@
 
 pub mod hexutil;
 pub mod bitutil;
+pub mod duration;
+pub mod heap;
+pub mod mclock;
 pub mod math;
 mod types;
 
