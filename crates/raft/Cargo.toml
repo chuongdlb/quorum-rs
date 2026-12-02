@@ -8,3 +8,5 @@ description = "Port of GoQuorum raft (and the etcd raft, wal, snap and rafthttp 
 [dependencies]
 log = "0.4"
 libc = "0.2"
+quorum-rlp.workspace = true
+quorum-ethdb = { path = "../ethdb" }

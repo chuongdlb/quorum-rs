@@ -244,6 +244,14 @@ func main() {
 		if err := snap.New(os.Args[2]).SaveSnap(s); err != nil {
 			die("save: %v", err)
 		}
+	case "state-get":
+		stateGet(os.Args[2])
+	case "state-put":
+		statePut(os.Args[2], u64(os.Args[3]))
+	case "raft-addr":
+		sc := bufio.NewScanner(os.Stdin)
+		sc.Buffer(make([]byte, 1<<22), 1<<22)
+		runAddr(sc, bufio.NewWriter(os.Stdout))
 	case "raft-sim":
 		sc := bufio.NewScanner(os.Stdin)
 		sc.Buffer(make([]byte, 1<<20), 1<<20)

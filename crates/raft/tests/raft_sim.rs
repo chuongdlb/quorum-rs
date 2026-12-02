@@ -359,8 +359,13 @@ fn rust_trace(script: &str) -> String {
 fn go_trace(script: &str) -> String {
     let bin = oracle_bin().expect("oracle disabled");
     let mut child = Command::new(bin).arg("raft-sim").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let input = script.to_string();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(input.as_bytes());
+    });
     let out = child.wait_with_output().unwrap();
+    writer.join().unwrap();
     assert!(out.status.success(), "oracle raft-sim failed: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8(out.stdout).unwrap()
 }
