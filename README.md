@@ -2,7 +2,7 @@
 
 A Rust port of [GoQuorum](https://github.com/Consensys/quorum) 24.4.1 (go-ethereum 1.10.3 fork).
 
-**Status: work in progress. The node runs on Go data directories, produces blocks, syncs with Go nodes and takes part in mixed Go/Rust clique, IBFT and QBFT networks; raft is wired but fails in mixed Go/Rust networks. Not finished: raft interoperation, snap sync verification, qlight, wiring of permissioning and contract extension. The footprint target (CPU and memory at most half of Go's) was relaxed by the owner on 2026-12-02 "for now": it is deferred, has no verdict, and is not claimed as met (indicative block import: about 0.43-0.50 of Go's CPU, 0.39-0.42 of its memory, macOS).** The table below is the source of
+**Status: work in progress. The node runs on Go data directories, produces blocks, syncs with Go nodes and takes part in mixed Go/Rust clique, IBFT and QBFT networks; raft is wired but fails in mixed Go/Rust networks. Not finished: raft interoperation, snap sync verification, qlight, wiring of permissioning and contract extension. The footprint target (CPU and memory at most half of Go's) was relaxed by the owner on 2026-12-02 "for now": it is deferred, has no verdict, and is not claimed as met (indicative block import: about 0.43-0.50 of Go's CPU and 0.39-0.42 of its memory on macOS; one pair in Linux containers gave 0.54 CPU and 0.57 memory, i.e. above the target).** The table below is the source of
 truth for what exists; anything not listed as verified must be assumed missing.
 
 ## Goal
