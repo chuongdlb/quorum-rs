@@ -182,7 +182,7 @@ class Net:
         if errs:
             raise lib.HarnessFail("start: " + "; ".join(errs))
         self.t0 = time.time()
-        deadline = time.time() + 60
+        deadline = time.time() + float(os.environ.get("EB_PEER_WAIT", "60"))
         while time.time() < deadline:
             cnt = [len(n.rpc().call("admin_peers")) for n in self.nodes]
             if min(cnt) >= len(self.nodes) - 1:
@@ -591,13 +591,34 @@ def run_down(net, victim, blocks, with_tx, stall_s, back=None, back_after=4, tx_
     return info
 
 
-def run_idle(net, blocks):
-    """a healthy network, no transactions: run until the head is `blocks`"""
+def run_idle(net, blocks, cycle=None, duration=0):
+    """a healthy network until the head is `blocks` (or, with `duration`, for that many seconds). With `cycle` = (on, off, every)
+    seconds a transaction goes to every node each `every` s during `on` s, then nothing for `off` s, repeated"""
     net.load_txs()
     net.observe()
-    if not net.wait_head(blocks, (blocks + 2) * (net.empty or net.period) * 3 + 600):
+    stop = threading.Event()
+    if cycle:
+        on, off, every = cycle
+
+        def feeder():
+            while not stop.is_set():
+                t_on = time.time()
+                net.note(f"transaction stream on for {on} s (one every {every} s)")
+                while time.time() - t_on < on and not stop.is_set():
+                    net.send_tx()
+                    stop.wait(every)
+                net.note(f"transaction stream off for {off} s")
+                stop.wait(off)
+        threading.Thread(target=feeder, daemon=True).start()
+    if duration:
+        t_end = time.time() + duration
+        while time.time() < t_end:
+            time.sleep(5)
+    elif not net.wait_head(blocks, (blocks + 2) * (net.empty or net.period) * 3 + 600):
+        stop.set()
         raise lib.HarnessFail(f"head {net.head()} < {blocks}")
-    return {"idle_blocks": blocks}
+    stop.set()
+    return {"idle_blocks": blocks, "cycle": cycle, "duration": duration}
 
 
 def next_proposer(net, seq, timeout=15):
@@ -676,7 +697,7 @@ def run_net(args):
         elif args.scenario == "kill":
             info = run_kill(net, args.victim, args.at)
         elif args.scenario == "idle":
-            info = run_idle(net, args.blocks)
+            info = run_idle(net, args.blocks, tuple(float(x) for x in args.tx_cycle.split(",")) if args.tx_cycle else None, args.duration)
         elif args.scenario == "down":
             info = run_down(net, args.victim_idx, args.blocks, args.tx, args.stall, args.back, args.back_after, args.tx_for, args.tx_every, args.back_when, args.back_delay, args.restart_all)
         elif args.scenario == "swap":
@@ -922,6 +943,49 @@ def down_report(paths):
             print(f"   x{v} {k[:160]}")
 
 
+def idle_report(paths):
+    """healthy network without a stopped validator: blocks sealed at round > 0 by proposer kind, and per node the sequences in
+    which only that node entered a round > 0 (the other validators never left round 0 for it): a stale or early timer"""
+    for r in load(paths):
+        net = r["net"]
+        rows = [x for x in r["rows"] if x["n"] >= 2 and x.get("proposer") is not None]
+        by = {}
+        for x in rows:
+            k = net[x["proposer"]]
+            b = by.setdefault(k, [0, 0])
+            b[0] += 1
+            b[1] += 1 if x["round"] else 0
+        print(f"== {r['tag']} net={net} P={r['period']} E={r['empty']} T={r['request_timeout']}: {len(rows)} blocks over {r.get('wall_seconds', 0) / 60:.0f} min; "
+              "round>0 by proposer kind: " + ", ".join(f"{k}: {b[1]}/{b[0]}" for k, b in sorted(by.items())))
+        tab = {}
+        for x in rows:
+            if x["dt"] is None:
+                continue
+            key = (net[x["proposer"]], "txs" if x["txs"] else "empty", "round>0" if x["round"] else "round 0")
+            tab.setdefault(key, []).append(x["dt"])
+        print("   interval to the parent (s) by proposer kind / content / round:")
+        for key in sorted(tab):
+            v = sorted(tab[key])
+            from collections import Counter
+            print(f"      {key[0]} {key[1]:5s} {key[2]:8s}: n={len(v):3d} min {v[0]} median {v[len(v) // 2]} max {v[-1]}   values {dict(sorted(Counter(v).items()))}")
+        entered = {}
+        for n, lg in r["logs"].items():
+            for t, sq, rd in lg["rounds"]:
+                if rd > 0:
+                    entered.setdefault(sq, {}).setdefault(int(n), []).append((t, rd))
+        alone = {}
+        for sq, d in sorted(entered.items()):
+            if len(d) == 1:
+                n = next(iter(d))
+                alone.setdefault(n, []).append((sq, d[n][0][0]))
+        for n in sorted(int(k) for k in r["logs"]):
+            print(f"   node n{n}{net[n]}: sequences where only this node entered a round > 0 (stale timer): {len(alone.get(n, []))}"
+                  + (f" at seq {[a[0] for a in alone[n]][:10]}" if alone.get(n) else ""))
+        rc = [x for x in rows if x["round"]]
+        for x in rc[:15]:
+            print(f"   block {x['n']}: round {x['round']}, proposer n{x['proposer']}{net[x['proposer']]}, committed {x['seen'] - x['t']:+.1f} s after its timestamp, dt={x['dt']}")
+
+
 def kill_report(paths):
     """for kill / restart runs: the moments (relative to the parent's timestamp) at which each surviving
     validator's round-change timer fired, and when the block after the kill committed"""
@@ -965,6 +1029,8 @@ def main():
     r.add_argument("--tail-heads", type=int, default=4, dest="tail_heads")
     r.add_argument("--blocks", type=int, default=40, help="down scenario: blocks to run with the validator down")
     r.add_argument("--tx-for", type=int, default=0, dest="tx_for", help="down scenario: stop the transactions after this many seconds")
+    r.add_argument("--tx-cycle", default="", help="idle scenario: on,off,every seconds of the transaction stream")
+    r.add_argument("--duration", type=int, default=0, help="idle scenario: run this many seconds instead of to a block number")
     r.add_argument("--tx-every", type=float, default=3.0, dest="tx_every")
     r.add_argument("--tx", action="store_true", help="down scenario: one transaction every 3 s")
     r.add_argument("--stall", type=int, default=240, help="down scenario: seconds without a block that count as a wedge")
@@ -986,6 +1052,8 @@ def main():
     rr.add_argument("paths", nargs="+")
     dd = sub.add_parser("down")
     dd.add_argument("paths", nargs="+")
+    ii = sub.add_parser("idle")
+    ii.add_argument("paths", nargs="+")
     u = sub.add_parser("audit")
     u.add_argument("paths", nargs="+")
     a = ap.parse_args()
@@ -995,6 +1063,8 @@ def main():
         rounds_report(a.paths)
     elif a.cmd == "down":
         down_report(a.paths)
+    elif a.cmd == "idle":
+        idle_report(a.paths)
     elif a.cmd == "kills":
         kill_report(a.paths)
     elif a.cmd == "audit":
