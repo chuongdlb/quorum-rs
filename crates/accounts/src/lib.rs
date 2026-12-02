@@ -10,9 +10,11 @@ pub mod abi;
 pub mod error;
 pub mod event;
 pub mod ethereum;
+pub mod external;
 pub mod hd;
 pub mod keystore;
 pub mod manager;
+pub mod pluggable;
 pub mod url;
 mod accounts;
 
