@@ -64,7 +64,7 @@ impl Default for Options {
     }
 }
 
-struct RawDb(*mut ffi::qldb);
+struct RawDb(*mut ffi::qldb, #[allow(dead_code)] Option<std::fs::File>);
 // LevelDB's DB is thread-safe.
 unsafe impl Send for RawDb {}
 unsafe impl Sync for RawDb {}
@@ -84,6 +84,35 @@ struct Shared {
 pub struct LevelDb {
     shared: Arc<Shared>,
     path: Arc<PathBuf>,
+}
+
+/// goleveldb locks `<dir>/LOCK` with `flock(2)` (`LOCK_EX`, `LOCK_SH` for read only databases),
+/// LevelDB's own env with `fcntl(F_SETLK)`. On Linux the two do not exclude each other, so a
+/// Go node and a Rust node could open the same chaindata concurrently; take the Go lock as
+/// well. (On BSD/macOS both kinds of locks conflict, so LevelDB's own lock already excludes
+/// goleveldb and taking `flock` in the same process would collide with it.)
+#[cfg(target_os = "linux")]
+fn lock_dir(dir: &Path, read_only: bool) -> Result<Option<std::fs::File>> {
+    use std::os::unix::io::AsRawFd;
+    if !read_only {
+        std::fs::create_dir_all(dir).map_err(|e| Error::other(format!("{e}")))?;
+    }
+    let file = match std::fs::OpenOptions::new().read(true).write(!read_only).create(!read_only).open(dir.join("LOCK")) {
+        Ok(f) => f,
+        // a read only open of a database that was never created is reported by LevelDB itself
+        Err(e) if read_only && e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(Error::other(format!("{e}"))),
+    };
+    let how = if read_only { libc::LOCK_SH } else { libc::LOCK_EX };
+    if unsafe { libc::flock(file.as_raw_fd(), how | libc::LOCK_NB) } != 0 {
+        return Err(Error::other(format!("{}", std::io::Error::last_os_error())));
+    }
+    Ok(Some(file))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn lock_dir(_dir: &Path, _read_only: bool) -> Result<Option<std::fs::File>> {
+    Ok(None)
 }
 
 fn take_msg(msg: *mut c_char) -> String {
@@ -149,6 +178,7 @@ impl LevelDb {
     /// is reported corrupted (Go `leveldb.RecoverFile`).
     pub fn open_with(file: &Path, o: &Options) -> Result<LevelDb> {
         let path = cpath(file)?;
+        let dir_lock = lock_dir(file, o.read_only)?;
         let try_open = || -> (c_int, *mut ffi::qldb, *mut c_char) {
             let mut db: *mut ffi::qldb = ptr::null_mut();
             let mut msg: *mut c_char = ptr::null_mut();
@@ -177,7 +207,7 @@ impl LevelDb {
         status(code, msg)?;
         Ok(LevelDb {
             shared: Arc::new(Shared {
-                slot: RwLock::new(Some(Arc::new(RawDb(db)))),
+                slot: RwLock::new(Some(Arc::new(RawDb(db, dir_lock)))),
                 read_only: o.read_only,
             }),
             path: Arc::new(file.to_path_buf()),

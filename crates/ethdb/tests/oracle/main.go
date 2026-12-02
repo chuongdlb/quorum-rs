@@ -7,6 +7,9 @@
 //	oracle stats   <dir>                                     print leveldb.stats
 //	oracle ftable-write <dir> <name> <nocompress> <maxfile> <n> <seed> [truncate [again]]
 //	oracle ftable-read  <dir> <name> <nocompress> <maxfile> <n> <seed>
+//	oracle ftable-repair <dir> <name> <nocompress> <maxfile>  open (and repair) a table, print "items digest" or "error: <text>"
+//	oracle hold   <dir> <secs>                               open the leveldb at <dir>, print "ready", keep it open for <secs>
+//	oracle fhold  <dir> <secs>                               same for a freezer (rawdb.NewDatabaseWithFreezer on <dir>)
 //	oracle freezer-write <dir> <n> <seed>                    full 5-table freezer through rawdb
 //	oracle freezer-read  <dir> <n> <seed>                    verifies items, prints table sizes
 //	oracle freeze-prepare <dir> <n>                          chaindata with n canonical blocks plus side chains
@@ -21,6 +24,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"time"
 
 	"oracle/freezertable"
 
@@ -265,6 +269,42 @@ func main() {
 			fmt.Printf("%d %x\n", t.Items(), h.Sum(nil))
 		}
 		must(t.Close())
+	case "ftable-repair":
+		noComp := os.Args[4] == "1"
+		t, err := freezertable.NewCustom(dir, os.Args[3], uint32(atoi(5)), noComp)
+		if err != nil {
+			fmt.Println("error:", err)
+			return
+		}
+		h := sha3.NewLegacyKeccak256()
+		for i := uint64(0); i < t.Items(); i++ {
+			got, err := t.Retrieve(i)
+			if err != nil {
+				fmt.Printf("%d retrieve error: %v\n", t.Items(), err)
+				return
+			}
+			writeKV(h, []byte(fmt.Sprint(i)), got)
+		}
+		fmt.Printf("%d %x\n", t.Items(), h.Sum(nil))
+		must(t.Close())
+	case "hold":
+		db, err := leveldb.New(dir, 16, 16, "", false)
+		if err != nil {
+			fmt.Println("error:", err)
+			os.Exit(3)
+		}
+		fmt.Println("ready")
+		time.Sleep(time.Duration(atoi(3)) * time.Second)
+		must(db.Close())
+	case "fhold":
+		db, err := rawdb.NewDatabaseWithFreezer(memorydb.New(), dir, "", false)
+		if err != nil {
+			fmt.Println("error:", err)
+			os.Exit(3)
+		}
+		fmt.Println("ready")
+		time.Sleep(time.Duration(atoi(3)) * time.Second)
+		must(db.Close())
 	case "freezer-write", "freezer-read":
 		n, seed := atoi(3), atoi(4)
 		readonly := cmd == "freezer-read"
