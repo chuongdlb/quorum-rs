@@ -942,9 +942,13 @@ impl Server {
                 drop(fd);
                 continue;
             }
-            if remote_ip.is_some() {
+            let fd = if remote_ip.is_some() {
+                let fd = crate::metrics::new_metered_conn(fd, true);
                 crate::log::trace("Accepted connection", &[("addr", fd.remote.to_string())]);
-            }
+                fd
+            } else {
+                fd
+            };
             let srv = self.clone();
             tokio::spawn(async move {
                 let _ = srv.setup_conn(fd, INBOUND_CONN, None).await;

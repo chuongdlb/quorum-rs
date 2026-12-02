@@ -651,7 +651,7 @@ impl DialTask {
                 return Err(DialErr::Dial);
             }
         };
-        // Go wraps the conn in newMeteredConn here; metering is a no-op in this port.
+        let fd = crate::metrics::new_metered_conn(fd, false);
         (d.setup)(fd, self.flags, dest.clone()).await.map_err(|_| DialErr::Setup)
     }
 }

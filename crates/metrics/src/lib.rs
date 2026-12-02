@@ -53,19 +53,34 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static ENABLED_EXPENSIVE: AtomicBool = AtomicBool::new(false);
 static INIT: Once = Once::new();
 
+/// The command-line scan of Go's `init`: `(enabled, enabled_expensive)` for `args`. Any
+/// argument that equals `metrics` or `metrics.expensive` after trimming leading dashes
+/// counts.
+pub fn scan_args<I: IntoIterator<Item = String>>(args: I) -> (bool, bool) {
+    let (mut on, mut expensive) = (false, false);
+    for arg in args {
+        let flag = arg.trim_start_matches('-');
+        if flag == "metrics" {
+            on = true;
+        }
+        if flag == "metrics.expensive" {
+            expensive = true;
+        }
+    }
+    (on, expensive)
+}
+
 /// Go's `init`: scans the command line for `metrics` and `metrics.expensive` flags.
 fn init_flags() {
     INIT.call_once(|| {
-        for arg in std::env::args() {
-            let flag = arg.trim_start_matches('-');
-            if !ENABLED.load(Ordering::SeqCst) && flag == "metrics" {
-                quorum_log::info!("Enabling metrics collection");
-                ENABLED.store(true, Ordering::SeqCst);
-            }
-            if !ENABLED_EXPENSIVE.load(Ordering::SeqCst) && flag == "metrics.expensive" {
-                quorum_log::info!("Enabling expensive metrics collection");
-                ENABLED_EXPENSIVE.store(true, Ordering::SeqCst);
-            }
+        let (on, expensive) = scan_args(std::env::args());
+        if on {
+            quorum_log::info!("Enabling metrics collection");
+            ENABLED.store(true, Ordering::SeqCst);
+        }
+        if expensive {
+            quorum_log::info!("Enabling expensive metrics collection");
+            ENABLED_EXPENSIVE.store(true, Ordering::SeqCst);
         }
     });
 }
