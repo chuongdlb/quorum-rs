@@ -217,3 +217,11 @@ fn miner_set_etherbase() {
     assert_eq!(miner.coinbase(), addr("0x1337"), "Wrong coinbase");
     miner.close();
 }
+
+/// The pending state copies cross threads wrapped in `AssertSend`; record whether the type is
+/// `Send` by itself (a compile-time check).
+#[test]
+fn state_db_copies_are_send() {
+    fn assert_send<T: Send>() {}
+    assert_send::<quorum_state::StateDb>();
+}

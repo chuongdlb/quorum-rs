@@ -59,15 +59,6 @@ const COMMIT_INTERRUPT_NONE: i32 = 0;
 const COMMIT_INTERRUPT_NEW_HEAD: i32 = 1;
 const COMMIT_INTERRUPT_RESUBMIT: i32 = 2;
 
-/// A value that is moved to another thread although its type is not `Send`.
-///
-/// Only used for deep copies of state objects (`StateDb::copy`) that are handed from the worker
-/// thread to the thread that asked for them. The copies share nothing with the originals that
-/// is not already thread safe (`Arc`s of the state database), and the worker thread drops its
-/// reference to them when it sends them.
-pub struct AssertSend<T>(pub T);
-unsafe impl<T> Send for AssertSend<T> {}
-
 /// `task` contains all information for consensus engine sealing and result submitting.
 pub struct Task {
     pub receipts: Vec<Receipt>,
@@ -123,7 +114,7 @@ enum Msg {
     ChainSide(ChainSideEvent),
     NewTxs(NewTxsEvent),
     Result(Arc<Block>),
-    Pending(String, Sender<Option<AssertSend<(Arc<Block>, StateDb, StateDb)>>>),
+    Pending(String, Sender<Option<(Arc<Block>, StateDb, StateDb)>>),
     /// run a function on the worker thread (tests)
     Call(Box<dyn FnOnce(&mut WorkerCore) + Send>),
     Exit,
@@ -423,7 +414,7 @@ impl Worker {
         let (tx, rx) = channel();
         self.msg_tx.send(Msg::Pending(psi.0.clone(), tx)).ok()?;
         let r = rx.recv().ok()??;
-        let (b, s, p) = r.0;
+        let (b, s, p) = r;
         Some((b, Rc::new(s), Rc::new(p)))
     }
 
@@ -676,7 +667,7 @@ impl WorkerCore {
                 Msg::Result(block) => self.on_result(block),
                 Msg::Pending(psi, reply) => {
                     let r = self.pending(&PrivateStateIdentifier(psi));
-                    let _ = reply.send(r.map(AssertSend));
+                    let _ = reply.send(r);
                 }
                 Msg::Call(f) => f(self),
                 Msg::Exit => break,
