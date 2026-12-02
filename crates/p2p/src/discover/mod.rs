@@ -8,6 +8,11 @@ pub mod v4wire;
 
 mod node;
 
+#[cfg(test)]
+mod table_tests;
+#[cfg(test)]
+mod v4_udp_tests;
+
 pub use node::DNode;
 pub use table::Table;
 pub use v4_udp::{listen_v4, UdpV4};

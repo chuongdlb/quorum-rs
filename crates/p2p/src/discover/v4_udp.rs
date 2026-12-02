@@ -65,7 +65,7 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
-    async fn wait(self) -> (Result<(), DiscError>, Option<Packet>) {
+    pub(crate) async fn wait(self) -> (Result<(), DiscError>, Option<Packet>) {
         let r = self.errc.await.unwrap_or(Err(DiscError::Closed));
         let reply = self.reply.lock().unwrap().clone();
         (r, reply)
@@ -263,7 +263,7 @@ impl UdpV4 {
         n
     }
 
-    fn our_endpoint(&self) -> v4wire::Endpoint {
+    pub(crate) fn our_endpoint(&self) -> v4wire::Endpoint {
         let n = self.self_node();
         let ip = n.ip().map(super::canon_ip).unwrap_or(IpAddr::from([0, 0, 0, 0]));
         let mut ep = v4wire::Endpoint::new(&SocketAddr::new(ip, n.udp()), n.tcp());
