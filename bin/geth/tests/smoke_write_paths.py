@@ -68,7 +68,15 @@ def norm(x):
     if x[0] == "eth_getBlockByNumber" and x[1][:1] == ["pending"] and isinstance(x[2].get("result"), dict):
         # the pending block is made of the wall clock time of the node's start (the two nodes
         # of the comparison are started seconds apart): its timestamp is the only difference
-        x = [x[0], x[1], {**x[2], "result": {**x[2]["result"], "timestamp": "T"}}]
+        r = {**x[2]["result"], "timestamp": "T"}
+        # Istanbul extraData is rlp([vanity(32), validators, seal, ...]): `f8xx a0 <vanity>`. The vanity of the
+        # pending block is the miner's extra (the version string) or zeros depending on whether the node's first
+        # pending block was made before or after `SetExtra` at start-up: a race inside Go itself (seen as zeros on
+        # the Go side in one run and the version string in the others), so only the rest of extraData is compared.
+        ed = r.get("extraData") or ""
+        if re.match(r"^0xf8[0-9a-f]{2}a0", ed) and len(ed) >= 8 + 64:
+            r["extraData"] = ed[:8] + "V" * 64 + ed[72:]
+        x = [x[0], x[1], {**x[2], "result": r}]
     t = json.dumps(x, sort_keys=True)
     t = re.sub(r"smoke-(go|rs)", "smoke-X", t)
     ids = {}
