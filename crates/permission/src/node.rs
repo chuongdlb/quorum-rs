@@ -100,6 +100,14 @@ pub trait PermissionNode: PeerControl {
     ///   arrive in log index order and the blocks in chain order. `filter_logs` is not used.
     /// * `as_pending()` must return `Some`.
     ///
+    /// Caller contract (which threads call into the returned backend, so what it must not do):
+    /// the V2 model calls `transactionAllowed` synchronously from transaction pool validation
+    /// (the pool lock is held), from the block import / miner apply path, and the node check runs
+    /// in the p2p handshake task. The implementation must therefore not `block_on` the node's
+    /// async runtime from these calls, and must not take the pool lock, the chain insert lock or
+    /// any other lock those paths hold. Reads (`pending_call_contract`, `pending_code_at`) are
+    /// served from the current state and must not wait for a block to be inserted.
+    ///
     /// The same object serves the `extension` service (`quorum_extension::NodeClient::backend`).
     fn contract_backend(&self) -> Result<Arc<dyn ContractBackend>, String>;
 }
