@@ -266,3 +266,23 @@ fn subscriptions_match_go() {
         assert!(v["got"][k][0].as_u64().unwrap() > 0 && v["got"][k][1].as_u64().unwrap() > 0, "{k}: {last}");
     }
 }
+
+/// `eth_sendTransactionAsync` callbacks (numeric id, string id, notification without id, failure)
+/// are byte-identical to Go's. In Go the panic on a context without an id is not reachable from
+/// RPC: `runMethod` always stores `&msg.ID`, which is empty for a notification.
+#[test]
+fn send_transaction_async_callbacks_match_go() {
+    if skipped("sendTransactionAsync callbacks vs Go") {
+        return;
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/smoke_async.py");
+    let out = Command::new("python3").arg(&script).arg(geth_dir()).output().expect("run python3");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let last = stdout.lines().last().unwrap_or("");
+    let v: serde_json::Value = serde_json::from_str(last).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    assert_eq!(v["n"], serde_json::json!([4, 4]), "{last}");
+    assert_eq!(v["diffs"], serde_json::json!([]), "{}", String::from_utf8_lossy(&out.stderr));
+    // the notification's body has no id
+    assert!(v["callbacks"][2][1].as_str().unwrap().starts_with("{\"txHash\""), "{last}");
+}

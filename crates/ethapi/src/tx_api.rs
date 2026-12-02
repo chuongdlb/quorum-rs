@@ -741,26 +741,18 @@ impl PublicTransactionPoolApi {
             // don't need to nil check this since id is required for every geth rpc call even
             // though this is stated in the specification as an "optional" parameter
             let id = ctx.request_id().map(|b| unquote_id(b)).unwrap_or_default();
-            let body = match r {
-                Err(e) => {
-                    let mut m = Fields::new();
-                    if !id.is_empty() {
-                        m.insert("id".into(), Value::String(id));
-                    }
-                    m.insert("error".into(), Value::String(e.to_string()));
-                    Value::Object(m)
-                }
-                Ok(h) => {
-                    let mut m = Fields::new();
-                    if !id.is_empty() {
-                        m.insert("id".into(), Value::String(id));
-                    }
-                    m.insert("txHash".into(), to_value(&h));
-                    Value::Object(m)
-                }
-            };
-            let mut text = serde_json::to_string(&body).expect("json");
-            text.push('\n');
+            // `AsyncResultSuccess{Id (omitempty), TxHash}` / `AsyncResultFailure{Id (omitempty), Error}`
+            // encoded by `json.NewEncoder` (struct field order, HTML characters escaped)
+            let jstr = |s: &str| go_html_escape(&serde_json::to_string(s).expect("json"));
+            let mut text = String::from("{");
+            if !id.is_empty() {
+                text += &format!("\"id\":{},", jstr(&id));
+            }
+            match r {
+                Err(e) => text += &format!("\"error\":{}", jstr(&e.to_string())),
+                Ok(h) => text += &format!("\"txHash\":{}", serde_json::to_string(&to_value(&h)).expect("json")),
+            }
+            text += "}\n";
             if let Err(e) = crate::http_post(&args.callback_url, text.as_bytes()) {
                 log::info!("Error sending callback err={}", e);
             }
@@ -1139,6 +1131,11 @@ fn simulate_execution_for_pe(ctx: &CallContext, b: &dyn Backend, from: Address, 
 #[allow(dead_code)]
 fn _unused(_: &ApiState, _: &ExecutionResult, _: fn(&str) -> Result<Vec<u8>, String>) {
     let _ = go_hex_decode;
+}
+
+/// Go's `json.Encoder` escapes `<`, `>`, `&`, U+2028 and U+2029 inside strings.
+fn go_html_escape(s: &str) -> String {
+    s.replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
 }
 
 /// Go `ctx.Value("id")` is a `json.RawMessage`; `string(id)` is the raw JSON text, which for a

@@ -511,7 +511,8 @@ impl Handler {
         args: Vec<Box<dyn std::any::Any + Send>>,
     ) -> Message {
         // Quorum: pass the request ID to the method as part of the context.
-        ctx.id = Some(Arc::new(msg.id.clone().unwrap_or_else(|| b"null".to_vec())));
+        // (a notification has no id: Go's `&msg.ID` points to a nil `json.RawMessage`, whose string is empty)
+        ctx.id = Some(Arc::new(msg.id.clone().unwrap_or_default()));
         match callb.call(ctx, &msg.method, args).await {
             Ok(result) => msg.response(result),
             Err(e) => msg.error_response(&e),
