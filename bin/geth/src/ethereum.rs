@@ -453,6 +453,10 @@ impl Ethereum {
             trie_time_limit: config.trie_timeout,
             snapshot_limit: config.snapshot_cache,
             preimages: config.preimages,
+            // Go `eth.New` builds the CacheConfig without `SnapshotWait` (false): a snapshot that has to
+            // be (re)generated is built in the background; waiting for it would keep the node (RPC, p2p,
+            // sealing) down for as long as the generation takes
+            snapshot_wait: false,
             ..CacheConfig::default()
         };
         let qcfg = QuorumChainConfig::new(config.multitenancy, config.revert_reason, config.privacy_marker, config.private_trie_cache);
