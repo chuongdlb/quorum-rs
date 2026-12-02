@@ -9,7 +9,10 @@ ruint.workspace = true
 tiny-keccak.workspace = true
 hex.workspace = true
 serde.workspace = true
-thiserror.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+thiserror.workspace = true
+num-bigint = "0.4.6"
+num-traits = "0.2.19"
+num-integer = "0.1.46"
+libc = "0.2.155"
+toml = "0.8.19"
