@@ -1,0 +1,16 @@
+[package]
+name = "quorum-trie"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-ethdb = { path = "../ethdb" }
+tiny-keccak.workspace = true
+hex.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+hex.workspace = true
