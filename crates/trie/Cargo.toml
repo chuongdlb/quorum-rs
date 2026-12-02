@@ -10,6 +10,7 @@ quorum-rlp.workspace = true
 quorum-ethdb = { path = "../ethdb" }
 tiny-keccak.workspace = true
 hex.workspace = true
+snap = "1"
 
 [dev-dependencies]
 serde_json.workspace = true

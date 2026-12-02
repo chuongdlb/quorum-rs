@@ -5,14 +5,14 @@
 //! * the dirty cache stores the RLP of every collapsed node instead of a node tree (the
 //!   `size` accounting still uses the same node size estimate Go uses, `cachedNodeSize` is
 //!   Go's struct size);
-//! * the optional clean cache is a bounded FIFO cache instead of `fastcache`, never larger than
-//!   `Config.cache` MiB including bookkeeping;
+//! * the clean cache is a port of `fastcache` (`crate::fastcache`) including its journal file
+//!   format, so a Go-written clean-cache journal loads here and vice versa;
 //! * metrics and info/debug logging are omitted.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use quorum_common::Hash;
@@ -20,6 +20,7 @@ use quorum_ethdb::rawdb;
 use quorum_ethdb::{Batch, KeyValueStore, KeyValueWriter, IDEAL_BATCH_SIZE};
 use quorum_rlp::{count_values, split, split_list, split_string, Kind};
 
+use crate::fastcache::FastCache;
 use crate::node::{must_decode_node, Node};
 
 /// Go `common.StorageSize` (float64).
@@ -174,98 +175,6 @@ pub(crate) struct Inner {
     preimages_size: StorageSize,
 }
 
-/// Bounded cache of clean node RLPs standing in for `fastcache` (see module docs).
-pub(crate) struct CleanCache {
-    capacity: usize,
-    inner: Mutex<CleanInner>,
-}
-
-struct CleanInner {
-    used: usize,
-    map: HashMapH<Box<[u8]>>,
-    order: VecDeque<Hash>,
-}
-
-/// Bookkeeping bytes charged per entry on top of key and value.
-const CLEAN_ENTRY_OVERHEAD: usize = 64;
-
-impl CleanCache {
-    fn new(capacity: usize) -> CleanCache {
-        CleanCache { capacity, inner: Mutex::new(CleanInner { used: 0, map: HashMapH::default(), order: VecDeque::new() }) }
-    }
-
-    pub(crate) fn get(&self, hash: &Hash) -> Option<Vec<u8>> {
-        let g = self.inner.lock().unwrap();
-        g.map.get(hash).map(|v| v.to_vec())
-    }
-
-    pub(crate) fn set(&self, hash: &Hash, value: &[u8]) {
-        let cost = HASH_LENGTH + value.len() + CLEAN_ENTRY_OVERHEAD;
-        if cost > self.capacity {
-            return;
-        }
-        let mut g = self.inner.lock().unwrap();
-        if let Some(old) = g.map.get_mut(hash) {
-            let oldcost = HASH_LENGTH + old.len() + CLEAN_ENTRY_OVERHEAD;
-            *old = value.into();
-            g.used = g.used - oldcost + cost;
-        } else {
-            g.map.insert(*hash, value.into());
-            g.order.push_back(*hash);
-            g.used += cost;
-        }
-        while g.used > self.capacity {
-            let Some(victim) = g.order.pop_front() else { break };
-            if let Some(v) = g.map.remove(&victim) {
-                g.used -= HASH_LENGTH + v.len() + CLEAN_ENTRY_OVERHEAD;
-            }
-        }
-    }
-
-    /// Persists the cache entries to `<dir>/trie-clean-cache.bin` (own format, not fastcache's).
-    fn save(&self, dir: &str) -> std::io::Result<()> {
-        use std::io::Write;
-        std::fs::create_dir_all(dir)?;
-        let tmp = std::path::Path::new(dir).join("trie-clean-cache.bin.tmp");
-        let dst = std::path::Path::new(dir).join("trie-clean-cache.bin");
-        let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-        f.write_all(b"QTRIECC1")?;
-        let g = self.inner.lock().unwrap();
-        for h in g.order.iter() {
-            if let Some(v) = g.map.get(h) {
-                f.write_all(&h.0)?;
-                f.write_all(&(v.len() as u32).to_le_bytes())?;
-                f.write_all(v)?;
-            }
-        }
-        drop(g);
-        f.flush()?;
-        drop(f);
-        std::fs::rename(&tmp, &dst)
-    }
-
-    fn load(&self, dir: &str) -> bool {
-        let Ok(data) = std::fs::read(std::path::Path::new(dir).join("trie-clean-cache.bin")) else { return false };
-        if data.len() < 8 || &data[..8] != b"QTRIECC1" {
-            return false;
-        }
-        let mut p = &data[8..];
-        while p.len() >= 36 {
-            let mut h = [0u8; 32];
-            h.copy_from_slice(&p[..32]);
-            let mut l = [0u8; 4];
-            l.copy_from_slice(&p[32..36]);
-            let l = u32::from_le_bytes(l) as usize;
-            if p.len() < 36 + l {
-                break;
-            }
-            self.set(&Hash(h), &p[36..36 + l]);
-            p = &p[36 + l..];
-        }
-        true
-    }
-}
-
 /// Go `Database`.
 ///
 /// Note, the trie Database is **not** thread safe in its mutations, but it **is**
@@ -274,7 +183,7 @@ pub struct Database {
     /// Persistent storage for matured trie nodes
     diskdb: Arc<dyn KeyValueStore>,
     /// GC friendly memory cache of clean node RLPs
-    cleans: Option<CleanCache>,
+    cleans: Option<FastCache>,
     pub(crate) inner: RwLock<Inner>,
 }
 
@@ -303,11 +212,11 @@ impl Database {
         let mut cleans = None;
         if let Some(c) = config {
             if c.cache > 0 {
-                let cc = CleanCache::new(c.cache * 1024 * 1024);
-                if !c.journal.is_empty() {
-                    cc.load(&c.journal);
-                }
-                cleans = Some(cc);
+                cleans = Some(if c.journal.is_empty() {
+                    FastCache::new(c.cache * 1024 * 1024)
+                } else {
+                    FastCache::load_from_file_or_new(&c.journal, c.cache * 1024 * 1024)
+                });
             }
         }
         let mut dirties: HashMapH<CachedNode> = HashMapH::default();
@@ -413,7 +322,7 @@ impl Database {
     pub(crate) fn resolve(&self, hash: &Hash) -> Option<Node> {
         // Retrieve the node from the clean cache if available
         if let Some(c) = &self.cleans {
-            if let Some(enc) = c.get(hash) {
+            if let Some(enc) = c.get(&hash.0) {
                 if !enc.is_empty() {
                     return Some(must_decode_node(Some(hash), &enc));
                 }
@@ -433,7 +342,7 @@ impl Database {
         };
         // Go checks `enc == nil`; an existing empty value decodes (and panics) in must_decode_node.
         if let Some(c) = &self.cleans {
-            c.set(hash, &enc);
+            c.set(&hash.0, &enc);
         }
         Some(must_decode_node(Some(hash), &enc))
     }
@@ -447,7 +356,7 @@ impl Database {
         }
         // Retrieve the node from the clean cache if available
         if let Some(c) = &self.cleans {
-            if let Some(enc) = c.get(hash) {
+            if let Some(enc) = c.get(&hash.0) {
                 if !enc.is_empty() {
                     return Ok(enc);
                 }
@@ -464,7 +373,7 @@ impl Database {
         let enc = rawdb::read_trie_node(&*self.diskdb, hash);
         if !enc.is_empty() {
             if let Some(c) = &self.cleans {
-                c.set(hash, &enc);
+                c.set(&hash.0, &enc);
             }
             return Ok(enc);
         }
@@ -814,10 +723,15 @@ impl Database {
     }
 
     /// Go `Database.SaveCache`: saves the clean state cache to the given directory.
-    pub fn save_cache(&self, dir: &str) -> std::io::Result<()> {
+    pub fn save_cache(&self, dir: &str) -> Result<(), String> {
+        self.save_cache_threads(dir, std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1))
+    }
+
+    /// Go `Database.saveCache`.
+    fn save_cache_threads(&self, dir: &str, threads: usize) -> Result<(), String> {
         match &self.cleans {
             None => Ok(()),
-            Some(c) => c.save(dir),
+            Some(c) => c.save_to_file_concurrent(dir, threads),
         }
     }
 
@@ -828,7 +742,7 @@ impl Database {
         loop {
             match stop.recv_timeout(interval) {
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    let _ = self.save_cache(dir);
+                    let _ = self.save_cache_threads(dir, 1);
                 }
                 _ => return,
             }
@@ -861,7 +775,7 @@ impl Database {
 /// the trie database from anything written to disk. It works on the locked state.
 struct Cleaner<'a> {
     inner: RefCell<&'a mut Inner>,
-    cleans: Option<&'a CleanCache>,
+    cleans: Option<&'a FastCache>,
 }
 
 impl KeyValueWriter for Cleaner<'_> {
@@ -896,7 +810,7 @@ impl KeyValueWriter for Cleaner<'_> {
         }
         // Move the flushed node into the clean cache to prevent insta-reloads
         if let Some(c) = self.cleans {
-            c.set(&hash, rlp);
+            c.set(&hash.0, rlp);
         }
         Ok(())
     }

@@ -3,14 +3,14 @@ module trieoracle
 go 1.20
 
 require (
+	github.com/VictoriaMetrics/fastcache v1.5.7
+	github.com/cespare/xxhash/v2 v2.2.0
 	github.com/ethereum/go-ethereum v0.0.0
 	github.com/golang/snappy v0.0.3-0.20201103224600-674baa8c7fc3
 	golang.org/x/crypto v0.21.0
 )
 
 require (
-	github.com/VictoriaMetrics/fastcache v1.5.7 // indirect
-	github.com/cespare/xxhash/v2 v2.2.0 // indirect
 	github.com/go-stack/stack v1.8.1 // indirect
 	github.com/holiman/bloomfilter/v2 v2.0.3 // indirect
 	github.com/mattn/go-runewidth v0.0.9 // indirect

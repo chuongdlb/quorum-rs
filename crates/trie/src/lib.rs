@@ -4,6 +4,7 @@ mod committer;
 mod database;
 mod encoding;
 mod errors;
+mod fastcache;
 mod hasher;
 mod iterator;
 mod node;
@@ -20,6 +21,7 @@ pub use encoding::{
     keybytes_to_hex, prefix_len,
 };
 pub use errors::MissingNodeError;
+pub use fastcache::{xxhash64, FastCache};
 pub use node::DecodeError;
 pub use trie::{GetNodeError, LeafCallback, LeafError, Trie, EMPTY_ROOT, EMPTY_STATE};
 pub use iterator::{new_difference_iterator, new_union_iterator, Iterator, NodeIterator};
