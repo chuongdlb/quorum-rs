@@ -236,6 +236,7 @@ class Node:
         # object names as in the owner's cluster: StatefulSet/service goquorum-node-validator-N
         self.i, self.name, self.inp = i, f"goquorum-node-validator-{i + 1}", inp
         self.ctr, self.vol, self.port = f"{PREFIX}-goquorum-node-validator-{i + 1}", f"{PREFIX}-data-{i + 1}", ports[i]
+        self.mport = ports[i] + 10   # the pprof/metrics server (--pprof.port 9545), 127.0.0.1 only
         self.mem = []
         self.ip = f"{SUBNET}.{11 + i}"
         self.impl = None
@@ -255,7 +256,7 @@ class Node:
             # (or restarted while a peer is down) would drop those static nodes at parse time.
             *[a for j in range(5) for a in ("--add-host", f"goquorum-node-validator-{j + 1}:{SUBNET}.{11 + j}")],
             "--cpus", "1", "--memory", "2g", "--memory-swap", "2g",
-            "-p", f"127.0.0.1:{self.port}:8545",
+            "-p", f"127.0.0.1:{self.port}:8545", "-p", f"127.0.0.1:{self.mport}:9545",
             "-e", f"POD_IP={self.ip}", "-e", "PRIVATE_CONFIG=ignore", "-e", "QUORUM_CONSENSUS=istanbul", "-e", "QUORUM_NETWORK_ID=10",
             "-v", f"{self.vol}:/data/quorum",
             "-v", f"{os.path.join(self.inp, 'genesis')}:/etc/genesis:ro",
@@ -359,6 +360,38 @@ class Watch(threading.Thread):
 # the live line unlocks nothing (no --unlock / --password): the stream signs with the keystore
 # password per call (personal_sendTransaction over HTTP, allowed by --allow-insecure-unlock)
 PASSWORD = open(os.path.join(KEYS, "password.txt")).read().strip()
+
+
+class Scraper(threading.Thread):
+    """the owner's Prometheus: GET /debug/metrics/prometheus every 15 s (--metrics --pprof on the live line)"""
+    def __init__(self, nodes, every=15):
+        super().__init__(daemon=True)
+        self.nodes, self.every, self.stop_ev = nodes, every, threading.Event()
+        self.res = {n.name: {"ok": 0, "errors": [], "samples_min": None, "samples_max": None, "ms_max": 0, "impl": None} for n in nodes}
+
+    def run(self):
+        while not self.stop_ev.is_set():
+            for n in self.nodes:
+                r = self.res[n.name]
+                r["impl"] = n.impl
+                t = time.time()
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{n.mport}/debug/metrics/prometheus", timeout=10) as resp:
+                        body = resp.read().decode("utf-8", "replace")
+                        code, ctype = resp.status, resp.headers.get("Content-Type", "")
+                    lines = [l for l in body.splitlines() if l and not l.startswith("#")]
+                    # exposition format: `name{labels} value`, the value a number
+                    badl = [l for l in lines if len(l.rsplit(" ", 1)) != 2 or not re.match(r"^[-+0-9.eEInfNa]+$", l.rsplit(" ", 1)[1])]
+                    if code != 200 or not lines or badl:
+                        r["errors"].append({"t": round(t), "code": code, "type": ctype, "samples": len(lines), "bad": badl[:3]})
+                    else:
+                        r["ok"] += 1
+                        r["samples_min"] = len(lines) if r["samples_min"] is None else min(r["samples_min"], len(lines))
+                        r["samples_max"] = max(r["samples_max"] or 0, len(lines))
+                        r["ms_max"] = max(r["ms_max"], round((time.time() - t) * 1000))
+                except Exception as e:
+                    r["errors"].append({"t": round(t), "error": repr(e)[:160]})
+            self.stop_ev.wait(self.every)
 
 
 class Stream(threading.Thread):
@@ -990,8 +1023,13 @@ def stage1(r, then_rolling=False):
             {"rust": {k: rs_obs[k] for k in ("blocks", "rotation", "blocks_after_round_change", "max_round", "wedge_signatures")}, "own_turns": ot,
              "go_go_control": {k: ctl_obs[k] for k in ("blocks", "rotation", "blocks_after_round_change", "max_round", "wedge_signatures")},
              "control_own_turns": ctl_obs.get("own_turns_string_order")})
-    # run mixed for a while: both periods with a Rust proposer
+    # run mixed for a while: both periods with a Rust proposer, scraped like the owner's Prometheus does
+    h_mx0 = max(r.heads())
+    scr = Scraper([v1, r.nodes[2]])
+    scr.start()
     time.sleep(MIXED_MIN * 60)
+    scr.stop_ev.set()
+    scr.join(30)
     h2 = min(r.heads())
     ref, bad = agree(r.nodes, h2)
     auth = authors(r.go_reader(v1), 1, h2)
@@ -1005,6 +1043,16 @@ def stage1(r, then_rolling=False):
             return None
         return {"height": x, "dt": ref[x][2] - ref[x - 1][2], "nominal": PERIOD if ref[x][3] else EMPTY_PERIOD, "round": ref[x][5]}
     r.res["measure"]["first_block_after_rejoin"] = {"go_control": late(first_go), "rust": late(first_rs)}
+    # metrics scraped every 15 s: no error, and the Rust validator's turns in that window all sealed by it at round 0
+    _, st_order = val_orders()
+    me = addr(v1.i).lower()
+    pred = st_order[(st_order.index(me) - 1) % len(st_order)]
+    turns = [x for x in range(h_mx0 + 1, h2 + 1) if x in ref and x - 1 in ref and ref[x - 1][4] == pred]
+    lost = [(x, ref[x][4][:10], ref[x][5]) for x in turns if not (ref[x][4] == me and ref[x][5] == 0)]
+    sres = scr.res
+    r.check("metrics-scraped-every-15s-no-effect-on-turns",
+            all(v["ok"] > 0 and not v["errors"] for v in sres.values()) and turns and not lost,
+            {"scrapes": sres, "window": [h_mx0 + 1, h2], "rust_turns": len(turns), "not_sealed_by_it_at_round0": lost})
     # the Go control's own first-after-catch-up sample (from the Go->Go swap) joins the Go-only set
     if first_go is not None and first_go in ref and first_go - 1 in ref:
         for k, hist in timing({first_go - 1: ref[first_go - 1], first_go: ref[first_go]}, auth, r.impl_of, catch_up={first_go}).items():
