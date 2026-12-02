@@ -11,6 +11,8 @@ manager wired into the node; istanbul etherbase is the node key) and `c06d74a`
 - Binaries: `scratch/auditor/rust-70119e5/{geth,evm}`. sha256 prefixes: geth `131419f29db3c85a`,
   evm `0ffa5b23d78cf5b4`.
 
+**Second candidate.** `1de35da`, which contains the W-3 fix `b94ffd6`, was built the same way. The binaries are in `scratch/auditor/rust-1de35da/`. On it I re-judged I-QBFT-CONTRACT in both orientations, `valcontract` and `baddrop` (section F).
+
 **Oracle.** `gobin/geth` (GoQuorum 24.4.1, go1.20.14).
 
 The machine was loaded throughout (1-minute load average 18–55), so the footprint numbers
@@ -21,10 +23,11 @@ below are indicative only.
 | # | Kind | Finding | Owner |
 |---|---|---|---|
 | — | wrong result (wrong block, state or answer) | **None found.** Wherever Go and Rust were in the same network, they agreed on every block hash, state root, receipt and private state root at every compared height | |
-| W-3 | **wrong behaviour** (sent as an interim message) | I-QBFT-CONTRACT with 2 Go + 2 Rust validators **stalls at block 20**, the transition to `validatorselectionmode: contract`. Go+Go passes the same row. The Rust validators log `BFT: invalid validator smart contract err=no contract caller` and `Block sealing failed err=no contract caller`. Cause: `bin/geth` never gives the istanbul config its `ContractCaller` (Go: `cfg.Istanbul.Client = ethclient.NewClient(client)`, `cmd/utils/flags.go:2273`). The net_diff scenario `net_contract_validators_mixed` injects its own `ChainCaller`, so it does not see this. Fixed when: I-QBFT-CONTRACT (Go A, Rust B) passes | `bin/geth` wiring (chain agent) |
+| W-3 | **wrong behaviour** (sent as an interim message) | I-QBFT-CONTRACT with 2 Go + 2 Rust validators **stalls at block 20**, the transition to `validatorselectionmode: contract`. Go+Go passes the same row. The Rust validators log `BFT: invalid validator smart contract err=no contract caller` and `Block sealing failed err=no contract caller`. Cause: `bin/geth` never gives the istanbul config its `ContractCaller` (Go: `cfg.Istanbul.Client = ethclient.NewClient(client)`, `cmd/utils/flags.go:2273`). The net_diff scenario `net_contract_validators_mixed` injects its own `ChainCaller`, so it does not see this.<br>**Followers too (addendum, also sent at once):** a non-validator Rust follower stopped at 25 on a valid contract-mode chain (`valcontract` c2), where the Go referee followed to 70. A rejected valid block.<br>**Fixed in `b94ffd6` and verified at `1de35da` (section F):** I-QBFT-CONTRACT passes with Go A / Rust B (the swap fails, W-4), and `valcontract` passes for Rust (follower, restart, start at the transition block, CLI import, negative case) | `bin/geth` wiring (chain agent) |
+| W-4 | **wrong behaviour** (sent as an interim message), found at `1de35da` | **I-QBFT-CONTRACT swapped (Rust A / Go B) stalls 9–10 minutes at block 1, in 2 of 2 runs.**<br>Run 1: 36 / 23 sealed per side, where 100 are needed; Go+Go gets 394 / 203.<br>Run 2: 4 / 4 sealed by the time the harness evaluated (head 9). After the stall, all four nodes went on to block 400 with no bad block.<br>**Trigger:** the Rust round-0 proposer (n1A) broadcasts its PRE-PREPARE before any peer is connected (rerun: PRE-PREPARE at 06.915, first peer at 06.925). In the same position, Go sends its first PRE-PREPARE in the same millisecond as the first peer connection, in 2 of 2 Go runs, so it arrives. The proposer then sends ROUND-CHANGE(1) alone, which is less than the F+1 needed.<br>**Why it lasts:** the three other validators stay in AcceptRequest. They include the Rust n0A, which behaves like the Go nodes here. Each new proposal request, about every 3 s under load, restarts the round-change timer (Go `qbft/core/request.go:52`). Round 0 therefore never expires until the request stream pauses near the end of the load.<br>This is a start-up ordering difference, not a block-validity difference. The I-QBFT and I-IBFT swaps passed at `70119e5`, so the race does not fire every time. Fixed when: the swap passes at full length, twice | miner / QBFT start-up ordering in `bin/geth` (chain agent) |
 | H-2 | behaviour differs from Go, still open | `--raft` is still accepted and ignored (`warn_unported_flags`). D4 phase C cannot mint | `bin/geth` (chain agent) |
 | M-4 | missing feature | `admin_importChain` / `admin_exportChain` (Go `eth/api.go`, eth service admin API) do not exist: `the method admin_importChain does not exist/is not available` | geth RPC wiring |
-| M-5 | missing feature (observable answer differs) | `debug_getBadBlocks` returns `[]` after the Rust node rejected a block. Go returns the rejected block in the same probes (bad-block drop: Go 1, Rust 0; validator contract: Go 1, Rust 0) | core / ethapi |
+| M-5 | missing feature at `70119e5`, **equal to Go at `1de35da`** | At `70119e5`, `debug_getBadBlocks` returned `[]` after the Rust node rejected a block. At `1de35da` the bad-block drop probe gives Go 1 and Rust 1, and `valcontract` c1 gives 2 and 2. Go returns the rejected block in the same probes (bad-block drop: Go 1, Rust 0; validator contract: Go 1, Rust 0) | core / ethapi |
 | M-3 | missing feature | Raft not ported (unchanged) | raft owner |
 | L-1 | difference, no consensus effect | I-PRIV fails only `ptm-request-multisets-equal`. The Rust node sends `GET /upcheck`, `/version` and `/version/api` to its PTM once per start; Go sends each twice. Every other PTM request, every block, receipt, private state and private state root is equal | private (PTM client start-up) |
 | L-2 | surface difference | `dumpconfig` writes a subset of Go's TOML. Missing: `[Eth.Istanbul]`, `[Eth.Ethash]`, `[Eth.GPO]`, `Miner.AllowedFutureBlockTime`, `Recommit`, `RaftMode`, `EnableNodePermission` and others. A Go-dumped TOML loads without error | `bin/geth` config |
@@ -76,13 +79,13 @@ Each probe was first run with Go as the candidate, as a control. Each expectatio
 | Probe | Go control | Rust 70119e5 | Detail |
 |---|---|---|---|
 | Sync through a reorg (`peering.py reorg`) | PASS | **PASS** | See below |
-| Bad-block peer drop (`peering.py baddrop`) | PASS | **PASS** | See below |
+| Bad-block peer drop (`peering.py baddrop`) | PASS | **PASS** (also at `1de35da`) | See below |
 | Tx propagation both ways, incl. private tx and PMT (`txprop.py`) | PASS | **PASS** | See below |
-| Handshake rejection, seen from Go (`peering.py handshake`) | PASS | **PASS** | See below |
-| QBFT validator contract, live sync (`peering.py valcontract`) | PASS | **PASS** (the follower path) | See below. The *validator* path of contract mode is W-3 |
+| Handshake rejection, seen from Go (`peering.py handshake`) | PASS | **PASS** | See below (re-run with the candidate's head at 30) |
+| QBFT validator contract, live sync (`peering.py valcontract`) | PASS | **FAIL at `70119e5`** (W-3 addendum); **PASS at `1de35da`** | See below and section F. The first verdict at `70119e5` ("PASS") was wrong: the control then only checked heights from the initial sync |
 | Node permissioning (`peering.py permnodes`) | PASS | **PASS** | See below |
 | snap/1 serving to a Go snap client | — | **PASS** | I-SYNC-SNAP Rust→Go above |
-| Ethash (`ethash.py`, chain from `ethashgen`) | Go is the reference | **PASS** | See below |
+| Ethash (`ethash.py`, chain from `ethashgen`) | Go is the reference | **same as Go (full-faker parity)** | See below. Rust's real PoW verification is **not** exercised, because Go has none to compare against |
 
 **Sync through a reorg.**
 - Setup: the Go source holds forkgen chain a (30 blocks). Rust full-syncs to 30. The source then imports chain b (a heavier fork from 10, to 40) and seals one block on b, whose announcement starts the sync.
@@ -91,7 +94,9 @@ Each probe was first run with Go as the candidate, as a control. Each expectatio
 **Bad-block peer drop.**
 - Setup: the ADD-gas mutant is the only signer. Fresh Rust and Go nodes each have only the mutant as peer.
 - Rust stops where Go stops (block 2, same hash).
-- Over the following 120 s neither node is connected to the mutant for a single poll; Rust drops the peer as Go does.
+- Rust drops the peer, as its log shows: `Synchronisation failed, dropping peer peer=e8f7b676… err="retrieved hash chain is invalid: invalid gas used (remote: 19253280 local: 19251805)"`. That is Go's message and Go's reason.
+- The static dialer reconnects 25 s later, the import fails again, and the peer is dropped again.
+- Over the following 120 s neither node is connected to the mutant for a single 1 s poll.
 - Rust's `debug_getBadBlocks` is empty where Go's has the block (M-5).
 
 **Tx propagation both ways, including a private tx and a PMT.**
@@ -102,6 +107,8 @@ Each probe was first run with Go as the candidate, as a control. Each expectatio
 - Side observation: Go's doSync accepts txs only when the synced head is less than a month old. A phase with an old chain turned out uninformative, because A sealed a fresh block on `miner_start`.
 
 **Handshake rejection, seen from Go.** Go dials the Rust node.
+- First run: the candidate's chain was loaded with `admin_importChain`, which Rust does not have (M-4). Rust therefore sat at height 0, and in the fork case its fork ID was computed at genesis.
+- Re-run with the chain loaded by CLI `import` before start, asserting head 30 on the candidate for the control, network-id and fork cases. Go and Rust both pass, with the results below.
 - Control: Go keeps the peer.
 - Wrong network id: Go drops it with `network ID mismatch: 2027 (!= 2026)`.
 - Wrong genesis: Go drops it with `genesis mismatch`.
@@ -110,8 +117,10 @@ Each probe was first run with Go as the candidate, as a control. Each expectatio
 
 **QBFT validator contract, live sync.**
 - Setup: a QBFT chain sealed by Go node0 in header mode. The followers' config switches at block 5 to a contract.
-- With contract c1 returning `[node1]`: Rust stops at exactly Go's head and hash (25).
-- With contract c2 returning `[node0]` (control): both follow the sealer.
+- At `70119e5`:
+  - with contract c1 returning `[node1]`: Rust stopped at Go's head (25), but because of `no contract caller`, not because of the contract;
+  - with contract c2 returning `[node0]` (valid chain): Rust stopped at 25 while the Go referee followed to 70. This is the W-3 addendum.
+- The probe was strengthened (results in section F).
 
 **Node permissioning.**
 - Setup: Rust runs with `--permissioned`.
@@ -127,6 +136,7 @@ Each probe was first run with Go as the candidate, as a control. Each expectatio
   - Go imports it (full faker);
   - Rust imports it too, and its export again equals Go's.
 - With `isQuorum` false, Go's own import rejects the Go-generated chain at block 1 on the state root (no reward in Go's import path). Rust rejects it at the same block, with the same local root.
+- This is parity through `import` with Go's full faker. Rust's own ethash verification (cache, hashimoto) is not covered by this probe (see E).
 
 ## C. Code audit since bc30e6f, at 70119e5
 
@@ -149,7 +159,7 @@ Each probe was first run with Go as the candidate, as a control. Each expectatio
 | `--istanbul.requesttimeout` / `--istanbul.blockperiod` | yes; then overridden by the genesis BFT config, as in Go |
 | Transitions copied into the istanbul config | yes |
 | Miner gas price → `TxPool.SetGasPrice` (skipped unless gas price is enabled) | yes. Go also sanitises a non-positive `Miner.GasPrice` to 1 gwei for the gas price oracle default; Rust has no equivalent. That only matters for `eth_gasPrice` with `--miner.gasprice 0`, which was not probed |
-| Sync mode forced | Go 24.4.1 forces `full` only with privacy enabled or the qlight client; Rust has the privacy case (`run.rs:86`). Go has no istanbul-specific force. Raft mode (no downloader loop, `acceptTxs` = 1) is moot until raft exists |
+| Sync mode forced | Go 24.4.1 forces `full` only with privacy enabled or the qlight client (`cmd/utils/flags.go:2053-2058`; a grep of `downloader.FullSync` over `cmd`, `eth` and `consensus` finds no other force). Rust has the privacy case (`run.rs:86`). Go has no istanbul-specific force. Raft mode (no downloader loop, `acceptTxs` = 1) is moot until raft exists |
 | Istanbul `ContractCaller` (`cfg.Istanbul.Client`) | **no: W-3** |
 | `--emitcheckpoints` | parsed and ignored with a warning. It only toggles Go log checkpoint lines, so there is no protocol effect |
 | `--raft` | ignored with a warning (H-2, open) |
@@ -180,9 +190,53 @@ Each probe was first run with Go as the candidate, as a control. Each expectatio
 
 - **Retired instructions.** `run.py` now records per-run `instructions` (the sum over processes of `/usr/bin/time -l` "instructions retired"). `verdict_table.py` shows them as an information row.
 - **Verdict.** It stays on CPU seconds and peak RSS. The owner decision is written into CRITERIA §3.3 item 6: instructions are load-stable but are not CPU time, because IPC differs between Go and Rust. Under load they are reported as indicative and are never a PASS.
-- **W3 dry runs.** See STATUS. RUNS=1, FORCE=1, on a loaded machine.
+- **W3 dry runs** (`70119e5`, RUNS=1, FORCE=1, load 15–55). Both start and seal, and the digests equal Go's (W-2 fixed).
+  - W3-ibft: CPU 0.90 vs 0.86 s; RSS ratio 0.28; instructions ratio 0.65.
+  - W3-qbft: CPU 1.08 vs 1.30 s; RSS ratio 0.26; instructions ratio 0.64.
+- **W4 indicative** (`70119e5`, RUNS=3, FORCE=1, load 21–28; every run discarded as noise by the rule):
+  - CPU: max/min 0.433 (Rust 4.5–5.0 s vs Go 11.5–22.0 s).
+  - Peak RSS: 0.393 (140 MB vs 357–363 MB). This was 0.533 at `bc30e6f`.
+  - Instructions: 0.482.
+  - Digests equal.
+  - Indicative PASS on both metrics, not a decision.
+  - `bench/results-indicative/W4-3runs-rust-70119e5.json`.
+
+## F. Re-judge of W-3 at `1de35da` (contains `b94ffd6`, the self `eth_call` client)
+
+Candidate: `1de35da`, built like `70119e5` (fresh target dir, `CARGO_INCREMENTAL=0`, target deleted). Binaries `scratch/auditor/rust-1de35da/`, sha256 prefixes geth `dc483bccef9ffb85`, evm `62ae2a6f0c76baf8`.
+
+| Check | Go control | Rust `1de35da` |
+|---|---|---|
+| I-QBFT-CONTRACT, Go A / Rust B | ctl PASS (649 s) | **PASS** (643 s) |
+| I-QBFT-CONTRACT, Rust A / Go B | (Go A / Go B passes) | **FAIL, 2 of 2 runs**: a 9–10 minute stall at block 1 (W-4); after it, the blocks are equal on all nodes (run 1: 60 heights compared; run 2: 9); no bad block. `interop/candidate/rust-1de35da/I-QBFT-CONTRACT-rustA-goB-run{1,2}.json` |
+| `valcontract` c1: contract excludes the sealer | stops at 25, on the sealer's chain, 2 bad blocks | **stops at 25 with the referee's hash, 2 bad-block reports** (log and `debug_getBadBlocks`) |
+| `valcontract` c2: contract keeps the sealer; follows ≥ 20 blocks after the initial sync | 46 | **45** |
+| c2: restart in contract mode, then follow | 45 more blocks | **46 more**, same hashes |
+| c2: fresh node whose head at start-up is the transition block 5 (CLI-imported), then follow | to 160, 0 bad blocks | **to 161, 0 bad blocks**, same hashes |
+| c2: CLI `import` of the whole contract-mode chain | export sha = Rust's | **equal to Go's** |
+
+**Go's own stop point varies.** In one Go-as-candidate run, two Go followers of the same sealer stopped at 25 and 26: where Go stops depends on when its snapshot is rebuilt from the contract.
+- The c1 rule is therefore: stop on the sealer's chain, within one block of the referee, with a bad-block report.
+- In the final runs, Go and Rust both stopped at exactly 25.
+
+**The start-up window of the fix.** `SelfClient` gets its backend after the engine is created, and a call before that is an error (`self_client_without_backend_is_an_error`).
+
+Code reading of `Ethereum::new` at `1de35da`: between `create_consensus_engine` and `set_backend` it builds the BlockChain, the tx pool, the miner and the eth handler. The p2p server starts only after `Ethereum::new` returns, and the miner seals only after `StartMining`. So no peer block and no sealing reaches the engine inside the window.
+
+Runtime evidence for the two risky shapes:
+
+| Shape | Result |
+|---|---|
+| A node restarted while the chain is in contract mode | follows 46 more blocks |
+| A node whose head at start-up is exactly the transition block | follows from 5 to 161 with no bad block |
+| `geth import`, which builds the chain without the network | imports the contract-mode chain equal to Go |
+
+A bad block in the window was not observed and is not reachable by these paths. A future change that verifies headers inside `Ethereum::new` (for example a start-up repair that re-verifies the head) would reopen it.
 
 ## E. Not done in this round
+
+- Vacuity: only three of the six 649f1f7 scenarios were mutated (contract validators and the two ceil2Nby3 tests). `net_validator_vote_out_mixed`, `net_test_qbft_block_mixed` and `net_rust_datadir_read_by_go` were not.
+- Ethash: Rust's real PoW verification. GoQuorum has no ethash verifier to compare it with: its engine is the full faker.
 
 - Go → Rust snap sync, raft and qlight: not implemented, not run.
 - `eth_gasPrice` with `--miner.gasprice 0` (the Go sanitiser): not probed.

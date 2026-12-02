@@ -1,0 +1,33 @@
+{
+ "cand": "rust",
+ "geth": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-1de35da/geth",
+ "baddrop": {
+  "mutant_head": [
+   4,
+   "0x3016a096308ba85ac1930e4f94d2012a0e8e567e867529ac1faa213d64784468"
+  ],
+  "cand_head": [
+   2,
+   "0xf924b2707d8be81afc1d0b4334d3282f918250c24c7c3816b7bdfd7e73e3bf55"
+  ],
+  "referee_head": [
+   2,
+   "0xf924b2707d8be81afc1d0b4334d3282f918250c24c7c3816b7bdfd7e73e3bf55"
+  ],
+  "peer_poll_120s": {
+   "cand": {
+    "connected_s": 1,
+    "disconnects": 1
+   },
+   "referee": {
+    "connected_s": 1,
+    "disconnects": 1
+   }
+  },
+  "cand_bad_blocks": 1,
+  "referee_bad_blocks": 1,
+  "stop_equal": true,
+  "cand_not_continuously_connected": true,
+  "pass": true
+ }
+}

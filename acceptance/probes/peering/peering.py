@@ -31,7 +31,11 @@
                - with c1 (node0 is no validator from there on): the referee is expected to stop
                  below the sealer's head, and the candidate must stop at the same hash;
                - with c2 (node0 stays the only validator), as the positive control: both must
-                 reach the sealer's head.
+                 keep following the sealer (at least 20 more blocks within 45 s after the
+                 initial sync), with the sealer's hashes; after a restart in contract mode
+                 (20 more blocks); a fresh candidate whose head is the transition block (5,
+                 CLI-imported) at start-up must follow too; and a CLI `import` of the whole
+                 chain must give the same export as Go's import.
 
   permnodes  The candidate runs with --permissioned and a permissioned-nodes.json in its datadir.
              A Go node dials it. Case "listed": the file lists the Go node, Go keeps the peer.
@@ -299,27 +303,84 @@ def valcontract(cand, work):
             for n in (c, ref):
                 n.start(static=[sealer.enode()])
             if expect_stop:
-                wait_still([c, ref])
+                wait_still([c, ref], still_s=90)
             else:
+                # the followers must keep importing new blocks from the sealer after the initial
+                # sync, not only hold what the first sync delivered
                 end = time.time() + 240
                 while time.time() < end and min(c.head()[0], ref.head()[0]) < 20:
                     time.sleep(1)
+                out["control_heads_after_sync"] = [c.head()[0], ref.head()[0], sealer.head()[0]]
+                time.sleep(45)
                 h = min(c.head()[0], ref.head()[0])
+                out["control_followed_blocks"] = h - min(out["control_heads_after_sync"][:2])
                 hashes = [rpc(n.http, "eth_getBlockByNumber", hex(h), False)["result"]["hash"] for n in (sealer, c, ref)]
                 out["control_height"], out["control_hashes_equal"] = h, len(set(hashes)) == 1
+                # restart of the candidate while the chain is in contract mode: it must keep
+                # following (the engine's contract client gets its backend after the engine)
+                c.stop()
+                c.start(static=[sealer.enode()])
+                h0 = c.head()[0]
+                time.sleep(45)
+                h1 = c.head()[0]
+                hh = [rpc(n.http, "eth_getBlockByNumber", hex(h1), False)["result"]["hash"] for n in (sealer, c)]
+                out["restart"] = {"head_at_restart": h0, "head_after_45s": h1, "followed": h1 - h0, "hash_equal": hh[0] == hh[1]}
+                # a node whose head is exactly the transition block (5) at start-up, and a CLI
+                # import of the whole chain: Go exports from the referee over RPC
+                full, five = os.path.join(w, "chain-full.rlp"), os.path.join(w, "chain-1-5.rlp")
+                rpc(ref.http, "admin_exportChain", full, 1, h1)
+                rpc(ref.http, "admin_exportChain", five, 1, 5)
+                t = N("cand-at5", cand, w, 3, gfp)
+                t.init()
+                with open(t.log, "a") as f:
+                    subprocess.run([cand, "--datadir", t.data, "--nousb", "import", five], stdout=f, stderr=subprocess.STDOUT)
+                t.start(static=[sealer.enode()])
+                try:
+                    a0 = t.head()[0]
+                    time.sleep(45)
+                    a1 = t.head()
+                    sh = rpc(sealer.http, "eth_getBlockByNumber", hex(a1[0]), False)["result"]["hash"]
+                    out["start_at_transition"] = {"head_at_start": a0, "head_after_45s": a1[0], "hash_equal": sh == a1[1],
+                                                  "bad_blocks": len(rpc(t.http, "debug_getBadBlocks").get("result") or [])}
+                finally:
+                    t.stop()
+                imp = {}
+                for lab, binp in (("go", GO), ("cand", cand)):
+                    d = os.path.join(w, "import-" + lab)
+                    with open(os.path.join(w, "import-" + lab + ".log"), "a") as f:
+                        subprocess.run([binp, "--datadir", d, "--nousb", "init", gfp], stdout=f, stderr=subprocess.STDOUT)
+                        r = subprocess.run([binp, "--datadir", d, "--nousb", "import", full], stdout=f, stderr=subprocess.STDOUT)
+                        e = subprocess.run([binp, "--datadir", d, "--nousb", "export", d + ".rlp"], stdout=f, stderr=subprocess.STDOUT)
+                    imp[lab] = {"import_rc": r.returncode, "export_sha": __import__("hashlib").sha256(open(d + ".rlp", "rb").read()).hexdigest()[:16] if e.returncode == 0 else None}
+                imp["equal"] = imp["go"]["export_sha"] == imp["cand"]["export_sha"] and imp["go"]["import_rc"] == 0
+                out["cli_import_full"] = imp
             out["sealer_head"], out["cand_head"], out["referee_head"] = sealer.head(), c.head(), ref.head()
+            out["cand_hash_on_sealer_chain"] = rpc(sealer.http, "eth_getBlockByNumber", hex(out["cand_head"][0]), False)["result"]["hash"] == out["cand_head"][1]
             out["cand_bad_blocks"] = len(rpc(c.http, "debug_getBadBlocks").get("result") or [])
             out["referee_bad_blocks"] = len(rpc(ref.http, "debug_getBadBlocks").get("result") or [])
         finally:
             for n in (c, ref, sealer):
                 n.stop()
+        out["cand_log_bad_block_reports"] = open(c.log, errors="replace").read().count("BAD BLOCK")
+        out["cand_log_no_contract_caller"] = open(c.log, errors="replace").read().count("no contract caller")
         out["referee_stopped_below_sealer"] = out["referee_head"][0] < out["sealer_head"][0] - 3
         out["expected_referee_stop"] = expect_stop
         out["same_as_referee"] = out["cand_head"] == out["referee_head"]
+        if expect_stop:
+            # Go+Go control (audit 4): two Go followers of the same sealer stopped at 25 and 26.
+            # Where Go stops depends on when its snapshot is rebuilt from the contract, so the
+            # candidate must stop on the sealer's chain within one block of the referee and
+            # report a bad block
+            out["cand_hash_on_sealer_chain"] = out.get("cand_hash_on_sealer_chain", False)
+            out["same_as_referee"] = abs(out["cand_head"][0] - out["referee_head"][0]) <= 1 and out["cand_hash_on_sealer_chain"] \
+                and out["cand_log_bad_block_reports"] + out["cand_bad_blocks"] > 0
         # the sealer keeps sealing while the followers sync: for the control, followers must be
         # within one block of each other and of the sealer, on the sealer's chain
         if not expect_stop:
-            out["same_as_referee"] = out["control_height"] >= 20 and out["control_hashes_equal"]
+            out["same_as_referee"] = out["control_height"] >= 20 and out["control_hashes_equal"] and out["control_followed_blocks"] >= 20 \
+                and out["restart"]["followed"] >= 20 and out["restart"]["hash_equal"] \
+                and out["start_at_transition"]["head_after_45s"] >= 25 and out["start_at_transition"]["hash_equal"] \
+                and out["cli_import_full"]["equal"]
         out["pass"] = out["referee_stopped_below_sealer"] == expect_stop and out["same_as_referee"]
         res[case] = out
     res["pass"] = all(v["pass"] for v in res.values() if isinstance(v, dict))
@@ -381,9 +442,12 @@ def handshake(cand, work):
             go.start()
             # both nodes hold the same 30 blocks (chain a) so that a fork at block 5 is in the past
             rpc(go.http, "admin_importChain", os.path.join(FORK, "a.rlp"))
-            c.start()
             if kind != "wrong-genesis":
-                rpc(c.http, "admin_importChain", os.path.join(FORK, "a.rlp"))
+                # CLI import: the Rust node has no admin_importChain (AUDIT-4 M-4)
+                with open(c.log, "a") as f:
+                    subprocess.run([c.geth, "--datadir", c.data, "--nousb", "import", os.path.join(FORK, "a.rlp")], stdout=f, stderr=subprocess.STDOUT)
+            c.start()
+            cand_head = c.head()[0]
             rpc(go.http, "admin_addPeer", c.enode())
             time.sleep(25)
             peers = rpc(go.http, "admin_peers").get("result") or []
@@ -395,10 +459,11 @@ def handshake(cand, work):
         ids = sorted(set(re.findall(r'id=([0-9a-f]{16})[^\n]*addr=127\.0\.0\.1:' + str(c.p2p) + r'\b', txt)))
         lines = [l for l in txt.splitlines() if any("id=" + i in l for i in ids)]
         reasons = sorted(set(m for l in lines for m in re.findall(r'(?:err|reason)="?([^"]+?)"?(?: \w+=|$)', l)))
-        res[kind] = {"go_keeps_peer": any(p.get("network", {}).get("remoteAddress", "").endswith(":" + str(c.p2p)) for p in peers),
+        res[kind] = {"cand_head": cand_head, "go_keeps_peer": any(p.get("network", {}).get("remoteAddress", "").endswith(":" + str(c.p2p)) for p in peers),
                      "go_ids": ids, "go_reasons": reasons[:8],
                      "go_lines": [l[l.find("]") + 1:].strip()[:200] for l in lines if re.search(r"(?i)remov|drop|fail|disconn|err", l)][:8]}
-    res["pass"] = res["control"]["go_keeps_peer"] and not any(res[k]["go_keeps_peer"] for k in ("wrong-networkid", "wrong-genesis", "fork-mismatch"))
+    res["cand_heads_ok"] = all(res[k]["cand_head"] == 30 for k in ("control", "wrong-networkid", "fork-mismatch"))
+    res["pass"] = res["cand_heads_ok"] and res["control"]["go_keeps_peer"] and not any(res[k]["go_keeps_peer"] for k in ("wrong-networkid", "wrong-genesis", "fork-mismatch"))
     return res
 
 

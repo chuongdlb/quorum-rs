@@ -1,0 +1,82 @@
+{
+ "cand": "go",
+ "geth": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+ "valcontract": {
+  "c1-node0-out": {
+   "sealer_head": [
+    117,
+    "0x9248b6c7fa1584800dfb8c721c2a428685d48cce36ab5383eca4f30f7874866f"
+   ],
+   "cand_head": [
+    25,
+    "0xdaa68a274936497b0d006a7f9258c3b1efca55134b4c12c029f8e823544f5e47"
+   ],
+   "referee_head": [
+    26,
+    "0x50cac784ceec4bd556dbfdfa76f17d0db8e9ad4ade711604e1e3ff46ba61827a"
+   ],
+   "cand_bad_blocks": 2,
+   "referee_bad_blocks": 2,
+   "cand_log_bad_block_reports": 2,
+   "cand_log_no_contract_caller": 0,
+   "referee_stopped_below_sealer": true,
+   "expected_referee_stop": true,
+   "same_as_referee": false,
+   "pass": false
+  },
+  "c2-node0-stays": {
+   "control_heads_after_sync": [
+    25,
+    25,
+    25
+   ],
+   "control_followed_blocks": 45,
+   "control_height": 70,
+   "control_hashes_equal": true,
+   "restart": {
+    "head_at_restart": 70,
+    "head_after_45s": 117,
+    "followed": 47,
+    "hash_equal": true
+   },
+   "start_at_transition": {
+    "head_at_start": 5,
+    "head_after_45s": 162,
+    "hash_equal": true,
+    "bad_blocks": 0
+   },
+   "cli_import_full": {
+    "go": {
+     "import_rc": 0,
+     "export_sha": "cd061b400c872bd2"
+    },
+    "cand": {
+     "import_rc": 0,
+     "export_sha": "cd061b400c872bd2"
+    },
+    "equal": true
+   },
+   "sealer_head": [
+    164,
+    "0x441ac734dd5636db257d12ad25c1348c3375d20aa5e307f37a649c7c38a956f1"
+   ],
+   "cand_head": [
+    164,
+    "0x441ac734dd5636db257d12ad25c1348c3375d20aa5e307f37a649c7c38a956f1"
+   ],
+   "referee_head": [
+    163,
+    "0x498da27a033fb9d73c4e68b3ee20520b6f9e8adab08720f48e9f76ddeda0000b"
+   ],
+   "cand_bad_blocks": 0,
+   "referee_bad_blocks": 0,
+   "cand_log_bad_block_reports": 0,
+   "cand_log_no_contract_caller": 0,
+   "referee_stopped_below_sealer": false,
+   "expected_referee_stop": false,
+   "same_as_referee": true,
+   "pass": true
+  },
+  "pass": false
+ }
+}

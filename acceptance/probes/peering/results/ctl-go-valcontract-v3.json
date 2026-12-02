@@ -1,0 +1,84 @@
+{
+ "cand": "go",
+ "geth": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+ "valcontract": {
+  "c1-node0-out": {
+   "sealer_head": [
+    116,
+    "0x0919d65c69247b9f0f33036bb085241da3068a58ebce618a360113947b8ba7d8"
+   ],
+   "cand_head": [
+    25,
+    "0xbd8c92f5d4b92d9e89293eaa0ead6172fe34fdd2c9535fa808e11113bde427a7"
+   ],
+   "referee_head": [
+    25,
+    "0xbd8c92f5d4b92d9e89293eaa0ead6172fe34fdd2c9535fa808e11113bde427a7"
+   ],
+   "cand_hash_on_sealer_chain": true,
+   "cand_bad_blocks": 2,
+   "referee_bad_blocks": 2,
+   "cand_log_bad_block_reports": 2,
+   "cand_log_no_contract_caller": 0,
+   "referee_stopped_below_sealer": true,
+   "expected_referee_stop": true,
+   "same_as_referee": true,
+   "pass": true
+  },
+  "c2-node0-stays": {
+   "control_heads_after_sync": [
+    25,
+    24,
+    25
+   ],
+   "control_followed_blocks": 46,
+   "control_height": 70,
+   "control_hashes_equal": true,
+   "restart": {
+    "head_at_restart": 70,
+    "head_after_45s": 115,
+    "followed": 45,
+    "hash_equal": true
+   },
+   "start_at_transition": {
+    "head_at_start": 5,
+    "head_after_45s": 160,
+    "hash_equal": true,
+    "bad_blocks": 0
+   },
+   "cli_import_full": {
+    "go": {
+     "import_rc": 0,
+     "export_sha": "72e470a17ba8ed3f"
+    },
+    "cand": {
+     "import_rc": 0,
+     "export_sha": "72e470a17ba8ed3f"
+    },
+    "equal": true
+   },
+   "sealer_head": [
+    163,
+    "0x78aa3690d5bc0c6f969620e4d86659b3d0e310aa4c1bd71b0022a1a060cbc823"
+   ],
+   "cand_head": [
+    163,
+    "0x78aa3690d5bc0c6f969620e4d86659b3d0e310aa4c1bd71b0022a1a060cbc823"
+   ],
+   "referee_head": [
+    163,
+    "0x78aa3690d5bc0c6f969620e4d86659b3d0e310aa4c1bd71b0022a1a060cbc823"
+   ],
+   "cand_hash_on_sealer_chain": true,
+   "cand_bad_blocks": 0,
+   "referee_bad_blocks": 0,
+   "cand_log_bad_block_reports": 0,
+   "cand_log_no_contract_caller": 0,
+   "referee_stopped_below_sealer": false,
+   "expected_referee_stop": false,
+   "same_as_referee": true,
+   "pass": true
+  },
+  "pass": true
+ }
+}

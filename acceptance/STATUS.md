@@ -194,7 +194,7 @@ results in `compat/candidate/<build>/`):
 
 ## Interoperability: Go and Rust nodes in one network (CRITERIA §5, added 2026-12-02)
 
-Since `70119e5` the Rust `geth` peers with Go. Eight rows pass, I-QBFT-CONTRACT shows a wrong behaviour (W-3), and I-PRIV fails one harness check (L-1). See the dated table below. Before that (`bc30e6f`), the node registered no p2p subprotocols. The
+Since `70119e5` the Rust `geth` peers with Go. Eight rows pass, I-QBFT-CONTRACT showed a wrong behaviour (W-3, fixed at `1de35da` for Go A / Rust B; the swap shows W-4), and I-PRIV fails one harness check (L-1). See the dated table below. Before that (`bc30e6f`), the node registered no p2p subprotocols. The
 harness is written (`interop/run.py`, `interop/README.md`, CRITERIA §5.4). Go+Go controls:
 I-CLIQUE, I-QBFT, I-RAFT, I-SYNC-FULL (both directions), I-QLIGHT and I-GUARD pass full-length.
 I-IBFT, I-QBFT-CONTRACT, I-SYNC-SNAP, I-PRIV and I-MPS pass only 120 s smoke runs. Stub,
@@ -213,21 +213,24 @@ Candidate runs (dated; adapter `interop/adapters/rust.py`; results in
 | 2026-12-02 | `bc30e6f` | I-QBFT, I-IBFT | peering | same |
 | 2026-12-02 | `bc30e6f` | I-RAFT, I-QLIGHT, I-PRIV, I-MPS, I-SYNC-SNAP | not run | raft / qlight not ported; others need the eth handler first |
 | 2026-12-02 | `109ef9f` (HEAD, after the eth protocol manager landed in `crates/eth`) | I-CLIQUE | peering, unchanged: `bin/geth` does not use `quorum-eth`, so the node still registers no subprotocols | wiring the eth handler into `bin/geth` (chain/eth agents); the other rows were stopped as they cannot differ |
-| 2026-12-02 | `70119e5` | I-SYNC-FULL (both directions), I-GUARD, I-CLIQUE, I-QBFT, I-IBFT, I-MPS, I-SYNC-SNAP (Rust snap/1 server → Go snap syncer) | **PASS** | — |
+| 2026-12-02 | `70119e5` | I-SYNC-FULL (both directions), I-GUARD, I-CLIQUE, I-QBFT, I-IBFT, I-MPS, I-SYNC-SNAP (Rust snap/1 server → Go snap syncer), all with Go A / Rust B | **PASS** | — |
+| 2026-12-02 | `70119e5` | I-MPS, I-IBFT, I-QBFT, I-CLIQUE swapped (Rust A / Go B) | **PASS** (61 s, 628 s, 630 s, 637 s) | — |
 | 2026-12-02 | `70119e5` | I-QBFT-CONTRACT (2 Go + 2 Rust) | **stalls at block 20**, the contract transition. Blocks 0–20 are equal on all nodes. **Wrong behaviour (AUDIT-4 W-3)**: Rust validators have no istanbul `ContractCaller` (`no contract caller`) | `bin/geth` wiring (chain agent) |
+| 2026-12-02 | `1de35da` (contains `b94ffd6`) | I-QBFT-CONTRACT, Go A / Rust B | **PASS** (643 s); W-3 fixed | — |
+| 2026-12-02 | `1de35da` | I-QBFT-CONTRACT, Rust A / Go B | **FAIL, 2 of 2 runs**: a 9–10 minute stall at block 1; the Rust proposer's first PRE-PREPARE goes out before it has a peer (AUDIT-4 W-4) | miner / QBFT start-up ordering in `bin/geth` |
 | 2026-12-02 | `70119e5` | I-PRIV | FAIL on `ptm-request-multisets-equal` only: Rust probes `/upcheck`, `/version` and `/version/api` once per start, Go twice. All chain, private-state, private-root and PMT checks pass (AUDIT-4 L-1) | private (PTM client start-up) |
 | 2026-12-02 | `70119e5` | I-SYNC-SNAP Go→Rust, I-RAFT, I-QLIGHT | not implemented (not run) | snap/fast syncer, raft, qlight |
 
 | Check | Ported | Evidence |
 |---|---|---|
-| I-CLIQUE (2 Go + 2 Rust signers) | yes (`70119e5`) | AUDIT-4 A.2 |
-| I-IBFT (2 + 2 validators, round change) | yes (`70119e5`) | AUDIT-4 A.2 |
-| I-QBFT (2 + 2, IBFT→QBFT transition, validator contract) | partial | I-QBFT passes; I-QBFT-CONTRACT stalls at the contract transition (W-3) |
+| I-CLIQUE (2 Go + 2 Rust signers) | yes (`70119e5`) | passes with Go A / Rust B and with Rust A / Go B (§5.2) |
+| I-IBFT (2 + 2 validators, round change) | yes (`70119e5`) | passes with Go A / Rust B and with Rust A / Go B (§5.2) |
+| I-QBFT (2 + 2, IBFT→QBFT transition, validator contract) | partial | I-QBFT passes both ways (`70119e5`). I-QBFT-CONTRACT at `1de35da`: passes with Go A / Rust B (W-3 fixed); fails swapped, with a start-up stall at block 1 in 2 of 2 runs (W-4) |
 | I-RAFT (2 Go + 1 Rust and 1 + 2, membership, leader kill) | no | |
 | I-SYNC-FULL (Go from Rust, Rust from Go) | yes (`70119e5`) | AUDIT-4 A.2; also sync through a reorg, bad-block drop and handshake rejection (AUDIT-4 B) |
 | I-SYNC-SNAP (snap/1 both ways) | partial | Rust serves snap/1 to a Go snap syncer (`70119e5`). The Rust snap syncer is not ported |
 | I-PRIV (private txs Go↔Rust via mock PTM, PE, PMT, non-party) | no (L-1 only) | All state checks pass; the row fails on the PTM start-up probe count (AUDIT-4 L-1). Private tx and PMT propagation both ways: AUDIT-4 B |
-| I-MPS (per-PSI roots across implementations) | yes (`70119e5`) | AUDIT-4 A.2 |
+| I-MPS (per-PSI roots across implementations) | yes (`70119e5`) | passes with Go A / Rust B and with Rust A / Go B (AUDIT-4 A.2) |
 | I-QLIGHT (server/client both ways) | no | |
 
 ## Footprint (CRITERIA §3; decided only from interleaved runs, `bench/compare.py`)
@@ -245,7 +248,7 @@ Decision run: `bench/run_candidate.sh GO_BINDIR RUST_BINDIR` on a quiet machine 
 | W3-ibft idle 120 s | dry run only (`70119e5`, 1 run, load 15–55) | indicative: 0.90 s vs 0.86 s (ratio 1.05) | indicative: 0.279 | digest equal to Go's (W-2 fixed). Instructions 1.31e9 vs 2.01e9 (0.65, info). `bench/results-indicative/W3-*-1run-rust-70119e5.json` |
 | W3-qbft idle 120 s | dry run only (`70119e5`, 1 run) | indicative: 1.08 s vs 1.30 s (0.83) | indicative: 0.256 | digest equal. Instructions 1.09e9 vs 1.71e9 (0.64, info) |
 | W3-raft idle 120 s | no | | | |
-| W4 geth import 3,000 blocks / 12,003 txs | indicative only (loaded machine) | not judgeable (Go spread 1.69; Rust 7.4–15.7 s across sessions) | FAIL indicative: max/min 0.533 (3-run session 0.511) | `bench/results-indicative/W4-*-rust-bc30e6f.json`, AUDIT-3 C |
+| W4 geth import 3,000 blocks / 12,003 txs | indicative only (loaded machine) | `70119e5`: indicative 0.433 (Rust 4.5–5.0 s, Go 11.5–22.0 s; Go spread too large for a decision). `bc30e6f`: not judgeable | `70119e5`: indicative 0.393 (140 MB vs 357 MB). `bc30e6f`: 0.533 | Instructions `70119e5`: 0.482 (info). `bench/results-indicative/W4-3runs-rust-70119e5.json` (AUDIT-4 D); `W4-*-rust-bc30e6f.json` (AUDIT-3 C) |
 | W5 single QBFT node, 6,000 txs @ 50/s + reads | no | | | |
 | W6-qbft 4 validators | no | | | |
 | W6-raft 4 nodes | no | | | |
