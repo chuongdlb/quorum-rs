@@ -2145,6 +2145,7 @@ dependencies = [
  "quorum-ethdb",
  "quorum-istanbul",
  "quorum-log",
+ "quorum-miner",
  "quorum-node",
  "quorum-p2p",
  "quorum-params",
@@ -2197,6 +2198,28 @@ dependencies = [
  "libc",
  "quorum-log",
  "serde_json",
+]
+
+[[package]]
+name = "quorum-miner"
+version = "24.4.1"
+dependencies = [
+ "base64 0.22.1",
+ "hex",
+ "log",
+ "quorum-clique",
+ "quorum-common",
+ "quorum-consensus",
+ "quorum-core",
+ "quorum-crypto",
+ "quorum-ethdb",
+ "quorum-params",
+ "quorum-private",
+ "quorum-rlp",
+ "quorum-state",
+ "quorum-trie",
+ "quorum-types",
+ "quorum-vm",
 ]
 
 [[package]]
@@ -2286,6 +2309,7 @@ dependencies = [
  "libc",
  "log",
  "quorum-common",
+ "quorum-crypto",
  "quorum-params",
  "quorum-rpc",
  "quorum-types",
