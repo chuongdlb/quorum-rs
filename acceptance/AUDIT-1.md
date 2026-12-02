@@ -69,6 +69,9 @@ Other observations:
   - For the audit's own 38f3ffc results I checked that this hazard does not apply. Between the
     briefly built 4238750 and 38f3ffc, the only crate change is the new `crates/clique`
     (`git diff --stat 4238750 38f3ffc`), so no 38f3ffc artifact can be stale.
+  - `$S/target-audit` and `$S/target-audit-rel` now hold 4d5cc26 artifacts for the rlp/types
+    crates. Commands documented here for 38f3ffc must not be re-run against those target
+    dirs; use a fresh `CARGO_TARGET_DIR`.
 
 ## 1. Vacuous or weak tests
 
@@ -256,7 +259,8 @@ Go also has (`Evm::reset` ignores the private state like Go `EVM.Reset`, `evm.go
   prefetch crates/state/src` finds only the hook comments.
 - Effects:
   - results are the same, because reads fall back to the trie;
-  - a Rust node would not maintain the snapshot that Go keeps in `SnapshotRoot`/`a`/`o` keys,
+  - by code reading only (not run), a Rust node would not maintain the snapshot that Go keeps
+    in `SnapshotRoot`/`a`/`o` keys,
     so a Go roll-back after Rust ran would find a stale snapshot and regenerate it (rule 10
     data written by Rust);
   - the prefetcher is a CPU-footprint feature of Go.
@@ -301,8 +305,11 @@ README already marks them "no" or "in progress".
   `quorum_trie` at 38f3ffc already exports `AfterChildren` (`crates/trie/src/sync.rs:148-152`),
   but `StateSync` does not use it.
 - Severity: **wrong result** (panic). The tests are declared ignored; the function's
-  brokenness is **undeclared** in the Known-differences list. This is strict scope: Go nodes
-  serve state sync, and a Rust node must be able to sync from them.
+  brokenness is **undeclared** in the Known-differences list. This is strict scope. Go's snap-sync
+  healing phase uses the same scheduler (`$Q/eth/protocols/snap/sync.go:538`
+  `state.NewStateSync(root, s.db, nil, s.onHealState)`), as does fast sync
+  (`$Q/eth/downloader/statesync.go:301`). A Rust node therefore cannot complete snap or fast
+  sync from Go peers with this code.
 
 ## 3. Independent Go-vs-Rust differential probes
 
@@ -443,7 +450,8 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
   | AccessTuple | `too few elements for types.AccessTuple …[1]` | ok, 1 element |
   | ReceiptForStorage | `too few elements for types.v4StoredReceiptRLP …[1]` | ok, 1 element |
 
-  With the truncated element first, both sides reject. Through a real path: a mutated D5 block
+  With the truncated element first, both sides already rejected at 38f3ffc. Rust said `call of
+  ListEnd not positioned at EOL` (`listdbg` built from 38f3ffc into `$S/target-old38`). Through a real path: a mutated D5 block
   body (corpus line 14780) has 5 transactions, the last missing v/r/s. Go rejects it
   (`… decoding into (types.Body).Transactions[4]`); Rust's `Body` decoder returns `Ok` with 4
   transactions (`bodydbg`).
@@ -477,7 +485,7 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
   | both accept, identical re-encoding and hash | 173,811 | 173,811 |
   | both reject | 121,462 | 121,463 |
   | Go rejects, Rust accepts | **1** (body, line 14780) | **0** |
-  | Go accepts, Rust rejects | 25 (16 tx, 8 txbin, 1 body) | 25 (the same 25) |
+  | Go accepts, Rust rejects | 25 (16 tx, 8 txbin, 1 body) | 25 (identical input-id set) |
 
   The remaining 25 are the declared >256-bit big-integer cases (README "Known differences").
   Line 14780 is now rejected with `too few elements for Transaction, decoding into (Body)[4]`;
@@ -576,10 +584,16 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
 - Result: on both sides `files=360 truncated=21 roots_not_in_fixture=0`, with 13,590
   (stateRoot, trace-hash) pairs and every exit code 0. `--compare` reports
   `n_differing: 0`, exit 0. **PASS on the 360 compared files.**
-- Limit: the 21 files whose trace exceeds 200 MB are skipped on both sides. The compare step
-  checks only that the truncated lists match, not their content.
-- Negative control: the first 10 W1 files with `bench/stub/evm` as candidate give compare exit 1
-  (`modexp.json`, `CALLBlake2f.json`, … differ).
+- Both sides report `results` (non-null, non-empty) and at least one pair for every compared
+  file, so the per-file equality is not `None == None`.
+- Limit: 21 files whose trace exceeds 200 MB are skipped on both sides. 18 of them are W1 files,
+  mostly the heavy `stQuadraticComplexityTest`/`stStaticCall` `*50000*` cases. `--compare`
+  does not read the `truncated` lists at all. I checked by hand that the two lists are equal.
+  These 21 files are not covered by F-FIX-2 in this run; W1 (§3) still checks their roots
+  through the plain-mode output.
+- Negative control (small): the first 10 lines of `w1-files.txt` hold 7 files. Go truncated 4
+  of them, leaving 3 compared files (`modexp.json`, `CALLBlake2f.json`, `CALLCODEBlake2f.json`).
+  With `bench/stub/evm` as candidate, all 3 differ and compare exits 1.
 - Harness defect found and fixed: before this audit, `fix2_check.py` read only the stderr pipe.
   It deadlocked once the binary's stdout (the results list) filled the pipe buffer, first seen
   on `stTimeConsuming/sstore_combinations_initial*`. stdout now goes to a temp file. This

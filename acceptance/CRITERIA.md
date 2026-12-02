@@ -240,7 +240,8 @@ Checks:
 - **Node level, not a pass criterion**:
   - F-RPC-1 (arity and error texts);
   - error codes and messages in F-RPC-2;
-  - debug tracers other than the default struct logger;
+  - debug tracers other than the default struct logger (auditor's inference from "rare debug
+    methods"; the lead may overrule);
   - admin/debug conveniences;
   - GraphQL (F-RPC-3; out of scope per PORTING.md).
 
@@ -300,11 +301,16 @@ permissioned-nodes.json and disallowed-nodes.json enforcement.
 
 - **F-P2P-1**: `devp2p rlpx eth-test <candidate enode> cmd/devp2p/internal/ethtest/testdata/chain.rlp genesis.json` — the Go eth conformance suite (eth/65 and eth/66 tests) must give the same per-test result list for the candidate node as for the Go node.
 - **F-P2P-2**: `devp2p discv4 test` and `devp2p discv5 test` against the candidate's discovery listener (127.0.0.1): identical result list to Go.
-- **F-P2P-3**: moved to §5 (top-level interoperability criterion). The les client/server leg
-  is **out of scope** (light client, PORTING.md). qlight stays strict and is part of §5.
-- **F-P2P-4**: DNS discovery: the candidate resolves a local enrtree (served from files, no
-  network) to the same node set (strict; the tree format is wire data). `devp2p dns
-  sign/to-txt` output identity is node level (auxiliary tool).
+- **F-P2P-3**: mixed networks of §1.6 exercise eth/istanbul/raft wire compatibility; plus a Go
+  node syncing (full and snap) a 5,000-block chain from a Rust node and vice versa; les client
+  (Go) served by Rust les server and vice versa; qlight client/server both directions.
+  - *Scope 2026-12-02*: carried out by §5, the top-level interoperability criterion. The les
+    leg is **out of scope** (light client, PORTING.md); qlight stays strict, in §5.
+- **F-P2P-4**: DNS discovery: `devp2p dns sign/to-txt` byte-identical; candidate resolves a
+  local enrtree (served from files, no network) to the same node set.
+  - *Scope 2026-12-02 (auditor's inference, lead may overrule)*: resolving the enrtree is
+    strict, since the tree format is wire data. `devp2p dns sign/to-txt` byte identity is node
+    level, because devp2p is an auxiliary tool.
 - UPnP/NAT-PMP need a gateway that does not exist on this machine: **not testable here** (§4).
 
 ### 1.8 On-disk formats (F-DISK)
@@ -325,11 +331,16 @@ These rows are the unit-level side of §2; §2 is the top-level criterion for Go
   `geth db inspect` same categories and counts. Freezer: a 100,000-block chain (beyond the
   90,000 immutability threshold) is imported by the candidate, then read by Go
   (`db freezer-index`, export) and vice versa.
-- **F-DISK-2 keystore**: KeyStoreTests fixtures. Keys created by the candidate (`account new`,
-  `personal_newAccount`) decrypt with Go and vice versa (strict: rule 10 data). JSON field order
-  and formatting identity, and `ethkey`, are node level: not a pass criterion.
-- **F-DISK-3 config**: node level: not a pass criterion (config handling is flexible). The
-  candidate must accept the TOML files of the existing Go datadirs that §2 uses.
+- **F-DISK-2 keystore**: KeyStoreTests fixtures; keys created by the candidate (`account new`,
+  `personal_newAccount`, `ethkey generate`) decrypt with Go and vice versa; JSON field order and
+  formatting identical where Go writes it.
+- **F-DISK-3 config**: `dumpconfig` output re-read with `--config` by the other binary yields
+  identical `dumpconfig`.
+- *Scope 2026-12-02 (auditor's inference, lead may overrule)*:
+  - F-DISK-2 cross-decryption stays strict (rule 10 data). Keystore JSON field order and
+    formatting identity, and `ethkey`, are node level.
+  - F-DISK-3 is node level, because config handling is flexible. The candidate must still
+    accept the TOML files of the Go datadirs used by §2.
 
 ### 1.9 Quorum features (F-QUORUM)
 
@@ -654,7 +665,7 @@ its own. It subsumes the mixed-network rows of §1.6 and F-P2P-3.
 - Load: `bench/load.py`, a W5-style stream of presigned raw txs (transfers, contract deploys,
   storage writes, log-emitting calls, failing calls). The txs are spread round-robin over
   **all** nodes' RPC, so every node's txpool and miner/proposer sees txs. The rate is 20 tx/s
-  for 120 s, then the harness waits until every tx is mined.
+  for 600 s (300 s for I-RAFT and I-QLIGHT), then the harness waits until every tx is mined.
 - **Per-height digest collector.** After the run, for every height h ≤ min(head), each node is
   asked over JSON-RPC (method names and success shapes are a criterion here, §1.5) for:
   - `eth_getBlockByNumber(h,false)`: hash, parentHash, stateRoot, receiptsRoot,
@@ -672,11 +683,11 @@ its own. It subsumes the mixed-network rows of §1.6 and F-P2P-3.
 
 | Id | Setup | PASS iff |
 |---|---|---|
-| I-CLIQUE | 2 Go + 2 Rust signers, period 1 s, in-turn and out-of-turn signing; one `clique_propose` vote cast from a Rust node to add a fifth (Go) signer | every node reports the same hash, state root and receipts at every height ≤ min head; ≥ 60 blocks sealed by **each** implementation; the vote takes effect at the same block on all nodes |
+| I-CLIQUE | 2 Go + 2 Rust signers, period 1 s, in-turn and out-of-turn signing; one `clique_propose` vote cast from a Rust node to add a fifth (Go) signer | every node reports the same hash, state root and receipts at every height ≤ min head; ≥ 100 blocks sealed by **each** implementation (about 300 expected per implementation at period 1 s over 600 s); the vote takes effect at the same block on all nodes |
 | I-IBFT | 2 Go + 2 Rust validators (legacy istanbul), blockperiod 1 s; then stop one Go proposer for 30 s and restart it | as I-CLIQUE; blocks proposed by both implementations; the round change after the stop completes and the network continues with 3 of 4; the restarted node catches up to the same hashes |
 | I-QBFT | as I-IBFT with QBFT; plus a genesis `transitions` entry that switches IBFT→QBFT at block 30 and changes blockperiod at block 60; a second run with a validator contract | as I-IBFT across both transition blocks; the validator set read from the contract is the same on all nodes |
-| I-RAFT | 3-node cluster, 2 Go + 1 Rust, then 1 Go + 2 Rust; `raft_addPeer` of a fourth node (other implementation) as learner, then promotion; kill the leader | blocks minted by either implementation's leader are applied by all; after the leader kill a new leader (any implementation) mints; same hash at every height. The state root is excluded as in W6-raft (minter reward) and replaced by the fixed contracts' storage roots |
-| I-SYNC-FULL | a 5,000-block chain built by Rust nodes (I-QBFT output kept); a fresh Go node full-syncs from a Rust-only peer set; then the reverse (fresh Rust node from Go-only peers on a Go-built chain) | the syncing node reaches the same head hash; `eth_getBlockByNumber`/receipts equal at every height; the Go node's `geth snapshot verify-state` on its synced datadir succeeds |
+| I-RAFT | 3-node cluster, 2 Go + 1 Rust, then 1 Go + 2 Rust; `raft_addPeer` of a fourth node (other implementation) as learner, then promotion; kill the leader | blocks minted by either implementation's leader are applied by all; after the leader kill a new leader (any implementation) mints; same hash, state root and receipts at every height (all nodes apply the same blocks, so the W6-raft exclusion does not apply here) |
+| I-SYNC-FULL | chain A: a single Rust QBFT validator (blockperiod 1 s, empty blocks allowed) under W5 load until ≥ 3,000 blocks, then frozen; a fresh Go node full-syncs it from that Rust node alone. Chain B: the same procedure with a Go validator and a fresh Rust node. Also the I-QBFT mixed chain (≈ 600 blocks) synced by one fresh node of each implementation from peers of the other implementation only | the syncing node reaches the same head hash; `eth_getBlockByNumber`/receipts equal at every height; the Go node's `geth snapshot verify-state` on its synced datadir succeeds |
 | I-SYNC-SNAP | as I-SYNC-FULL with `--syncmode snap` (served over `snap/1`) | same head; the state at head dumps identically (`geth dump` by Go on both datadirs) |
 | I-PRIV | QBFT 1 Go + 1 Rust validator, each with its own mock PTM instance (own key; the two instances share one locked store, which plays the part of Tessera's party-to-party push); `privacyEnhancementsBlock` and `privacyPrecompileBlock` active; private contract deployed from the Go node `privateFor` the Rust node's key, called from the Rust node `privateFor` the Go key; PSV/PP flags 1 and 3; one PMT pair (`--privacymarker.enable`); a third Go node that is *not* a party | public state roots equal at every height on all three nodes; the private state root and private receipts of each party are equal between the Go and Rust party; the non-party has the empty private state for that contract; both PTM request logs contain the same request sequence for the mirrored operations (wire data) |
 | I-MPS | as I-PRIV with `--multitenancy` and two PSIs per node (mock PTM `--groups`) | per-PSI private roots equal between Go and Rust nodes for the same PSI |
@@ -684,9 +695,10 @@ its own. It subsumes the mixed-network rows of §1.6 and F-P2P-3.
 
 ### 5.3 What would make these vacuous, and the guard
 
-- A network in which only one implementation ever seals or proposes. Guard: the per-node
-  sealed-block count (miner/extraData signer, raft minter id) must be ≥ 60 for each
-  implementation, or ≥ 1 leadership term for raft.
+- A network in which only one implementation ever seals or proposes. Guard: the sealed-block
+  count per implementation (miner/extraData signer) must be ≥ 100 in the clique, IBFT and QBFT
+  rows. In the raft rows, each implementation must hold ≥ 1 leadership term in which it mints
+  ≥ 20 blocks.
 - Empty blocks only. Guard: every tx sent has a status-1 receipt (or the expected status 0 for
   the deliberately failing calls), and ≥ 50 % of the blocks hold txs.
 - One side running in a mode where it accepts blocks without validation. Guard: a negative
