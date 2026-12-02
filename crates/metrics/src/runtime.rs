@@ -309,7 +309,7 @@ pub fn register_runtime_mem_stats(r: &dyn Registry) {
     gauges.push(("NumCgoCall", ncgo));
     gauges.push(("NumGoroutine", ngo));
     gauges.push(("NumThread", nth));
-    *runtime_metrics().lock().unwrap() = Some(RuntimeMetrics { gauges, gcc, pause, read_mem_stats: read });
+    *runtime_metrics().lock().unwrap_or_else(|e| e.into_inner()) = Some(RuntimeMetrics { gauges, gcc, pause, read_mem_stats: read });
 }
 
 /// Go `CaptureRuntimeMemStatsOnce`: updates the gauges registered by
@@ -318,7 +318,7 @@ pub fn capture_runtime_mem_stats_once(_r: &dyn Registry) {
     let t = Instant::now();
     let rss = process_rss_bytes();
     let threads = thread_count();
-    if let Some(m) = runtime_metrics().lock().unwrap().as_ref() {
+    if let Some(m) = runtime_metrics().lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         m.read_mem_stats.update_since(t);
         for (n, g) in &m.gauges {
             let v = match *n {

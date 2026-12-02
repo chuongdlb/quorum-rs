@@ -177,10 +177,10 @@ impl GaugeFloat64 for StandardGaugeFloat64 {
         Arc::new(GaugeFloat64Snapshot(self.value()))
     }
     fn update(&self, v: f64) {
-        *self.value.lock().unwrap() = v;
+        *self.value.lock().unwrap_or_else(|e| e.into_inner()) = v;
     }
     fn value(&self) -> f64 {
-        *self.value.lock().unwrap()
+        *self.value.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 

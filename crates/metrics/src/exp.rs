@@ -86,7 +86,7 @@ fn do_vars(f: &mut dyn FnMut(&str, &str)) {
     let mut all: BTreeMap<String, String> = BTreeMap::new();
     all.insert("cmdline".into(), cmdline_json());
     all.insert("memstats".into(), memstats_json());
-    for (k, v) in vars().lock().unwrap().iter() {
+    for (k, v) in vars().lock().unwrap_or_else(|e| e.into_inner()).iter() {
         all.insert(k.clone(), v.render());
     }
     for (k, v) in all {
@@ -94,12 +94,18 @@ fn do_vars(f: &mut dyn FnMut(&str, &str)) {
     }
 }
 
+/// Test hook: forgets every published variable (Go's expvar namespace is process-global).
+#[doc(hidden)]
+pub fn __reset_vars() {
+    vars().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 fn set_int(name: &str, v: i64) {
-    vars().lock().unwrap().insert(name.to_string(), Var::Int(v));
+    vars().lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_string(), Var::Int(v));
 }
 
 fn set_float(name: &str, v: f64) {
-    vars().lock().unwrap().insert(name.to_string(), Var::Float(v));
+    vars().lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_string(), Var::Float(v));
 }
 
 fn publish(name: &str, m: &Metric) {

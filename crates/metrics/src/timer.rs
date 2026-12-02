@@ -123,7 +123,7 @@ impl Timer for StandardTimer {
         self.meter.rate_mean()
     }
     fn snapshot(&self) -> Arc<dyn Timer> {
-        let _g = self.mutex.lock().unwrap();
+        let _g = self.mutex.lock().unwrap_or_else(|e| e.into_inner());
         Arc::new(TimerSnapshot { histogram: self.histogram.snapshot(), meter: self.meter.snapshot() })
     }
     fn std_dev(&self) -> f64 {
@@ -141,12 +141,12 @@ impl Timer for StandardTimer {
         self.update(ts.elapsed());
     }
     fn update(&self, d: Duration) {
-        let _g = self.mutex.lock().unwrap();
+        let _g = self.mutex.lock().unwrap_or_else(|e| e.into_inner());
         self.histogram.update(d.as_nanos() as i64);
         self.meter.mark(1);
     }
     fn update_since(&self, ts: Instant) {
-        let _g = self.mutex.lock().unwrap();
+        let _g = self.mutex.lock().unwrap_or_else(|e| e.into_inner());
         self.histogram.update(ts.elapsed().as_nanos() as i64);
         self.meter.mark(1);
     }

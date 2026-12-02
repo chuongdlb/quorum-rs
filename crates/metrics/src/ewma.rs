@@ -80,7 +80,7 @@ impl StandardEwma {
 
 impl Ewma for StandardEwma {
     fn rate(&self) -> f64 {
-        let s = self.state.lock().unwrap();
+        let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.0 * 1e9 // float64(time.Second)
     }
     fn snapshot(&self) -> Arc<dyn Ewma> {
@@ -89,7 +89,7 @@ impl Ewma for StandardEwma {
     fn tick(&self) {
         let count = self.uncounted.swap(0, Ordering::SeqCst);
         let instant_rate = count as f64 / 5e9; // float64(5*time.Second)
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if s.1 {
             s.0 += self.alpha * (instant_rate - s.0);
         } else {

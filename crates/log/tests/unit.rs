@@ -370,3 +370,15 @@ fn vmodule_patterns_agree_with_go_regexp() {
     }
     assert!(matched > 10, "the grid must contain matching cases ({matched})");
 }
+
+/// `%+v` of floats inside a slice: Go switches to the exponent form at 1e6 (not 1e21), as
+/// `fmt.Sprintf("%+v", []interface{}{1234567.0, 1e20, 1e21, 0.00001, float32(1234567), float32(3e7)})`
+/// printed under the Go 1.20 oracle: `[1.234567e+06 1e+20 1e+21 1e-05 1.234567e+06 3e+07]`.
+#[test]
+fn floats_inside_lists_use_go_percent_v_exponent_rule() {
+    let v = Value::List(vec![Value::F64(1234567.0), Value::F64(1e20), Value::F64(1e21), Value::F64(0.00001), Value::F32(1234567.0), Value::F32(3e7)]);
+    let s = quorum_log::format_logfmt_value(&v, false);
+    assert_eq!(s.trim_matches('"'), "[1.234567e+06 1e+20 1e+21 1e-05 1.234567e+06 3e+07]");
+    let v = Value::List(vec![Value::F64(100000.0), Value::F64(0.0001), Value::F64(123456.5), Value::F64(-0.0)]);
+    assert_eq!(quorum_log::format_logfmt_value(&v, false).trim_matches('"'), "[100000 0.0001 123456.5 -0]");
+}

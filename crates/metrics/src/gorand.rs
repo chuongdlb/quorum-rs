@@ -265,18 +265,18 @@ fn global() -> &'static Mutex<GoRand> {
 
 /// Go `rand.Seed(seed)` on the package-level generator (Go 1.20 seeds it randomly otherwise).
 pub fn rand_seed(seed: i64) {
-    global().lock().unwrap().seed(seed);
+    global().lock().unwrap_or_else(|e| e.into_inner()).seed(seed);
 }
 
 /// `rand.Float64()` on the package-level generator.
 pub fn rand_f64_global() -> f64 {
-    global().lock().unwrap().float64()
+    global().lock().unwrap_or_else(|e| e.into_inner()).float64()
 }
 
 pub(crate) fn rand_f64() -> f64 {
-    global().lock().unwrap().float64()
+    global().lock().unwrap_or_else(|e| e.into_inner()).float64()
 }
 
 pub(crate) fn rand_int63n(n: i64) -> i64 {
-    global().lock().unwrap().int63n(n)
+    global().lock().unwrap_or_else(|e| e.into_inner()).int63n(n)
 }

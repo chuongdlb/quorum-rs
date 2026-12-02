@@ -35,13 +35,13 @@ impl Healthcheck for StandardHealthcheck {
         (self.f)(self)
     }
     fn error(&self) -> Option<String> {
-        self.err.lock().unwrap().clone()
+        self.err.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
     fn healthy(&self) {
-        *self.err.lock().unwrap() = None;
+        *self.err.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     fn unhealthy(&self, err: String) {
-        *self.err.lock().unwrap() = Some(err);
+        *self.err.lock().unwrap_or_else(|e| e.into_inner()) = Some(err);
     }
 }
 

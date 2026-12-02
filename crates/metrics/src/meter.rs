@@ -125,7 +125,7 @@ impl StandardMeter {
 
     /// Go `tick`: run by the arbiter every five seconds (exposed for tests).
     pub fn tick(&self) {
-        let mut snap = self.lock.write().unwrap();
+        let mut snap = self.lock.write().unwrap_or_else(|e| e.into_inner());
         self.update_meter(&mut snap);
         self.a1.tick();
         self.a5.tick();
@@ -136,7 +136,7 @@ impl StandardMeter {
 
 impl Meter for StandardMeter {
     fn count(&self) -> i64 {
-        let mut snap = self.lock.write().unwrap();
+        let mut snap = self.lock.write().unwrap_or_else(|e| e.into_inner());
         self.update_meter(&mut snap);
         snap.count
     }
@@ -144,19 +144,19 @@ impl Meter for StandardMeter {
         self.temp.fetch_add(n, Ordering::SeqCst);
     }
     fn rate1(&self) -> f64 {
-        self.lock.read().unwrap().rate1
+        self.lock.read().unwrap_or_else(|e| e.into_inner()).rate1
     }
     fn rate5(&self) -> f64 {
-        self.lock.read().unwrap().rate5
+        self.lock.read().unwrap_or_else(|e| e.into_inner()).rate5
     }
     fn rate15(&self) -> f64 {
-        self.lock.read().unwrap().rate15
+        self.lock.read().unwrap_or_else(|e| e.into_inner()).rate15
     }
     fn rate_mean(&self) -> f64 {
-        self.lock.read().unwrap().rate_mean
+        self.lock.read().unwrap_or_else(|e| e.into_inner()).rate_mean
     }
     fn snapshot(&self) -> Arc<dyn Meter> {
-        let mut s = *self.lock.read().unwrap();
+        let mut s = *self.lock.read().unwrap_or_else(|e| e.into_inner());
         s.temp = self.temp.load(Ordering::SeqCst);
         Arc::new(s)
     }
@@ -212,7 +212,7 @@ impl Meter for StandardMeterHandle {
     }
     fn stop(&self) {
         if !self.inner.stopped.swap(true, Ordering::SeqCst) {
-            arbiter().lock().unwrap().meters.retain(|w| match w.upgrade() {
+            arbiter().lock().unwrap_or_else(|e| e.into_inner()).meters.retain(|w| match w.upgrade() {
                 Some(m) => !std::ptr::eq(&m.inner, &self.inner),
                 None => false,
             });
@@ -228,7 +228,7 @@ fn arbiter() -> &'static Mutex<Arbiter> {
 /// Go `tickMeters`: ticks every registered meter once.
 pub fn tick_meters() {
     let meters: Vec<Arc<StandardMeterHandle>> = {
-        let mut a = arbiter().lock().unwrap();
+        let mut a = arbiter().lock().unwrap_or_else(|e| e.into_inner());
         a.meters.retain(|w| w.strong_count() > 0);
         a.meters.iter().filter_map(|w| w.upgrade()).collect()
     };
@@ -239,7 +239,7 @@ pub fn tick_meters() {
 
 fn track(m: StandardMeter) -> Arc<dyn Meter> {
     let h = Arc::new(StandardMeterHandle { inner: m });
-    let mut a = arbiter().lock().unwrap();
+    let mut a = arbiter().lock().unwrap_or_else(|e| e.into_inner());
     a.meters.push(Arc::downgrade(&h));
     if !a.started {
         a.started = true;
@@ -305,5 +305,5 @@ pub fn new_registered_meter_forced(name: &str, r: Option<&dyn Registry>) -> Arc<
 #[doc(hidden)]
 pub fn __arbiter_tracks(m: &Arc<dyn Meter>) -> bool {
     let target = Arc::as_ptr(m) as *const ();
-    arbiter().lock().unwrap().meters.iter().any(|w| w.upgrade().map(|h| Arc::as_ptr(&h) as *const () == target).unwrap_or(false))
+    arbiter().lock().unwrap_or_else(|e| e.into_inner()).meters.iter().any(|w| w.upgrade().map(|h| Arc::as_ptr(&h) as *const () == target).unwrap_or(false))
 }

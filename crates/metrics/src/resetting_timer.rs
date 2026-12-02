@@ -49,10 +49,10 @@ pub struct StandardResettingTimer {
 
 impl ResettingTimer for StandardResettingTimer {
     fn values(&self) -> Vec<i64> {
-        self.values.lock().unwrap().clone()
+        self.values.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
     fn snapshot(&self) -> Arc<dyn ResettingTimer> {
-        let mut v = self.values.lock().unwrap();
+        let mut v = self.values.lock().unwrap_or_else(|e| e.into_inner());
         let current = std::mem::replace(&mut *v, Vec::with_capacity(INITIAL_RESETTING_TIMER_SLICE_CAP));
         Arc::new(ResettingTimerSnapshot::new(current))
     }
@@ -68,10 +68,10 @@ impl ResettingTimer for StandardResettingTimer {
         self.update(ts.elapsed());
     }
     fn update(&self, d: Duration) {
-        self.values.lock().unwrap().push(d.as_nanos() as i64);
+        self.values.lock().unwrap_or_else(|e| e.into_inner()).push(d.as_nanos() as i64);
     }
     fn update_since(&self, ts: Instant) {
-        self.values.lock().unwrap().push(ts.elapsed().as_nanos() as i64);
+        self.values.lock().unwrap_or_else(|e| e.into_inner()).push(ts.elapsed().as_nanos() as i64);
     }
 }
 
@@ -129,19 +129,19 @@ fn calc(t: &mut SnapState, percentiles: &[f64]) {
 
 impl ResettingTimer for ResettingTimerSnapshot {
     fn values(&self) -> Vec<i64> {
-        self.state.lock().unwrap().values.clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).values.clone()
     }
     fn snapshot(&self) -> Arc<dyn ResettingTimer> {
-        let s = self.state.lock().unwrap();
+        let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         Arc::new(ResettingTimerSnapshot { state: Mutex::new(SnapState { values: s.values.clone(), mean: s.mean, threshold_boundaries: s.threshold_boundaries.clone(), calculated: s.calculated }) })
     }
     fn percentiles(&self, percentiles: &[f64]) -> Vec<i64> {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         calc(&mut s, percentiles);
         s.threshold_boundaries.clone()
     }
     fn mean(&self) -> f64 {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !s.calculated {
             calc(&mut s, &[]);
         }

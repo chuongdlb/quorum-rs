@@ -117,7 +117,7 @@ fn stop_metric(m: &Metric) {
 
 impl StandardRegistry {
     fn registered(&self) -> Vec<(String, Metric)> {
-        self.metrics.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        self.metrics.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(k, v)| (k.clone(), v.clone())).collect()
     }
 }
 
@@ -135,10 +135,10 @@ impl Registry for StandardRegistry {
         }
     }
     fn get(&self, name: &str) -> Option<Metric> {
-        self.metrics.lock().unwrap().get(name).cloned()
+        self.metrics.lock().unwrap_or_else(|e| e.into_inner()).get(name).cloned()
     }
     fn get_or_register(&self, name: &str, make: &dyn Fn() -> Metric) -> Metric {
-        let mut g = self.metrics.lock().unwrap();
+        let mut g = self.metrics.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(m) = g.get(name) {
             return m.clone();
         }
@@ -147,7 +147,7 @@ impl Registry for StandardRegistry {
         m
     }
     fn register(&self, name: &str, m: Metric) -> Result<(), DuplicateMetric> {
-        let mut g = self.metrics.lock().unwrap();
+        let mut g = self.metrics.lock().unwrap_or_else(|e| e.into_inner());
         if g.contains_key(name) {
             return Err(DuplicateMetric(name.to_string()));
         }
@@ -155,7 +155,7 @@ impl Registry for StandardRegistry {
         Ok(())
     }
     fn run_healthchecks(&self) {
-        let g = self.metrics.lock().unwrap();
+        let g = self.metrics.lock().unwrap_or_else(|e| e.into_inner());
         for m in g.values() {
             if let Metric::Healthcheck(h) = m {
                 h.check();
@@ -227,14 +227,14 @@ impl Registry for StandardRegistry {
         data
     }
     fn unregister(&self, name: &str) {
-        let mut g = self.metrics.lock().unwrap();
+        let mut g = self.metrics.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(m) = g.get(name) {
             stop_metric(m);
         }
         g.remove(name);
     }
     fn unregister_all(&self) {
-        let mut g = self.metrics.lock().unwrap();
+        let mut g = self.metrics.lock().unwrap_or_else(|e| e.into_inner());
         for m in g.values() {
             stop_metric(m);
         }

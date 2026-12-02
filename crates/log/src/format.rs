@@ -315,7 +315,8 @@ fn plus_v(v: &Value) -> String {
     }
 }
 
-/// Go `%v` of a float (`strconv.FormatFloat(f, 'g', -1, bits)` with %v's exponent thresholds).
+/// Go `%v` of a float (`strconv.FormatFloat(f, 'g', -1, bits)`): the exponent form is used
+/// when the decimal exponent is below -4 or at least 6 (`100000` but `1.234567e+06`).
 fn go_float_v(v: f64, is32: bool) -> String {
     if v.is_nan() {
         return "NaN".into();
@@ -323,22 +324,16 @@ fn go_float_v(v: f64, is32: bool) -> String {
     if v.is_infinite() {
         return if v > 0.0 { "+Inf".into() } else { "-Inf".into() };
     }
-    let abs = v.abs();
-    // %v uses %g with the shortest representation, switching to an exponent below 1e-4 or
-    // at 1e21 and above.
-    if abs != 0.0 && (abs < 1e-4 || abs >= 1e21) {
-        let s = if is32 { format!("{:e}", v as f32) } else { format!("{v:e}") };
-        let (mant, exp) = s.split_once('e').unwrap();
-        let (neg, d) = match exp.strip_prefix('-') {
-            Some(d) => (true, d),
-            None => (false, exp),
-        };
-        format!("{mant}e{}{d:0>2}", if neg { '-' } else { '+' })
-    } else if is32 {
-        format!("{}", v as f32)
-    } else {
-        format!("{v}")
+    if v == 0.0 {
+        return if v.is_sign_negative() { "-0".into() } else { "0".into() };
     }
+    let e = if is32 { format!("{:e}", v as f32) } else { format!("{v:e}") };
+    let (mant, exp) = e.split_once('e').unwrap();
+    let exp: i32 = exp.parse().unwrap();
+    if (-4..6).contains(&exp) {
+        return if is32 { format!("{}", v as f32) } else { format!("{v}") };
+    }
+    format!("{mant}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs())
 }
 
 fn json_value(v: &Value) -> Json {

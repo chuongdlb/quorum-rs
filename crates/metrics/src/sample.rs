@@ -157,7 +157,7 @@ pub struct SampleSnapshot {
 
 impl Clone for SampleSnapshot {
     fn clone(&self) -> Self {
-        SampleSnapshot { count: self.count, values: Mutex::new(self.values.lock().unwrap().clone()) }
+        SampleSnapshot { count: self.count, values: Mutex::new(self.values.lock().unwrap_or_else(|e| e.into_inner()).clone()) }
     }
 }
 
@@ -176,40 +176,40 @@ impl Sample for SampleSnapshot {
         self.count
     }
     fn max(&self) -> i64 {
-        sample_max(&self.values.lock().unwrap())
+        sample_max(&self.values.lock().unwrap_or_else(|e| e.into_inner()))
     }
     fn mean(&self) -> f64 {
-        sample_mean(&self.values.lock().unwrap())
+        sample_mean(&self.values.lock().unwrap_or_else(|e| e.into_inner()))
     }
     fn min(&self) -> i64 {
-        sample_min(&self.values.lock().unwrap())
+        sample_min(&self.values.lock().unwrap_or_else(|e| e.into_inner()))
     }
     fn percentile(&self, p: f64) -> f64 {
-        sample_percentile(&mut self.values.lock().unwrap(), p)
+        sample_percentile(&mut self.values.lock().unwrap_or_else(|e| e.into_inner()), p)
     }
     fn percentiles(&self, ps: &[f64]) -> Vec<f64> {
-        sample_percentiles(&mut self.values.lock().unwrap(), ps)
+        sample_percentiles(&mut self.values.lock().unwrap_or_else(|e| e.into_inner()), ps)
     }
     fn size(&self) -> usize {
-        self.values.lock().unwrap().len()
+        self.values.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
     fn snapshot(&self) -> SampleSnapshot {
         self.clone()
     }
     fn std_dev(&self) -> f64 {
-        sample_std_dev(&self.values.lock().unwrap())
+        sample_std_dev(&self.values.lock().unwrap_or_else(|e| e.into_inner()))
     }
     fn sum(&self) -> i64 {
-        sample_sum(&self.values.lock().unwrap())
+        sample_sum(&self.values.lock().unwrap_or_else(|e| e.into_inner()))
     }
     fn update(&self, _v: i64) {
         panic!("Update called on a SampleSnapshot");
     }
     fn values(&self) -> Vec<i64> {
-        self.values.lock().unwrap().clone()
+        self.values.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
     fn variance(&self) -> f64 {
-        sample_variance(&self.values.lock().unwrap())
+        sample_variance(&self.values.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }
 
@@ -311,13 +311,13 @@ impl ExpDecaySample {
     /// The keys of the retained values (Go tests inspect `s.values.Values()`).
     #[doc(hidden)]
     pub fn keys(&self) -> Vec<f64> {
-        self.state.lock().unwrap().values.s.iter().map(|v| v.k).collect()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).values.s.iter().map(|v| v.k).collect()
     }
 
     /// Go `update` with the random draw supplied (`r` is what `rand.Float64()` returned);
     /// `update` uses a fresh draw.
     pub fn update_with(&self, t: Instant, v: i64, r: f64) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.count += 1;
         if s.values.s.len() == self.reservoir_size {
             s.values.pop();
@@ -340,14 +340,14 @@ impl ExpDecaySample {
 
 impl Sample for ExpDecaySample {
     fn clear(&self) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.count = 0;
         s.t0 = Instant::now();
         s.t1 = s.t0 + RESCALE_THRESHOLD;
         s.values.s.clear();
     }
     fn count(&self) -> i64 {
-        self.state.lock().unwrap().count
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).count
     }
     fn max(&self) -> i64 {
         sample_max(&self.values())
@@ -365,10 +365,10 @@ impl Sample for ExpDecaySample {
         sample_percentiles(&mut self.values(), ps)
     }
     fn size(&self) -> usize {
-        self.state.lock().unwrap().values.s.len()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).values.s.len()
     }
     fn snapshot(&self) -> SampleSnapshot {
-        let s = self.state.lock().unwrap();
+        let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         SampleSnapshot::new(s.count, s.values.s.iter().map(|v| v.v).collect())
     }
     fn std_dev(&self) -> f64 {
@@ -381,7 +381,7 @@ impl Sample for ExpDecaySample {
         self.update_with(Instant::now(), v, crate::rand_f64())
     }
     fn values(&self) -> Vec<i64> {
-        self.state.lock().unwrap().values.s.iter().map(|v| v.v).collect()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).values.s.iter().map(|v| v.v).collect()
     }
     fn variance(&self) -> f64 {
         sample_variance(&self.values())
@@ -415,43 +415,43 @@ impl UniformSample {
 
 impl Sample for UniformSample {
     fn clear(&self) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.count = 0;
         s.values = Vec::with_capacity(self.reservoir_size);
     }
     fn count(&self) -> i64 {
-        self.state.lock().unwrap().count
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).count
     }
     fn max(&self) -> i64 {
-        sample_max(&self.state.lock().unwrap().values)
+        sample_max(&self.state.lock().unwrap_or_else(|e| e.into_inner()).values)
     }
     fn mean(&self) -> f64 {
-        sample_mean(&self.state.lock().unwrap().values)
+        sample_mean(&self.state.lock().unwrap_or_else(|e| e.into_inner()).values)
     }
     fn min(&self) -> i64 {
-        sample_min(&self.state.lock().unwrap().values)
+        sample_min(&self.state.lock().unwrap_or_else(|e| e.into_inner()).values)
     }
     fn percentile(&self, p: f64) -> f64 {
-        sample_percentile(&mut self.state.lock().unwrap().values, p)
+        sample_percentile(&mut self.state.lock().unwrap_or_else(|e| e.into_inner()).values, p)
     }
     fn percentiles(&self, ps: &[f64]) -> Vec<f64> {
-        sample_percentiles(&mut self.state.lock().unwrap().values, ps)
+        sample_percentiles(&mut self.state.lock().unwrap_or_else(|e| e.into_inner()).values, ps)
     }
     fn size(&self) -> usize {
-        self.state.lock().unwrap().values.len()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).values.len()
     }
     fn snapshot(&self) -> SampleSnapshot {
-        let s = self.state.lock().unwrap();
+        let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         SampleSnapshot::new(s.count, s.values.clone())
     }
     fn std_dev(&self) -> f64 {
-        sample_std_dev(&self.state.lock().unwrap().values)
+        sample_std_dev(&self.state.lock().unwrap_or_else(|e| e.into_inner()).values)
     }
     fn sum(&self) -> i64 {
-        sample_sum(&self.state.lock().unwrap().values)
+        sample_sum(&self.state.lock().unwrap_or_else(|e| e.into_inner()).values)
     }
     fn update(&self, v: i64) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.count += 1;
         if s.values.len() < self.reservoir_size {
             s.values.push(v);
@@ -463,10 +463,10 @@ impl Sample for UniformSample {
         }
     }
     fn values(&self) -> Vec<i64> {
-        self.state.lock().unwrap().values.clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).values.clone()
     }
     fn variance(&self) -> f64 {
-        sample_variance(&self.state.lock().unwrap().values)
+        sample_variance(&self.state.lock().unwrap_or_else(|e| e.into_inner()).values)
     }
 }
 
