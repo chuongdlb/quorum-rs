@@ -938,6 +938,10 @@ def down_report(paths):
             print(f"   after the return: {len(later)} blocks, round>0 in {sum(1 for x in later if x['round'])}, "
                   f"sealed by the returned validator n{v}: {len(mine)} (round 0: {sum(1 for x in mine if not x['round'])}), "
                   f"invalid PREPARE digest errors: {sum(n for k, n in r['warnings'].items() if 'invalid PREPARE message digest' in k)}")
+            first = [x for x in later if x["proposer"] == v][:2]
+            for x in first:
+                print(f"   returned validator's block {x['n']}: interval to the parent {x['dt']} s, txs {x['txs']}, round {x['round']}, "
+                      f"committed {x['seen'] - x['t']:+.1f} s after its timestamp")
         odd = {k: v for k, v in r["warnings"].items() if any(w in k for w in ("justification", "digest", "invalid"))}
         for k, v in sorted(odd.items()):
             print(f"   x{v} {k[:160]}")
