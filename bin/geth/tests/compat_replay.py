@@ -21,7 +21,7 @@ from lib import ARCHIVES, GO, PTM, GethProc, extract, run, sha256_file  # noqa: 
 # methods that belong to other crates of the port and are reported, not counted:
 # debug_traceTransaction (tracers: evm agent), admin_nodeInfo "protocols" (the eth/snap/istanbul
 # protocol handlers: networking agent)
-OTHER_OWNERS = ("debug_traceTransaction",)
+OTHER_OWNERS = ()
 
 
 def fail(msg):

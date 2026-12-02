@@ -210,4 +210,12 @@ pub trait Backend: Send + Sync {
     fn supports_multitenancy(&self, ctx: &CallContext) -> (Option<Arc<PreAuthenticatedToken>>, bool);
     /// Go `IsPrivacyMarkerTransactionCreationEnabled`.
     fn is_privacy_marker_transaction_creation_enabled(&self) -> bool;
+
+    /// Go tracers `Backend.StateAtTransaction` followed by `API.traceTx`: re-executes the
+    /// transaction `tx_index` of `block` on the state it saw (regenerating up to `reexec`
+    /// blocks of history when that state is not available) with `tracer` attached to the EVM,
+    /// and returns the execution result.
+    fn trace_tx(&self, _ctx: &CallContext, _block: &Block, _tx_index: usize, _tx: &Arc<Transaction>, _reexec: u64, _tracer: quorum_vm::logger::SharedTracer) -> Result<quorum_core::state_transition::ExecutionResult, ApiError> {
+        Err(Error::Other("transaction tracing is not available".into()))
+    }
 }

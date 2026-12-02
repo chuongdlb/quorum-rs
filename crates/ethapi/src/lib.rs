@@ -11,6 +11,7 @@ pub mod eth_api;
 pub mod filters;
 pub mod marshal;
 pub mod pool_api;
+pub mod tracers;
 pub mod tx_api;
 
 /// POST of the async send callback (Go `http.Post(url, "application/json", body)`).
@@ -49,6 +50,7 @@ pub fn get_apis(backend: Arc<dyn backend::Backend>, filter_timeout: std::time::D
         api("txpool", pool_api::PublicTxPoolApi::new(backend.clone()).service(), true),
         api("debug", pool_api::PublicDebugApi::new(backend.clone()).service(), true),
         api("debug", pool_api::PrivateDebugApi::new(backend.clone()).service(), false),
+        api("debug", tracers::TracerApi::new(backend.clone()).service(), false),
         api("eth", account_api::PublicAccountApi::new(backend.account_manager()).service(), true),
         api("personal", account_api::PrivateAccountApi::new(backend.clone(), nonce_lock).service(), false),
         api("eth", filters::PublicFilterApi::new(backend, filter_timeout).service(), true),

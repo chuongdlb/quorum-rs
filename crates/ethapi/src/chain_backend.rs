@@ -11,6 +11,17 @@ use crate::gasprice::{Config as GpoConfig, Oracle, OracleBackend};
 use quorum_accounts::manager::Manager;
 use quorum_common::{Address, Hash, U256};
 use quorum_core::blockchain::BlockChain;
+use quorum_core::evm::ChainContext;
+use quorum_core::gaspool::GasPool;
+use quorum_core::mps::PrivateStateRepository;
+use quorum_core::state_processor::{apply_inner_transaction, private_state_db_for_txn};
+use quorum_core::state_transition::{apply_message, ExecutionResult};
+use quorum_common::EncryptedPayloadHash;
+use quorum_state::StateDatabase;
+use quorum_types::make_signer;
+use quorum_vm::evm::{BlockContext, InnerApplyFunc};
+use quorum_vm::logger::SharedTracer;
+use std::cell::Cell;
 use quorum_core::evm::{new_evm_block_context, new_evm_tx_context};
 use quorum_core::events::{ChainEvent, ChainHeadEvent, ChainSideEvent, NewTxsEvent, RemovedLogsEvent};
 use quorum_core::mps::PrivateStateMetadataResolver;
@@ -488,6 +499,173 @@ impl Backend for ChainBackend {
     /// `IsPrivacyMarkerTransactionCreationEnabled`
     fn is_privacy_marker_transaction_creation_enabled(&self) -> bool {
         self.cfg.privacy_marker_enabled && self.chain.config().is_privacy_precompile_enabled(&self.chain.current_block().number())
+    }
+
+    /// Go `StateAtTransaction` + `API.traceTx` (eth/tracers/api.go).
+    fn trace_tx(&self, ctx: &CallContext, block: &Block, tx_index: usize, tx: &Arc<Transaction>, reexec: u64, tracer: SharedTracer) -> Result<ExecutionResult, ApiError> {
+        let (msg, vmctx, statedb, private_state_db, repo) = self.state_at_transaction(ctx, block, tx_index, reexec)?;
+        let config = self.chain.config().clone();
+        // Quorum: set the private state to public state if it is not a private tx
+        let private_state_db_to_use = private_state_db_for_txn(config.is_quorum, tx, &statedb, &private_state_db);
+        let psm = self.chain.private_state_manager().resolve_for_user_context(ctx.private_state_identifier()).map_err(|e| err(format!("tracing failed: {}", e)))?;
+
+        // Run the transaction with tracing enabled.
+        let mut vmconf = VmConfig::default();
+        vmconf.debug = true;
+        vmconf.tracer = Some(tracer);
+        vmconf.apply_on_party_override = Some(psm.id.0.clone());
+        let tx_context = new_evm_tx_context(&msg);
+        let mut vmenv = Evm::new(vmctx, tx_context, statedb.clone(), private_state_db_to_use.clone(), config, vmconf.clone());
+        vmenv.set_current_tx(Some(tx.clone()));
+        vmenv.inner_apply = Some(self.inner_apply(&statedb, &private_state_db, block.header(), tx.clone(), &vmconf, &repo, tx_index));
+
+        // Call Prepare to clear out the statedb access list
+        statedb.prepare(tx.hash(), block.hash(), tx_index);
+        if self.chain.config().is_quorum && (tx.is_private() || tx.is_privacy_marker()) {
+            private_state_db.prepare(tx.hash(), block.hash(), tx_index);
+        }
+
+        let mut gp = GasPool(msg.gas());
+        apply_message(&mut vmenv, &msg, &mut gp).map_err(|e| err(format!("tracing failed: {}", e)))
+    }
+}
+
+impl ChainBackend {
+    /// Go `vmenv.InnerApply = func(innerTx) { ... applyInnerTransaction(...) }`.
+    fn inner_apply(&self, statedb: &Rc<StateDb>, private_state_db: &Rc<StateDb>, header: Header, outer_tx: Arc<Transaction>, vmconf: &VmConfig, repo: &Rc<dyn PrivateStateRepository>, tx_index: usize) -> InnerApplyFunc {
+        let bc: Arc<dyn ChainContext> = self.chain.clone();
+        let (statedb, private_state_db, vmconf, repo) = (statedb.clone(), private_state_db.clone(), vmconf.clone(), repo.clone());
+        Rc::new(move |evm: &mut Evm, inner_tx: &Transaction| {
+            let used_gas = Rc::new(Cell::new(0u64));
+            apply_inner_transaction(Some(&bc), None, &statedb, &private_state_db, &header, &outer_tx, &used_gas, &vmconf, repo.is_mps(), Some(&repo), evm, inner_tx, tx_index).map_err(|e| e.to_string())
+        })
+    }
+
+    /// Go `Ethereum.clearMessageDataIfNonParty`: the message data is set to the empty hash when
+    /// the private state is not party to the transaction.
+    fn clear_message_data_if_non_party(&self, msg: Message, psm: &quorum_core::mps::PrivateStateMetadata) -> Message {
+        if msg.is_private() {
+            // Go ignores the error of Receive
+            let managed_parties = quorum_private::p().and_then(|p| p.receive(&EncryptedPayloadHash::from_bytes(msg.data())).ok()).map(|r| r.1).unwrap_or_default();
+            if self.chain.private_state_manager().not_include_any(psm, &managed_parties) {
+                return msg.with_empty_private_data(true);
+            }
+        }
+        msg
+    }
+
+    /// Go `Ethereum.stateAtBlock`: returns the state of `block`, regenerating it from the
+    /// closest ancestor with a state (at most `reexec` blocks back) when it is not available.
+    fn state_at_block(&self, block: &Block, reexec: u64, check_live: bool) -> Result<(Rc<StateDb>, Rc<dyn PrivateStateRepository>), ApiError> {
+        let origin = block.number_u64();
+        let mut last_err: Option<String> = None;
+        if check_live {
+            match self.chain.state_at(&block.root()) {
+                Ok(r) => return Ok(r),
+                Err(e) => last_err = Some(e.to_string()),
+            }
+        }
+        // The state is regenerated in a database of its own, so that the nodes of the replay do
+        // not end up in the chain's trie cache.
+        let database = StateDatabase::with_config(self.db.clone(), Some(&quorum_trie::Config { cache: 16, ..Default::default() }));
+        let mut current: Arc<Block> = Arc::new(block.clone());
+        let mut found: Option<(Rc<StateDb>, Rc<dyn PrivateStateRepository>)> = None;
+        if !check_live {
+            // Optimization: if the state is available, use it directly
+            last_err = None;
+            match StateDb::new(current.root(), database.clone()) {
+                Ok(s) => match self.chain.state_at(&current.root()) {
+                    Ok((_, repo)) => return Ok((Rc::new(s), repo)),
+                    Err(e) => last_err = Some(e.to_string()),
+                },
+                Err(e) => last_err = Some(e),
+            }
+        }
+        for _ in 0..reexec {
+            if current.number_u64() == 0 {
+                return Err(err("genesis state is missing"));
+            }
+            let parent = match self.chain.get_block(&current.parent_hash(), current.number_u64() - 1) {
+                Some(p) => p,
+                None => return Err(err(format!("missing block {} {}", current.parent_hash().hex(), current.number_u64() - 1))),
+            };
+            current = parent;
+            match StateDb::new(current.root(), database.clone()) {
+                Ok(s) => match self.chain.state_at(&current.root()) {
+                    Ok((_, repo)) => {
+                        last_err = None;
+                        found = Some((Rc::new(s), repo));
+                        break;
+                    }
+                    Err(e) => last_err = Some(e.to_string()),
+                },
+                Err(e) => last_err = Some(e),
+            }
+        }
+        if let Some(e) = last_err {
+            // Go: `case *trie.MissingNodeError`
+            return Err(if e.starts_with("missing trie node") { err(format!("required historical state unavailable (reexec={})", reexec)) } else { err(e) });
+        }
+        let (mut statedb, repo) = found.ok_or_else(|| err("state regeneration found no state"))?;
+        // Replay the blocks between the ancestor and the target
+        let mut parent_root = Hash::default();
+        while current.number_u64() < origin {
+            let next = current.number_u64() + 1;
+            current = self.chain.get_block_by_number(next).ok_or_else(|| err(format!("block #{} not found", next)))?;
+            self.chain.processor().process(&current, &statedb, &repo, VmConfig::default()).map_err(|e| err(format!("processing block {} failed: {}", current.number_u64(), e)))?;
+            // Finalize the state so any modification are written to the trie
+            let root = statedb.commit(self.chain.config().is_eip158(&current.number())).map_err(err)?;
+            statedb = Rc::new(StateDb::new(root, database.clone()).map_err(|e| err(format!("state reset after block {} failed: {}", current.number_u64(), e)))?);
+            // (Go commits the private state with the target block, not the replayed one)
+            repo.commit(self.chain.config().is_eip158(&block.number()), block).map_err(err)?;
+            repo.reset().map_err(|e| err(format!("private state reset after block {} failed: {}", block.number_u64(), e)))?;
+
+            database.trie_db().reference(root, Hash::default());
+            if parent_root != Hash::default() {
+                database.trie_db().dereference(parent_root);
+            }
+            parent_root = root;
+        }
+        Ok((statedb, repo))
+    }
+
+    /// Go `Ethereum.stateAtTransaction`: the state the transaction `tx_index` of `block` saw
+    /// (the state of the parent plus the transactions before it), its message and block context.
+    #[allow(clippy::type_complexity)]
+    fn state_at_transaction(&self, ctx: &CallContext, block: &Block, tx_index: usize, reexec: u64) -> Result<(Message, BlockContext, Rc<StateDb>, Rc<StateDb>, Rc<dyn PrivateStateRepository>), ApiError> {
+        if block.number_u64() == 0 {
+            return Err(err("no transaction in genesis"));
+        }
+        let parent = self.chain.get_block(&block.parent_hash(), block.number_u64() - 1).ok_or_else(|| err(format!("parent {} not found", block.parent_hash().hex())))?;
+        // Lookup the statedb of parent block from the live database, otherwise regenerate it on
+        // the flight using the tracer-specific caching.
+        let (statedb, repo) = self.state_at_block(&parent, reexec, true)?;
+        // Quorum
+        let psm = self.chain.private_state_manager().resolve_for_user_context(ctx.private_state_identifier()).map_err(err)?;
+        let private_state_db = repo.state_psi(&psm.id).map_err(err)?;
+        // Recompute transactions up to the target index.
+        let config = self.chain.config().clone();
+        let signer = make_signer(&config, &block.number());
+        let bc: Arc<dyn ChainContext> = self.chain.clone();
+        for (idx, tx) in block.transactions().iter().enumerate() {
+            let private_state_db_to_use = private_state_db_for_txn(config.is_quorum, tx, &statedb, &private_state_db);
+            let msg = tx.as_message(&*signer).map_err(|e| err(e.to_string()))?;
+            let msg = self.clear_message_data_if_non_party(msg, &psm); // Quorum
+            let tx_context = new_evm_tx_context(&msg);
+            let context = new_evm_block_context(&block.header(), Some(bc.clone()), None);
+            if idx == tx_index {
+                return Ok((msg, context, statedb, private_state_db, repo));
+            }
+            // Not yet the searched for transaction, execute on top of the current state
+            let mut vmenv = Evm::new(context, tx_context, statedb.clone(), private_state_db_to_use.clone(), config.clone(), VmConfig::default());
+            vmenv.set_current_tx(Some(tx.clone()));
+            vmenv.inner_apply = Some(self.inner_apply(&statedb, &private_state_db, block.header(), tx.clone(), &VmConfig::default(), &repo, idx));
+            let mut gp = GasPool(tx.gas());
+            apply_message(&mut vmenv, &msg, &mut gp).map_err(|e| err(format!("transaction {} failed: {}", tx.hash().hex(), e)))?;
+            // Finalize the state so any modification are written to the trie
+            statedb.finalise(config.is_eip158(&block.number()));
+        }
+        Err(err(format!("transaction index {} out of range for block {}", tx_index, block.hash().hex())))
     }
 }
 
