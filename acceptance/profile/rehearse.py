@@ -42,6 +42,9 @@ import threading
 import time
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import addrorder  # noqa: E402
+
 WORK = os.environ.get("WORK", os.path.abspath("rehearsal"))
 GO_IMAGE = os.environ.get("GO_IMAGE", "quorumengineering/quorum:24.4")
 RUST_IMAGE = os.environ.get("RUST_IMAGE", "")
@@ -69,6 +72,10 @@ AZURE_PERMS = "" if os.environ.get("AZURE_FILES_PERMS", "1") == "0" else \
 SUBNET = os.environ.get("SUBNET", "172.30.77")
 DOWN_BLOCKS = int(os.environ.get("DOWN_BLOCKS", "4"))   # blocks committed while a swapped validator is down
 DOWN_MAX = int(os.environ.get("DOWN_MAX", "900"))
+CONTROL_MIN = float(os.environ.get("CONTROL_MIN", "8"))   # history of each never-restarted control network (0 = skip)
+SETTLE_MIN = float(os.environ.get("SETTLE_MIN", "8"))     # after restart-all, before the swaps
+OBSERVE_MIN = float(os.environ.get("OBSERVE_MIN", "6"))   # after each swap
+MIXED_MIN = float(os.environ.get("MIXED_MIN", "10"))
 NET = f"{PREFIX}-net"
 API = "admin,db,eth,debug,miner,net,shh,txpool,personal,web3,quorum,istanbul"
 os.makedirs(WORK, exist_ok=True)
@@ -409,6 +416,33 @@ def timing(ref, auth=None, impl_of=None):
     return {k: dict(sorted(v.items())) for k, v in rows.items()}
 
 
+def val_orders():
+    """the validator set in Go's two orders: by bytes (a set built by startQBFT at genesis) and by
+    the EIP-55 string (a set loaded from a stored snapshot after a restart), lower-cased"""
+    b, st = addrorder.orders([addr(i) for i in VALIDATORS])
+    return [x.lower() for x in b], [x.lower() for x in st]
+
+
+def rotation(ref, frm, to):
+    """which proposer order explains each block in [frm, to] (round robin: the proposer of a block
+    committed in round r is order[(index(parent's proposer) + 1 + r) % 4]); and, for every block
+    committed after a round change, whose round-0 turn was lost, under each order"""
+    by, st = val_orders()
+    out = {"string": 0, "byte": 0, "both": 0, "neither": 0, "lost_turn_string_order": {}, "lost_turn_byte_order": {}}
+    for x in range(max(frm, 2), to + 1):
+        if x not in ref or x - 1 not in ref:
+            continue
+        p, m, r = ref[x - 1][4], ref[x][4], ref[x][5] or 0
+        exp = {k: (o[(o.index(p) + 1 + r) % len(o)] if p in o else None) for k, o in (("string", st), ("byte", by))}
+        si, bi = exp["string"] == m, exp["byte"] == m
+        out["both" if si and bi else "string" if si else "byte" if bi else "neither"] += 1
+        if r and p in st:
+            for k, o in (("lost_turn_string_order", st), ("lost_turn_byte_order", by)):
+                w = o[(o.index(p) + 1) % len(o)][:10]
+                out[k][w] = out[k].get(w, 0) + 1
+    return out
+
+
 def wait(cond, timeout, step=1.0):
     end = time.time() + timeout
     while time.time() < end:
@@ -434,8 +468,13 @@ class Rehearsal:
             self.res.setdefault("image_ids", {})[img] = out.strip()
         self.watch = None
         self.stream = None
+        self.phase = ""
+        by, st = val_orders()
+        self.res["validator_orders"] = {"byte": by, "string": st, "differ": by != st,
+                                        "checksummed": [addrorder.checksum(addr(i)) for i in VALIDATORS]}
 
     def check(self, name, ok, detail=None):
+        name = f"{self.phase}/{name}" if getattr(self, "phase", "") else name
         self.res["checks"][name] = {"pass": bool(ok), "detail": detail}
         log(f"check {name}: {'PASS' if ok else 'FAIL'} {json.dumps(detail, default=str)[:400] if detail is not None else ''}")
         self.save()
@@ -448,6 +487,55 @@ class Rehearsal:
             if addr(n.i) == a:
                 return n.impl
         return "?"
+
+    def network_down(self):
+        if self.stream:
+            self.stream.stop_ev.set()
+        if self.watch:
+            self.watch.stop_ev.set()
+        for n in self.nodes:
+            if n.impl:
+                n.stop()
+                n.impl = None
+
+    def restart_all(self, label):
+        """every pod restarted (production: all five were): each node then loads its validator set
+        from the stored snapshot, sorted by the EIP-55 string, instead of the byte-sorted genesis set"""
+        h0 = max(self.heads())
+        t0 = time.time()
+        for m in self.nodes:
+            m.stop()
+        for m in self.nodes:
+            m.start(m.impl)
+        topo = wait(lambda: [len(m.rpc("admin_peers")) for m in self.nodes] == EXPECTED_PEERS, 300)
+        self.check(f"restart-all:{label}", bool(topo), {"head_before": h0, "peers": [len(m.rpc("admin_peers")) for m in self.nodes if m.head() is not None]})
+        self.progress_check(f"after restart-all {label}")
+        return h0, t0
+
+    def observe(self, label, frm, minutes, own=None, signatures_t0=None):
+        """run on for `minutes`, then: proposer order of every block since frm, round changes, whose
+        turns were lost, the wedge signatures in every log, and the turns of `own` (string order)"""
+        t0 = signatures_t0 or time.time()
+        time.sleep(minutes * 60)
+        h = min(self.heads())
+        ref, bad = agree(self.nodes, h, start=max(0, frm - 1))
+        rot = rotation(ref, frm, h)
+        rr = self.rounds_report(label, t0, time.time(), frm - 1, h)
+        sigs = {k: v["wedge_signatures"] for k, v in rr["logs"].items() if v["wedge_signatures"]}
+        rec = {"label": label, "from": frm, "to": h, "blocks": h - frm + 1, "rotation": rot,
+               "blocks_after_round_change": len(rr["blocks_after_round_change"]), "max_round": rr["max_round"],
+               "wedge_signatures": sigs, "disagreements": bad[:5]}
+        if own is not None:
+            _, st = val_orders()
+            me = addr(own.i)
+            turns = [(x, ref[x][5], ref[x][4] == me) for x in range(max(frm, 2), h + 1)
+                     if x - 1 in ref and ref[x - 1][4] in st and st[(st.index(ref[x - 1][4]) + 1) % len(st)] == me]
+            rec["own_turns_string_order"] = {"node": own.name, "impl": own.impl, "turns": len(turns),
+                                             "sealed_by_it_round0": sum(1 for _, r, mine in turns if not r and mine), "detail": turns[:20]}
+        self.res.setdefault("observations", []).append(rec)
+        log("observe", label, json.dumps({k: rec[k] for k in ("blocks", "rotation", "blocks_after_round_change", "max_round", "wedge_signatures")}),
+            json.dumps(rec.get("own_turns_string_order", {}).get("turns")), json.dumps(rec.get("own_turns_string_order", {}).get("sealed_by_it_round0")))
+        return rec
 
     def network_up(self):
         sh(["docker", "network", "rm", NET], check=False)
@@ -703,6 +791,28 @@ class Rehearsal:
 
 def stage1(r, then_rolling=False):
     r.res["stage"] = "stage1"
+    by, st = val_orders()
+    r.check("validator-orders-differ(byte vs EIP-55 string)", by != st, {"byte": by, "string": st})
+    if by == st:
+        raise RuntimeError("the validator addresses sort the same under both rules; generate keys until they differ")
+    v1 = r.nodes[0]
+    # (c) control state: fresh from genesis, never restarted, every node in byte order. A restarted
+    # node loads string order: Go -> Go shows lost turns by itself (Go's own defect); Go -> Rust must be
+    # neither better nor worse
+    if CONTROL_MIN:
+        for impl in ("go", "rust"):
+            r.phase = f"fresh-never-restarted/{impl}"
+            r.network_up()
+            time.sleep(CONTROL_MIN * 60)
+            h = min(r.heads())
+            ref, _ = agree(r.nodes, h)
+            r.res["measure"][f"{r.phase}/rotation_before"] = rotation(ref, 2, h)
+            rec = r.swap(v1, impl, f"validator-1 go->{impl} in a never-restarted network", expect_seal=False)
+            r.observe(f"{r.phase}: after validator-1 restarted as {impl}", rec["head_before"] + 1, OBSERVE_MIN, own=v1,
+                      signatures_t0=time.time())
+            r.network_down()
+    # production state: started, then every node restarted once; the rotation must be the string order
+    r.phase = "production-state"
     r.network_up()
     log(f"history {HISTORY_MIN} min with the light stream")
     time.sleep(HISTORY_MIN * 60)
@@ -710,24 +820,40 @@ def stage1(r, then_rolling=False):
     h = min(r.heads())
     r.check("history-built", h and h > 0, {"head": h, "txs_sent": r.stream.sent, "tx_errors": r.stream.errors, "contract": r.stream.contract})
     ref, bad = agree(r.nodes, h)
+    r.res["measure"]["fresh_rotation"] = rotation(ref, 2, h)
+    r.check("go-only-history-agrees", not bad, {"head": h})
+    hR, _ = r.restart_all("all Go nodes restarted once")
+    obs = r.observe("production-state: all Go after restart-all", hR + 2, SETTLE_MIN)
+    rot = obs["rotation"]
+    r.check("rotation-is-string-order-after-restart-all", rot["neither"] == 0 and rot["byte"] == 0 and rot["string"] > 0, rot)
+    h = min(r.heads())
+    ref, _ = agree(r.nodes, h)
     auth = authors(r.nodes[0], 1, h)
-    r.res["measure"]["go_only_timing"] = timing(ref, auth, r.impl_of)
+    r.res["measure"]["go_only_timing"] = timing({x: ref[x] for x in ref if x > hR}, auth, r.impl_of)
     rc0 = [(x, ref[x][5], ref[x][2] - ref[x - 1][2], ref[x][3]) for x in sorted(ref)[1:] if ref[x][5]]
     r.res["measure"]["go_only_round_changes"] = {"blocks": len(ref) - 1, "after_round_change": rc0}
-    log("go-only history: blocks committed after a round change (h, round, dt, txs)", rc0[:20])
-    r.check("go-only-history-agrees", not bad, {"head": h})
-    v1 = r.nodes[0]
+    log("go-only: blocks committed after a round change (h, round, dt, txs)", rc0[:20])
     r.flag_report(v1, "go-validator-1")
-    # control: Go -> Go restart of validator-1
-    r.res["measure"]["control_go_go"] = r.swap(v1, "go", "validator-1 go->go (control)")
+    # control: Go -> Go restart of validator-1, production state
+    ctl = r.swap(v1, "go", "validator-1 go->go (control)")
+    r.res["measure"]["control_go_go"] = ctl
+    ctl_obs = r.observe("production-state: after validator-1 go->go", ctl["head_before"] + 1, OBSERVE_MIN, own=v1)
     # Go -> Rust
     rec = r.swap(v1, "rust", "validator-1 go->rust")
     r.init_log_check(v1, "rust-on-go-datadir")
     r.authorship_check(v1, (rec["sealed_heights"] or [])[:2] + [rec["head_before"]])
     r.flag_report(v1, "rust-validator-1")
     r.res["measure"]["go_rust"] = rec
+    rs_obs = r.observe("production-state: after validator-1 go->rust", rec["head_before"] + 1, OBSERVE_MIN, own=v1)
+    ot = rs_obs["own_turns_string_order"]
+    r.check("rust-rotates-in-string-order", rs_obs["rotation"]["neither"] == 0 and rs_obs["rotation"]["byte"] == 0 and ot["turns"] > 0
+            and ot["sealed_by_it_round0"] == ot["turns"] and not rs_obs["wedge_signatures"]
+            and rs_obs["blocks_after_round_change"] / max(1, rs_obs["blocks"]) <= ctl_obs["blocks_after_round_change"] / max(1, ctl_obs["blocks"]) + 1e-9,
+            {"rust": {k: rs_obs[k] for k in ("blocks", "rotation", "blocks_after_round_change", "max_round", "wedge_signatures")}, "own_turns": ot,
+             "go_go_control": {k: ctl_obs[k] for k in ("blocks", "rotation", "blocks_after_round_change", "max_round", "wedge_signatures")},
+             "control_own_turns": ctl_obs.get("own_turns_string_order")})
     # run mixed for a while: both periods with a Rust proposer
-    time.sleep(600)
+    time.sleep(MIXED_MIN * 60)
     h2 = min(r.heads())
     ref, bad = agree(r.nodes, h2)
     auth = authors(r.go_reader(v1), 1, h2)
@@ -737,8 +863,9 @@ def stage1(r, then_rolling=False):
     # kills of the Rust node around its turns
     r.kills(v1)
     # rollback after the Rust node sealed: Go on the volume Rust wrote, no removedb
-    r.swap(v1, "go", "validator-1 rust->go rollback after sealing")
+    rb = r.swap(v1, "go", "validator-1 rust->go rollback after sealing")
     r.init_log_check(v1, "go-on-rust-datadir")
+    r.observe("production-state: after rollback rust->go", rb["head_before"] + 1, OBSERVE_MIN, own=v1)
     # Rust again, then rollback after it only followed (stopped right after catching up)
     r.swap(v1, "rust", "validator-1 go->rust again", expect_seal=False)
     r.swap(v1, "go", "validator-1 rust->go rollback after following only")
