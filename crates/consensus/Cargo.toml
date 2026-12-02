@@ -1,0 +1,19 @@
+[package]
+name = "quorum-consensus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-ethdb = { path = "../ethdb" }
+quorum-trie = { path = "../trie" }
+quorum-types = { path = "../types" }
+quorum-params = { path = "../params" }
+quorum-state = { path = "../state" }
+quorum-p2p = { path = "../p2p" }
+quorum-rpc = { path = "../rpc" }
+
+[dev-dependencies]
+hex.workspace = true

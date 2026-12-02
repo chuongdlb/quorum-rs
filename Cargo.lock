@@ -1771,6 +1771,7 @@ name = "quorum-common"
 version = "24.4.1"
 dependencies = [
  "hex",
+ "keccak-asm",
  "libc",
  "num-bigint",
  "num-integer",
@@ -1781,6 +1782,22 @@ dependencies = [
  "thiserror 1.0.69",
  "tiny-keccak",
  "toml",
+]
+
+[[package]]
+name = "quorum-consensus"
+version = "24.4.1"
+dependencies = [
+ "hex",
+ "quorum-common",
+ "quorum-ethdb",
+ "quorum-p2p",
+ "quorum-params",
+ "quorum-rlp",
+ "quorum-rpc",
+ "quorum-state",
+ "quorum-trie",
+ "quorum-types",
 ]
 
 [[package]]
@@ -1885,6 +1902,8 @@ dependencies = [
  "quorum-crypto",
  "quorum-ethdb",
  "quorum-rlp",
+ "rustls",
+ "rustls-pemfile",
  "secp256k1",
  "serde",
  "serde_json",
@@ -1894,6 +1913,7 @@ dependencies = [
  "thiserror 1.0.69",
  "tiny-keccak",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]
@@ -2050,6 +2070,7 @@ dependencies = [
  "quorum-common",
  "quorum-ethdb",
  "quorum-rlp",
+ "quorum-types",
  "serde_json",
  "snap",
  "tiny-keccak",
@@ -2368,6 +2389,15 @@ dependencies = [
  "rustls-pki-types",
  "schannel",
  "security-framework",
+]
+
+[[package]]
+name = "rustls-pemfile"
+version = "2.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50"
+dependencies = [
+ "rustls-pki-types",
 ]
 
 [[package]]
