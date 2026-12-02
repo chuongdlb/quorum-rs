@@ -174,7 +174,7 @@ fn handle_failure(tab: &Table, n: &DNode, fails: &mut i32, err: &str) {
         dropped = true;
         tab.delete(n);
     }
-    crate::log::trace(
+    crate::log::trace_v(
         "FINDNODE failed",
         &[("id", crate::log::LogVal::id(&n.id())), ("failcount", fails.to_string().into()), ("dropped", dropped.to_string().into()), ("err", err.to_string().into())],
     );

@@ -90,12 +90,12 @@ impl DataDir {
         let key = generate_key();
         let instance_dir = Path::new(&self.data_dir).join(&self.name);
         if let Err(e) = create_dir_0700(&instance_dir) {
-            crate::log::error(&format!("Failed to persist node key: {e}"), &[]);
+            crate::log::error_v(&format!("Failed to persist node key: {e}"), &[]);
             return key;
         }
         let keyfile = instance_dir.join(DATADIR_PRIVATE_KEY);
         if let Err(e) = save_ecdsa(&keyfile, &key) {
-            crate::log::error(&format!("Failed to persist node key: {e}"), &[]);
+            crate::log::error_v(&format!("Failed to persist node key: {e}"), &[]);
         }
         key
     }
@@ -119,12 +119,12 @@ impl DataDir {
         if std::fs::metadata(path).is_err() {
             return vec![];
         }
-        crate::log::warn(&format!("Found deprecated node list file {}, please use the TOML config file instead.", path.display()), &[]);
+        crate::log::warn_v(&format!("Found deprecated node list file {}, please use the TOML config file instead.", path.display()), &[]);
         // Load the nodes from the config file.
         let nodelist: Vec<String> = match quorum_common::test_utils::load_json(&path.to_string_lossy()) {
             Ok(l) => l,
             Err(e) => {
-                crate::log::error(&format!("Can't load node list file: {e}"), &[]);
+                crate::log::error_v(&format!("Can't load node list file: {e}"), &[]);
                 return vec![];
             }
         };
@@ -136,7 +136,7 @@ impl DataDir {
             }
             match Node::parse(valid_schemes(), &url) {
                 Ok(n) => nodes.push(n),
-                Err(e) => crate::log::error(&format!("Node URL {url}: {e}\n"), &[]),
+                Err(e) => crate::log::error_v(&format!("Node URL {url}: {e}\n"), &[]),
             }
         }
         nodes

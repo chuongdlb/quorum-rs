@@ -88,25 +88,25 @@ pub fn map(m: &dyn Interface, c: Receiver<()>, protocol: &str, extport: u16, int
         Err(e) => {
             let mut c2 = ctx.to_vec();
             c2.push(("err", e.to_string().into()));
-            crate::log::debug("Couldn't add port mapping", &c2)
+            crate::log::debug_v("Couldn't add port mapping", &c2)
         }
-        Ok(()) => crate::log::info("Mapped network port", &ctx),
+        Ok(()) => crate::log::info_v("Mapped network port", &ctx),
     }
     loop {
         match c.recv_timeout(refresh) {
             Ok(()) => continue,
             Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {
-                crate::log::trace("Refreshing port mapping", &ctx);
+                crate::log::trace_v("Refreshing port mapping", &ctx);
                 if let Err(e) = m.add_mapping(protocol, extport, intport, name, MAP_TIMEOUT) {
                     let mut c2 = ctx.to_vec();
                     c2.push(("err", e.to_string().into()));
-                    crate::log::debug("Couldn't add port mapping", &c2)
+                    crate::log::debug_v("Couldn't add port mapping", &c2)
                 }
             }
         }
     }
-    crate::log::debug("Deleting port mapping", &ctx);
+    crate::log::debug_v("Deleting port mapping", &ctx);
     let _ = m.delete_mapping(protocol, extport, intport);
 }
 

@@ -67,7 +67,7 @@ fn tls_error(e: impl std::fmt::Display) -> Arc<dyn Transport> {
 
 /// Go `NewQlightClientTransport`.
 pub async fn new_qlight_client_transport(conn: BoxStream, dial_dest: Option<PublicKey>) -> Arc<dyn Transport> {
-    crate::log::info("Setting up qlight client transport", &[]);
+    crate::log::info_v("Setting up qlight client transport", &[]);
     let cfg = QLIGHT_TLS_CONFIG.read().unwrap().clone();
     if let Some(cfg) = cfg {
         let Some(client) = cfg.client.clone() else {
@@ -84,15 +84,15 @@ pub async fn new_qlight_client_transport(conn: BoxStream, dial_dest: Option<Publ
         let res = tokio::time::timeout(HANDSHAKE_TIMEOUT, connector.connect(name, conn)).await;
         return match res {
             Ok(Ok(tls)) => {
-                crate::log::info("Qlight client tls transport established successfully", &[]);
+                crate::log::info_v("Qlight client tls transport established successfully", &[]);
                 Arc::new(new_rlpx(Box::new(tls), dial_dest))
             }
             Ok(Err(e)) => {
-                crate::log::error("Failure setting up qlight client transport", &[("err", e.to_string().into())]);
+                crate::log::error_v("Failure setting up qlight client transport", &[("err", e.to_string().into())]);
                 tls_error(e)
             }
             Err(_) => {
-                crate::log::error("Failure setting up qlight client transport", &[("err", "i/o timeout".into())]);
+                crate::log::error_v("Failure setting up qlight client transport", &[("err", "i/o timeout".into())]);
                 tls_error("i/o timeout")
             }
         };
@@ -102,7 +102,7 @@ pub async fn new_qlight_client_transport(conn: BoxStream, dial_dest: Option<Publ
 
 /// Go `NewQlightServerTransport`.
 pub async fn new_qlight_server_transport(conn: BoxStream, dial_dest: Option<PublicKey>) -> Arc<dyn Transport> {
-    crate::log::info("Setting up qlight server transport", &[]);
+    crate::log::info_v("Setting up qlight server transport", &[]);
     let cfg = QLIGHT_TLS_CONFIG.read().unwrap().clone();
     if let Some(cfg) = cfg {
         let Some(server) = cfg.server.clone() else {
@@ -112,15 +112,15 @@ pub async fn new_qlight_server_transport(conn: BoxStream, dial_dest: Option<Publ
         let res = tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(conn)).await;
         return match res {
             Ok(Ok(tls)) => {
-                crate::log::info("Qlight server tls transport established successfully", &[]);
+                crate::log::info_v("Qlight server tls transport established successfully", &[]);
                 Arc::new(new_rlpx(Box::new(tls), dial_dest))
             }
             Ok(Err(e)) => {
-                crate::log::error("Failure setting up qlight server transport", &[("err", e.to_string().into())]);
+                crate::log::error_v("Failure setting up qlight server transport", &[("err", e.to_string().into())]);
                 tls_error(e)
             }
             Err(_) => {
-                crate::log::error("Failure setting up qlight server transport", &[("err", "i/o timeout".into())]);
+                crate::log::error_v("Failure setting up qlight server transport", &[("err", "i/o timeout".into())]);
                 tls_error("i/o timeout")
             }
         };

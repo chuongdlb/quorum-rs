@@ -56,22 +56,52 @@ fn log(lvl: Lvl, msg: &str, ctx: &[(&str, LogVal)], loc: &'static std::panic::Lo
 }
 
 #[track_caller]
-pub fn trace(msg: &str, ctx: &[(&str, LogVal)]) {
+pub fn trace_v(msg: &str, ctx: &[(&str, LogVal)]) {
     log(Lvl::Trace, msg, ctx, std::panic::Location::caller())
 }
+/// Pre-rendered string context values (the original API of this module).
 #[track_caller]
-pub fn debug(msg: &str, ctx: &[(&str, LogVal)]) {
+pub fn trace(msg: &str, ctx: &[(&str, String)]) {
+    let v: Vec<(&str, LogVal)> = ctx.iter().map(|(k, s)| (*k, LogVal::from(s.clone()))).collect();
+    log(Lvl::Trace, msg, &v, std::panic::Location::caller())
+}
+#[track_caller]
+pub fn debug_v(msg: &str, ctx: &[(&str, LogVal)]) {
     log(Lvl::Debug, msg, ctx, std::panic::Location::caller())
 }
+/// Pre-rendered string context values (the original API of this module).
 #[track_caller]
-pub fn info(msg: &str, ctx: &[(&str, LogVal)]) {
+pub fn debug(msg: &str, ctx: &[(&str, String)]) {
+    let v: Vec<(&str, LogVal)> = ctx.iter().map(|(k, s)| (*k, LogVal::from(s.clone()))).collect();
+    log(Lvl::Debug, msg, &v, std::panic::Location::caller())
+}
+#[track_caller]
+pub fn info_v(msg: &str, ctx: &[(&str, LogVal)]) {
     log(Lvl::Info, msg, ctx, std::panic::Location::caller())
 }
+/// Pre-rendered string context values (the original API of this module).
 #[track_caller]
-pub fn warn(msg: &str, ctx: &[(&str, LogVal)]) {
-    log(Lvl::Warn, msg, ctx, std::panic::Location::caller())
+pub fn info(msg: &str, ctx: &[(&str, String)]) {
+    let v: Vec<(&str, LogVal)> = ctx.iter().map(|(k, s)| (*k, LogVal::from(s.clone()))).collect();
+    log(Lvl::Info, msg, &v, std::panic::Location::caller())
 }
 #[track_caller]
-pub fn error(msg: &str, ctx: &[(&str, LogVal)]) {
+pub fn warn_v(msg: &str, ctx: &[(&str, LogVal)]) {
+    log(Lvl::Warn, msg, ctx, std::panic::Location::caller())
+}
+/// Pre-rendered string context values (the original API of this module).
+#[track_caller]
+pub fn warn(msg: &str, ctx: &[(&str, String)]) {
+    let v: Vec<(&str, LogVal)> = ctx.iter().map(|(k, s)| (*k, LogVal::from(s.clone()))).collect();
+    log(Lvl::Warn, msg, &v, std::panic::Location::caller())
+}
+#[track_caller]
+pub fn error_v(msg: &str, ctx: &[(&str, LogVal)]) {
     log(Lvl::Error, msg, ctx, std::panic::Location::caller())
+}
+/// Pre-rendered string context values (the original API of this module).
+#[track_caller]
+pub fn error(msg: &str, ctx: &[(&str, String)]) {
+    let v: Vec<(&str, LogVal)> = ctx.iter().map(|(k, s)| (*k, LogVal::from(s.clone()))).collect();
+    log(Lvl::Error, msg, &v, std::panic::Location::caller())
 }

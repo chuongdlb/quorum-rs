@@ -76,7 +76,7 @@ impl Tracker {
         // have a bug), report it. We could also add a metric, but we're not really expecting
         // ourselves to be buggy, so a noisy warning should be enough.
         if st.pending.contains_key(&id) {
-            crate::log::error(
+            crate::log::error_v(
                 "Network request id collision",
                 &[("protocol", self.protocol.clone().into()), ("version", version.to_string().into()), ("code", req_code.to_string().into()), ("id", id.to_string().into())],
             );
@@ -85,7 +85,7 @@ impl Tracker {
         // If we have too many pending requests, bail out instead of leaking memory
         let pending = st.pending.len();
         if pending >= MAX_TRACKED_PACKETS {
-            crate::log::error(
+            crate::log::error_v(
                 "Request tracker exceeded allowance",
                 &[
                     ("pending", pending.to_string().into()),
@@ -170,7 +170,7 @@ impl Tracker {
         };
         // If the response is funky, it might be some active attack
         if req.peer != peer || req.version != version || req.res_code != code {
-            crate::log::warn(
+            crate::log::warn_v(
                 "Network response id collision",
                 &[
                     ("have", (format!("{}:{}/{}:{}", peer, self.protocol, version, code)).into()),

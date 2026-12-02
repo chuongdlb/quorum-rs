@@ -228,14 +228,14 @@ pub fn parse_persistent_nodes(path: &std::path::Path) -> Vec<Node> {
     let data = match std::fs::read(path) {
         Ok(d) => d,
         Err(e) => {
-            crate::log::error(&format!("Can't load node list file: {e}"), &[]);
+            crate::log::error_v(&format!("Can't load node list file: {e}"), &[]);
             return Vec::new();
         }
     };
     let list: Vec<String> = match serde_json::from_slice::<Option<Vec<String>>>(&data) {
         Ok(l) => l.unwrap_or_default(),
         Err(e) => {
-            crate::log::error(&format!("Can't load node list file: {e}"), &[]);
+            crate::log::error_v(&format!("Can't load node list file: {e}"), &[]);
             return Vec::new();
         }
     };
@@ -246,7 +246,7 @@ pub fn parse_persistent_nodes(path: &std::path::Path) -> Vec<Node> {
         }
         match Node::parse(super::valid_schemes(), &url) {
             Ok(n) => nodes.push(n),
-            Err(e) => crate::log::error(&format!("Node URL {url}: {e}\n"), &[]),
+            Err(e) => crate::log::error_v(&format!("Node URL {url}: {e}\n"), &[]),
         }
     }
     nodes

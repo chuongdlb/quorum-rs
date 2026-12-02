@@ -294,7 +294,7 @@ impl LocalNode {
             Ok(n) => n,
             Err(e) => panic!("enode: can't verify local record: {e}"),
         };
-        crate::log::info(
+        crate::log::info_v(
             "New local node record",
             &[
                 ("seq", crate::log::LogVal::uint(st.seq)),

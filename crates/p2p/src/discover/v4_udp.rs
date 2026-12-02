@@ -401,7 +401,7 @@ impl UdpV4 {
                     match t.node_from_rpc(&toaddr, rn) {
                         Ok(n) => nodes2.lock().unwrap().push(n),
                         Err(e) => {
-                            crate::log::trace("Invalid neighbor node received", &[("addr", toaddr.to_string().into()), ("err", e.to_string().into())]);
+                            crate::log::trace_v("Invalid neighbor node received", &[("addr", toaddr.to_string().into()), ("err", e.to_string().into())]);
                         }
                     }
                 }
@@ -614,7 +614,7 @@ impl UdpV4 {
             Some(sa) => self.inner.conn.write_to_udp(packet, sa).await.map(|_| ()),
             None => Err(std::io::Error::other("missing address")),
         };
-        crate::log::trace(
+        crate::log::trace_v(
             &format!(">> {what}"),
             &[("id", crate::log::LogVal::id(&toid)), ("addr", toaddr.to_string().into()), ("err", (res.err().map(|e| e.to_string()).unwrap_or_default()).into())],
         );
@@ -627,12 +627,12 @@ impl UdpV4 {
             let (nbytes, from) = match self.inner.conn.read_from_udp(&mut buf).await {
                 Ok(x) => x,
                 Err(e) if netutil::is_temporary_error(&e) => {
-                    crate::log::debug("Temporary UDP read error", &[("err", e.to_string().into())]);
+                    crate::log::debug_v("Temporary UDP read error", &[("err", e.to_string().into())]);
                     continue;
                 }
                 Err(e) => {
                     if e.kind() != std::io::ErrorKind::UnexpectedEof {
-                        crate::log::debug("UDP read error", &[("err", e.to_string().into())]);
+                        crate::log::debug_v("UDP read error", &[("err", e.to_string().into())]);
                     }
                     return;
                 }
@@ -649,14 +649,14 @@ impl UdpV4 {
         let (packet, from_key, hash) = match v4wire::decode(buf) {
             Ok(x) => x,
             Err(e) => {
-                crate::log::debug("Bad discv4 packet", &[("addr", from.to_string().into()), ("err", e.err.to_string().into())]);
+                crate::log::debug_v("Bad discv4 packet", &[("addr", from.to_string().into()), ("err", e.err.to_string().into())]);
                 return Err(DiscError::Other(e.err.to_string()));
             }
         };
         let from_id = from_key.id();
         let from = super::canon_addr(from);
         let pre = self.preverify(&packet, from, from_id, &from_key).await;
-        crate::log::trace(
+        crate::log::trace_v(
             &format!("<< {}", packet.name()),
             &[("id", crate::log::LogVal::id(&from_id)), ("addr", from.to_string().into()), ("err", (pre.as_ref().err().map(|e| e.to_string()).unwrap_or_default()).into())],
         );

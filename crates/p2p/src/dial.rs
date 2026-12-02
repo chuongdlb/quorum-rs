@@ -322,7 +322,7 @@ impl LoopState {
             tokio::select! {
                 Some(node) = nodes_rx.recv(), if accept_nodes => {
                     match self.check_dial(&node) {
-                        Err(e) => crate::log::trace("Discarding dial candidate", &[
+                        Err(e) => crate::log::trace_v("Discarding dial candidate", &[
                             ("id", crate::log::LogVal::id(&node.id())), ("ip", fmt_ip(&node).into()), ("reason", e.to_string().into())]),
                         Ok(()) => self.start_dial(Arc::new(DialTask::new(node, DYN_DIALED_CONN))),
                     }
@@ -375,7 +375,7 @@ impl LoopState {
             Cmd::AddStatic(node, ack) => {
                 let id = node.id();
                 let exists = self.static_.contains_key(&id);
-                crate::log::trace("Adding static node", &[("id", crate::log::LogVal::id(&id)), ("ip", fmt_ip(&node).into()), ("added", ((!exists).to_string()).into())]);
+                crate::log::trace_v("Adding static node", &[("id", crate::log::LogVal::id(&id)), ("ip", fmt_ip(&node).into()), ("added", ((!exists).to_string()).into())]);
                 if !exists {
                     let task = Arc::new(DialTask::new(node.clone(), STATIC_DIALED_CONN));
                     self.static_.insert(id, task.clone());
@@ -388,7 +388,7 @@ impl LoopState {
             Cmd::RemoveStatic(node, ack) => {
                 let id = node.id();
                 let task = self.static_.get(&id).cloned();
-                crate::log::trace("Removing static node", &[("id", crate::log::LogVal::id(&id)), ("ok", (task.is_some().to_string()).into())]);
+                crate::log::trace_v("Removing static node", &[("id", crate::log::LogVal::id(&id)), ("ok", (task.is_some().to_string()).into())]);
                 if let Some(task) = task {
                     self.static_.remove(&id);
                     let idx = task.static_pool_index.load(Ordering::SeqCst);
@@ -408,7 +408,7 @@ impl LoopState {
             return;
         }
         if self.dial_peers < DIAL_STATS_PEER_LIMIT && self.dial_peers < self.max_dial_peers {
-            crate::log::info(
+            crate::log::info_v(
                 "Looking for peers",
                 &[
                     ("peercount", (self.peers.len().to_string()).into()),
@@ -552,7 +552,7 @@ impl LoopState {
     /// Go `startDial`: runs the given dial task in a separate task.
     fn start_dial(&mut self, task: Arc<DialTask>) {
         let dest = task.dest();
-        crate::log::trace(
+        crate::log::trace_v(
             "Starting p2p dial",
             &[("id", crate::log::LogVal::id(&dest.id())), ("ip", fmt_ip(&dest).into()), ("flag", flags_string(task.flags).into())],
         );
@@ -627,13 +627,13 @@ impl DialTask {
                     delay = MAX_RESOLVE_DELAY;
                 }
                 st.resolve_delay = delay;
-                crate::log::debug("Resolving node failed", &[("id", crate::log::LogVal::id(&dest.id())), ("newdelay", delay.go_string().into())]);
+                crate::log::debug_v("Resolving node failed", &[("id", crate::log::LogVal::id(&dest.id())), ("newdelay", delay.go_string().into())]);
                 false
             }
             Some(n) => {
                 st.resolve_delay = INITIAL_RESOLVE_DELAY;
                 st.dest = n.clone();
-                crate::log::debug("Resolved node", &[("id", crate::log::LogVal::id(&n.id())), ("addr", node_addr(&n).into())]);
+                crate::log::debug_v("Resolved node", &[("id", crate::log::LogVal::id(&n.id())), ("addr", node_addr(&n).into())]);
                 true
             }
         }
@@ -644,7 +644,7 @@ impl DialTask {
         let fd = match d.dialer.dial(d.cancel.clone(), dest).await {
             Ok(fd) => fd,
             Err(e) => {
-                crate::log::trace(
+                crate::log::trace_v(
                     "Dial error",
                     &[("id", crate::log::LogVal::id(&dest.id())), ("addr", node_addr(dest).into()), ("conn", flags_string(self.flags).into()), ("err", e.to_string().into())],
                 );

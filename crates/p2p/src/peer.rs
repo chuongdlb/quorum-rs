@@ -414,19 +414,19 @@ impl Peer {
                     local_address: info.network.local_address.clone(),
                 });
             }
-            crate::log::trace(&format!("Starting protocol {}/{}", proto.protocol.name, proto.protocol.version), &[]);
+            crate::log::trace_v(&format!("Starting protocol {}/{}", proto.protocol.name, proto.protocol.version), &[]);
             let p = self.clone();
             let proto = proto.clone();
             handles.push(tokio::spawn(async move {
                 let res = (proto.protocol.run)(p.clone(), rw).await;
                 let err = match res {
                     Ok(()) => {
-                        crate::log::trace(&format!("Protocol {}/{} returned", proto.protocol.name, proto.protocol.version), &[]);
+                        crate::log::trace_v(&format!("Protocol {}/{} returned", proto.protocol.name, proto.protocol.version), &[]);
                         Error::ProtocolReturned
                     }
                     Err(e) => {
                         if !e.is_eof() {
-                            crate::log::trace(&format!("Protocol {}/{} failed: {}", proto.protocol.name, proto.protocol.version, e), &[]);
+                            crate::log::trace_v(&format!("Protocol {}/{} failed: {}", proto.protocol.name, proto.protocol.version, e), &[]);
                         }
                         e
                     }

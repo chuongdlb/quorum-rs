@@ -15,10 +15,10 @@ pub(crate) fn check_clock_drift() {
         Err(_) => return,
     };
     if drift < -(DRIFT_THRESHOLD_SECS as i128 * 1_000_000_000) || drift > DRIFT_THRESHOLD_SECS as i128 * 1_000_000_000 {
-        crate::log::warn(&format!("System clock seems off by {}ns, which can prevent network connectivity", drift), &[]);
-        crate::log::warn("Please enable network time synchronisation in system settings.", &[]);
+        crate::log::warn_v(&format!("System clock seems off by {}ns, which can prevent network connectivity", drift), &[]);
+        crate::log::warn_v("Please enable network time synchronisation in system settings.", &[]);
     } else {
-        crate::log::debug("NTP sanity check done", &[("drift", (format!("{drift}ns")).into())]);
+        crate::log::debug_v("NTP sanity check done", &[("drift", (format!("{drift}ns")).into())]);
     }
 }
 
