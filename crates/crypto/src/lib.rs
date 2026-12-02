@@ -40,6 +40,7 @@
 
 mod ecdsa;
 pub mod blake2b;
+pub mod bn256;
 pub mod bls12381;
 pub mod ecies;
 
