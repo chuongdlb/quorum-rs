@@ -1,0 +1,166 @@
+//! A complete Rust `eth` node for the live tests: an in-memory chain created from a genesis
+//! file with the engine its chain config selects, the real protocol manager (`Handler`) with the
+//! consensus sub-protocols of the engine, and a p2p server serving all of it.
+#![allow(dead_code)]
+
+use quorum_common::Hash;
+use quorum_consensus::Engine;
+use quorum_core::blockchain::BlockChain;
+use quorum_core::genesis::{setup_genesis_block, Genesis};
+use quorum_core::tx_pool::{TxPool as CoreTxPool, TxPoolConfig};
+use quorum_crypto::PrivateKey;
+use quorum_eth::downloader::SyncMode;
+use quorum_eth::handler::{ConsensusAlgorithm, Handler, HandlerConfig};
+use quorum_ethdb::rawdb;
+use quorum_ethdb::Database;
+use quorum_p2p::server::{Config, Server};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Wraps the istanbul backend as the handler offered the consensus messages and counts them by
+/// message code.
+pub struct CountingHandler {
+    inner: Arc<quorum_istanbul::istanbul_backend::IstanbulBackend>,
+    pub counts: std::sync::Mutex<std::collections::BTreeMap<u64, usize>>,
+}
+
+impl quorum_consensus::Handler for CountingHandler {
+    fn new_chain_head(&self) -> Result<(), quorum_consensus::Error> {
+        self.inner.new_chain_head()
+    }
+    fn handle_msg(&self, address: quorum_common::Address, data: quorum_p2p::message::Msg) -> Result<bool, quorum_consensus::Error> {
+        *self.counts.lock().unwrap().entry(data.code).or_default() += 1;
+        self.inner.handle_msg(address, data)
+    }
+    fn set_broadcaster(&self, b: Arc<dyn quorum_consensus::Broadcaster>) {
+        self.inner.set_broadcaster(b)
+    }
+}
+
+pub struct RustNode {
+    pub counting: Option<Arc<CountingHandler>>,
+    pub db: Arc<dyn Database>,
+    pub chain: Arc<BlockChain>,
+    pub txpool: Arc<CoreTxPool>,
+    pub handler: Arc<Handler>,
+    pub server: Arc<Server>,
+    pub istanbul: Option<Arc<quorum_istanbul::istanbul_backend::IstanbulBackend>>,
+    pub key: PrivateKey,
+}
+
+/// Creates the node from `genesis_file` (an empty chain) and starts the handler and the server.
+/// `max_peers` is the handler's and the server's peer limit.
+pub async fn start_rust_node(genesis_file: &str, network: u64, name: &str, key: Option<PrivateKey>, snap: bool) -> RustNode {
+    let key = key.unwrap_or_else(quorum_crypto::generate_key);
+    let db: Arc<dyn Database> = rawdb::new_memory_database();
+    let raw = std::fs::read(genesis_file).unwrap();
+    let mut genesis = Genesis::from_json(&raw).expect("genesis");
+    let is_quorum = serde_json::from_slice::<serde_json::Value>(&raw).unwrap()["config"].get("isQuorum").and_then(|b| b.as_bool()).unwrap_or(true);
+    genesis.config.as_mut().unwrap().is_quorum = is_quorum;
+    let r = setup_genesis_block(&db, Some(&mut genesis));
+    assert!(r.err.is_none(), "genesis: {:?}", r.err);
+    let mut config = r.config;
+
+    let (engine, istanbul, algo): (Arc<dyn Engine>, Option<Arc<quorum_istanbul::istanbul_backend::IstanbulBackend>>, ConsensusAlgorithm) = if let Some(c) = &mut config.clique {
+        let clique = quorum_clique::Clique::new(c, db.clone());
+        (Arc::new(clique), None, ConsensusAlgorithm::Clique)
+    } else {
+        let icfg = quorum_istanbul::config::from_chain_config(&config, 0).expect("istanbul/ibft/qbft chain config");
+        let b = quorum_istanbul::istanbul_backend::IstanbulBackend::new(Arc::new(icfg), key.clone(), db.clone());
+        b.set_core_factories(
+            Arc::new(|backend, config| quorum_istanbul::ibft_core::new(backend, config) as Arc<dyn quorum_istanbul::Core>),
+            Arc::new(|backend, config| quorum_istanbul::qbft_core::new(backend, config) as Arc<dyn quorum_istanbul::Core>),
+        );
+        (b.clone(), Some(b), ConsensusAlgorithm::Istanbul)
+    };
+    let config = Arc::new(config);
+    let chain = BlockChain::new(db.clone(), None, config.clone(), engine.clone(), Default::default(), None, None, None).expect("blockchain");
+    let mut txconfig = TxPoolConfig::default();
+    txconfig.journal = String::new();
+    let txpool = CoreTxPool::new(txconfig, config, chain.clone());
+
+    let counting = istanbul.clone().map(|b| Arc::new(CountingHandler { inner: b, counts: Default::default() }));
+    let handler = Handler::new(HandlerConfig {
+        database: db.clone(),
+        chain: chain.clone(),
+        tx_pool: txpool.clone(),
+        network,
+        sync: SyncMode::FULL_SYNC,
+        checkpoint: None,
+        authorization_list: HashMap::new(),
+        raft_mode: false,
+        consensus_handler: counting.clone().map(|c| c as Arc<dyn quorum_consensus::Handler>),
+        consensus_algorithm: algo,
+        quorum_protocol: Some(engine.protocol()),
+        mined_blocks: None,
+        sync_status_hook: None,
+    })
+    .expect("handler");
+    handler.start(10);
+    let server = Server::new(Config {
+        private_key: Some(key.clone()),
+        max_peers: 10,
+        no_discovery: true,
+        listen_addr: "127.0.0.1:0".into(),
+        name: name.into(),
+        protocols: handler.protocols(None, None, snap).expect("protocols"),
+        ..Default::default()
+    });
+    server.start().await.expect("start Rust server");
+    RustNode { counting, db, chain, txpool, handler, server, istanbul, key }
+}
+
+impl RustNode {
+    /// Starts the consensus engine of a validator and drives it like Go's miner worker does:
+    /// `NewChainHead` on every chain head event (the node's miner is not part of this test).
+    pub fn start_validator_engine(&self) {
+        use quorum_consensus::{Handler as _, Istanbul as _};
+        let b = self.istanbul.clone().expect("istanbul engine");
+        let chain = self.chain.clone();
+        let c2 = chain.clone();
+        b.start(chain.clone(), Box::new(move || c2.current_block()), Box::new(|_, _| false)).expect("start the engine");
+        let (rx, sub) = chain.subscribe_chain_head_event().expect("chain head subscription");
+        std::thread::spawn(move || {
+            let _sub = sub;
+            while rx.recv().is_ok() {
+                let _ = b.new_chain_head();
+            }
+        });
+    }
+
+    pub fn consensus_counts(&self) -> std::collections::BTreeMap<u64, usize> {
+        self.counting.as_ref().map(|c| c.counts.lock().unwrap().clone()).unwrap_or_default()
+    }
+
+    pub fn head(&self) -> u64 {
+        self.chain.current_block().number_u64()
+    }
+
+    pub fn hash_at(&self, n: u64) -> Hash {
+        self.chain.get_block_by_number(n).map(|b| b.hash()).unwrap_or_default()
+    }
+
+    /// Stops the handler and the server (bounded).
+    pub async fn stop(&self) {
+        let _ = tokio::time::timeout(Duration::from_secs(10), self.handler.stop()).await;
+        self.server.stop().await;
+    }
+}
+
+/// Waits until the Rust chain reaches `target`; fails only when its head stops advancing for
+/// `stall` (the hard deadlines of the test body and of the watchdog still bound the total).
+pub async fn wait_rust_block(node: &RustNode, target: u64, stall: Duration, context: impl Fn() -> String) {
+    let mut best = node.head();
+    let mut last = std::time::Instant::now();
+    while best < target {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let n = node.head();
+        if n > best {
+            best = n;
+            last = std::time::Instant::now();
+        } else {
+            assert!(last.elapsed() < stall, "Rust node stalled at block {best} of {target} for {stall:?}; {}", context());
+        }
+    }
+}
