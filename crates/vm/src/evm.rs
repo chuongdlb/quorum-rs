@@ -133,6 +133,10 @@ pub struct Evm {
     // Quorum: these are for privacy enhancements and multitenancy
     affected_contracts: BTreeMap<Address, AffectedReason>, // affected contract account address -> type
     pub(crate) current_tx: Option<Arc<Transaction>>,       // transaction currently being applied on this EVM
+    /// `currentTx.PrivacyMetadata()`: Go mutates the shared transaction through
+    /// `SetTxPrivacyMetadata`; `quorum_types::Transaction` is not interior-mutable so the EVM keeps
+    /// its own copy of the metadata (initialised from the transaction in `set_current_tx`).
+    pub(crate) current_tx_pm: Option<TxPrivacyMetadata>,
 
     // Quorum: these are for privacy marker transactions
     pub inner_apply: Option<InnerApplyFunc>,
@@ -182,6 +186,7 @@ impl Evm {
             read_only_depth: 0,
             affected_contracts: BTreeMap::new(),
             current_tx: None,
+            current_tx_pm: None,
             inner_apply: None,
             inner_private_receipt: None,
             interp_read_only: false,
@@ -651,7 +656,7 @@ impl Evm {
         }
         if let Some(tx) = &self.current_tx {
             if tx.is_private() {
-                if let Some(pm) = tx.privacy_metadata() {
+                if let Some(pm) = self.current_tx_pm {
                     // for calls (reading contract state) or finding the affected contracts there is no transaction
                     if pm.privacy_flag.is_not_standard_private() {
                         let pm = PrivacyMetadata::new(quorum_common::EncryptedPayloadHash::from_slice(tx.data()), pm.privacy_flag);
@@ -792,6 +797,7 @@ impl Evm {
     }
 
     pub fn set_current_tx(&mut self, tx: Option<Arc<Transaction>>) {
+        self.current_tx_pm = tx.as_ref().and_then(|t| t.privacy_metadata().copied());
         self.current_tx = tx;
     }
 
@@ -801,8 +807,8 @@ impl Evm {
 
     pub fn set_tx_privacy_metadata(&mut self, pm: Option<TxPrivacyMetadata>) {
         // Go: evm.currentTx.SetTxPrivacyMetadata(pm) mutates the shared transaction.
-        if let Some(tx) = &self.current_tx {
-            tx.set_tx_privacy_metadata(pm);
+        if self.current_tx.is_some() {
+            self.current_tx_pm = pm;
         }
     }
 

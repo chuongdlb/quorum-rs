@@ -5,28 +5,7 @@
 
 use quorum_common::EncryptedPayloadHash;
 
-/// `engine.PrivacyFlagType`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, PartialOrd, Ord)]
-pub struct PrivacyFlagType(pub u64);
-
-impl PrivacyFlagType {
-    pub const STANDARD_PRIVATE: PrivacyFlagType = PrivacyFlagType(0);
-    pub const PARTY_PROTECTION: PrivacyFlagType = PrivacyFlagType(1);
-    pub const MANDATORY_RECIPIENTS: PrivacyFlagType = PrivacyFlagType(2);
-    pub const STATE_VALIDATION: PrivacyFlagType = PrivacyFlagType(3);
-
-    pub fn is_not_standard_private(self) -> bool {
-        !self.is_standard_private()
-    }
-
-    pub fn is_standard_private(self) -> bool {
-        self == Self::STANDARD_PRIVATE
-    }
-
-    pub fn has(self, other: PrivacyFlagType) -> bool {
-        other.0 & self.0 == other.0
-    }
-}
+pub use quorum_types::PrivacyFlagType;
 
 /// `state.PrivacyMetadata`: attached to every private contract account.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
