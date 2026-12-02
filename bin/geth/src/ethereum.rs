@@ -617,6 +617,16 @@ impl Ethereum {
         // Append any APIs exposed explicitly by the consensus engine
         apis.extend(self.consensus.engine.apis(self.blockchain.clone()));
         apis.extend(quorum_ethapi::miner_api::miner_apis(self.clone()));
+        // Go: `{Namespace: "eth", Service: downloader.NewPublicDownloaderAPI(s.handler.downloader, ..), Public: true}`,
+        // the `eth_subscribe("syncing")` subscription (the commands that do not network have no handler)
+        if let Some(h) = &self.handler {
+            apis.push(quorum_rpc::Api {
+                namespace: "eth".to_string(),
+                version: "1.0".to_string(),
+                service: quorum_eth::downloader::api::PublicDownloaderApi::new(h.downloader.clone()).service(),
+                public: true,
+            });
+        }
         let node = self.node.clone();
         apis.push(quorum_ethapi::net_api(
             Arc::new(move || {
