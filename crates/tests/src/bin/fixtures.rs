@@ -2,9 +2,9 @@
 //! line per leaf test (`<go test id>\t<pass|skip|fail>\t<reason>`) for
 //! `acceptance/tools/compare_fixture_outcomes.py`.
 //!
-//! Usage: fixtures [--tests DIR] [--suite state|vm|rlp|transaction|difficulty|all] [--threads N] [--out FILE] [--filter REGEX]
+//! Usage: fixtures [--tests DIR] [--suite state|vm|rlp|transaction|difficulty|blockchain|all] [--threads N] [--out FILE] [--filter REGEX]
 
-use quorum_tests::runner::{run_difficulty_tests, run_matcher_whitelist_tests, run_rlp_tests, run_state_tests, run_transaction_tests, run_vm_tests, LeafResult, Outcome};
+use quorum_tests::runner::{run_blockchain_tests, run_difficulty_tests, run_matcher_whitelist_tests, run_rlp_tests, run_state_tests, run_transaction_tests, run_vm_tests, LeafResult, Outcome};
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -44,6 +44,9 @@ fn main() {
     }
     if suite == "difficulty" || suite == "all" {
         results.extend(run_difficulty_tests(&tests.join("BasicTests"), threads, filter.as_ref()));
+    }
+    if suite == "blockchain" || suite == "all" {
+        results.extend(run_blockchain_tests(&tests.join("BlockchainTests"), threads, filter.as_ref()));
     }
     if suite == "transaction" || suite == "all" {
         results.extend(run_transaction_tests(&tests.join("TransactionTests"), threads, filter.as_ref()));

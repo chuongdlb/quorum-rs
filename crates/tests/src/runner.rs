@@ -441,3 +441,125 @@ pub fn run_difficulty_tests(dir: &Path, threads: usize, filter: Option<&regex::R
         test.run(&cfg)
     })
 }
+
+fn blockchain_matcher() -> TestMatcher {
+    let mut bt = TestMatcher::new();
+    // General state tests are 'exported' as blockchain tests, but we can run them natively.
+    // For speedier CI-runs, the line below can be uncommented, so those are skipped.
+    // For now, in hardfork-times (Berlin), we run the tests both as StateTests and
+    // as blockchain tests, since the latter also covers things like receipt root
+    bt.skip_load(r"^GeneralStateTests/");
+
+    // Skip random failures due to selfish mining test
+    bt.skip_load(r".*bcForgedTest/bcForkUncle\.json");
+
+    // Slow tests
+    bt.slow(r".*bcExploitTest/DelegateCallSpam.json");
+    bt.slow(r".*bcExploitTest/ShanghaiLove.json");
+    bt.slow(r".*bcExploitTest/SuicideIssue.json");
+    bt.slow(r".*/bcForkStressTest/");
+    bt.slow(r".*/bcGasPricerTest/RPC_API_Test.json");
+    bt.slow(r".*/bcWalletTest/");
+
+    // Very slow test
+    bt.skip_load(r".*/stTimeConsuming/.*");
+
+    // test takes a lot for time and goes easily OOM because of sha3 calculation on a huge range,
+    // using 4.6 TGas
+    bt.skip_load(r".*randomStatetest94.json.*");
+
+    // Quorum - uncles are not in scope for quorum
+    bt.skip_load(r".*bcUncleSpecialTests/futureUncleTimestampDifficultyDrop4\.json");
+    bt.skip_load(r".*bcUncleSpecialTests/futureUncleTimestampDifficultyDrop3\.json");
+    bt.skip_load(r".*bcUncleSpecialTests/futureUncleTimestampDifficultyDrop2\.json");
+    bt.skip_load(r".*bcUncleSpecialTests/futureUncleTimestampDifficultyDrop\.json");
+    bt
+}
+
+/// `TestBlockchain`: every test case runs in the `/trie` and the `/snap` (snapshot tree)
+/// configurations; the leaf id is the test case (the two configurations only feed
+/// `checkFailure`, as in Go).
+pub fn run_blockchain_tests(dir: &Path, threads: usize, filter: Option<&regex::Regex>) -> Vec<LeafResult> {
+    let tm = Arc::new(blockchain_matcher());
+    let mut names = UniqueNames::new();
+    let mut jobs = Vec::new();
+    let files = match tm.walk(dir) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("can't find test files in {}: {e}", dir.display());
+            return Vec::new();
+        }
+    };
+    for (name, path) in files {
+        let uname = names.unique(&name);
+        if let Some(f) = filter {
+            if !f.is_match(&format!("TestBlockchain/{uname}")) {
+                continue;
+            }
+        }
+        jobs.push(Job { name: uname, pattern_name: name, path });
+    }
+    let tm2 = tm.clone();
+    run_parallel(jobs, threads, move |job| run_blockchain_file(&tm2, job))
+}
+
+fn run_blockchain_file(tm: &TestMatcher, job: &Job) -> Vec<LeafResult> {
+    use crate::block_test_util::BlockTest;
+    let file_id = format!("TestBlockchain/{}", job.name);
+    let (reason, _) = tm.find_skip(&job.pattern_name);
+    if !reason.is_empty() {
+        return vec![leaf(file_id, Outcome::Skip, reason)];
+    }
+    if !tm.whitelisted(&job.pattern_name) {
+        return vec![leaf(file_id, Outcome::Skip, "Skipped by whitelist")];
+    }
+    let m = match read_json(&job.path) {
+        Ok(m) => m,
+        Err(e) => return vec![leaf(file_id, Outcome::Fail, e)],
+    };
+    let mut keys: Vec<&String> = m.keys().collect();
+    keys.sort();
+    let single = keys.len() == 1;
+    let mut out = Vec::new();
+    let mut key_names = UniqueNames::new();
+    for key in keys {
+        let (id, pattern_name) = if single {
+            (file_id.clone(), job.pattern_name.clone())
+        } else {
+            let k = key_names.unique(key);
+            let pn = format!("{}/{}", job.pattern_name, key);
+            let (r, _) = tm.find_skip(&pn);
+            if !r.is_empty() {
+                out.push(leaf(format!("{file_id}/{k}"), Outcome::Skip, r));
+                continue;
+            }
+            (format!("{file_id}/{k}"), pn)
+        };
+        let test = match BlockTest::from_value(&m[key]) {
+            Ok(t) => t,
+            Err(e) => {
+                out.push(leaf(id, Outcome::Fail, e));
+                continue;
+            }
+        };
+        let mut failed: Option<String> = None;
+        for (snap, suffix) in [(false, "trie"), (true, "snap")] {
+            let res = catch_unwind(AssertUnwindSafe(|| test.run(snap)));
+            let err = match res {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => Some(e),
+                Err(p) => Some(panic_text(p)),
+            };
+            if let Err(e) = tm.check_failure(&format!("{pattern_name}/{suffix}"), err) {
+                if failed.is_none() {
+                    failed = Some(format!("test with{} snapshotter failed: {e}", if snap { "" } else { "out" }));
+                }
+            }
+        }
+        match failed {
+            None => out.push(leaf(id, Outcome::Pass, "")),
+            Some(e) => out.push(leaf(id, Outcome::Fail, e)),
+        }
+    }
+    out
+}
