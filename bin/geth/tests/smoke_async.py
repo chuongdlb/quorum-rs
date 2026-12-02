@@ -1,5 +1,5 @@
 """eth_sendTransactionAsync with a callbackUrl, Go and Rust side by side on copies of D2: with a
-numeric id, with a string id, as a notification (no id), and a failing one. Usage: smoke_async.py <dir
+numeric id, with a string id, as a notification (no id), with an explicit "id":null, and a failing one. Usage: smoke_async.py <dir
 containing the Rust geth>. Prints a JSON line {"bodies": {...}, "diffs": [...]}. The callback bodies
 (including the transaction hash, which is deterministic) must be byte-identical."""
 import sys, json, os, shutil, threading, http.server, http.client, tempfile, time
@@ -35,9 +35,10 @@ def run(geth, tag):
             r = c.getresponse(); return r.status, r.read().decode()
         base = {"from": frm, "to": to, "value": "0x1", "gas": "0x5208", "gasPrice": "0x0"}
         resp = []
-        for i, (rid, nonce) in enumerate([(7, 0), ("abc", 1), (None, 2)]):
+        for i, (rid, nonce) in enumerate([(7, 0), ("abc", 1), (None, 2), ("NULL", 3)]):
             req = {"jsonrpc": "2.0", "method": "eth_sendTransactionAsync", "params": [{**base, "callbackUrl": cb, "nonce": hex(int(check.call(n.http, "eth_getTransactionCount", [frm, "pending"], "/")["result"], 16) + 0)}]}
-            if rid is not None: req["id"] = rid
+            if rid == "NULL": req["id"] = None  # explicit "id":null
+            elif rid is not None: req["id"] = rid
             resp.append(post(req))
             deadline = time.time() + 20
             while len(got) < i + 1 and time.time() < deadline: time.sleep(0.05)
@@ -45,7 +46,7 @@ def run(geth, tag):
         req = {"jsonrpc": "2.0", "id": 9, "method": "eth_sendTransactionAsync", "params": [{**base, "from": "0x" + "11" * 20, "callbackUrl": cb}]}
         resp.append(post(req))
         deadline = time.time() + 20
-        while len(got) < 4 and time.time() < deadline: time.sleep(0.05)
+        while len(got) < 5 and time.time() < deadline: time.sleep(0.05)
     finally:
         n.stop(); srv.shutdown()
     return {"responses": resp, "callbacks": got}
