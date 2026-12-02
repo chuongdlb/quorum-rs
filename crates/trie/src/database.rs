@@ -284,13 +284,11 @@ impl Database {
             flush_prev: g.newest,
             flush_next: NIL,
         };
-        let mut kids: Vec<Hash> = Vec::new();
-        gather_children(&entry.blob, &mut |h| kids.push(h));
-        for child in kids {
+        gather_children(&entry.blob, &mut |child| {
             if let Some(c) = g.dirties.get_mut(&child) {
                 c.parents = c.parents.wrapping_add(1);
             }
-        }
+        });
         let esize = entry.size;
         let idx = g.dirties.insert_idx(hash, entry);
         // Update the flush-list endpoints
@@ -454,7 +452,7 @@ impl Database {
         }
         let mut g = self.inner.write().unwrap();
         let (nodes, storage, start) = (g.dirties.len(), g.dirties_size, Instant::now());
-        Self::dereference_inner(&mut g, root, Hash::ZERO);
+        Self::dereference_inner(&mut g, root, Hash::ZERO, None);
 
         g.gcnodes += (nodes - g.dirties.len()) as u64;
         g.gcsize += storage - g.dirties_size;
@@ -462,10 +460,15 @@ impl Database {
     }
 
     /// Go `dereference`: private locked version of Dereference.
-    fn dereference_inner(g: &mut Inner, child: Hash, parent: Hash) {
+    ///
+    /// `parent_idx` is the slot of `parent` when the caller already has it (the recursion does).
+    fn dereference_inner(g: &mut Inner, child: Hash, parent: Hash, parent_idx: Option<u32>) {
         // Dereference the parent-child
         {
-            let node = g.dirties.get_mut(&parent).expect("dereference: parent node missing");
+            let node = match parent_idx {
+                Some(i) => g.dirties.at_mut(i),
+                None => g.dirties.get_mut(&parent).expect("dereference: parent node missing"),
+            };
             if let Some(children) = node.children.as_mut() {
                 if let Some(c) = children.get_mut(&child) {
                     if *c > 0 {
@@ -494,7 +497,7 @@ impl Database {
             // Dereference all children and delete the node
             let kids = g.dirties.at(cidx).children_list();
             for hash in kids {
-                Self::dereference_inner(g, hash, child);
+                Self::dereference_inner(g, hash, child, Some(cidx));
             }
             let node = g.dirties.remove_at(cidx);
             g.dirties_size -= (HASH_LENGTH + node.size as usize) as f64;
