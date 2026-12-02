@@ -4,7 +4,7 @@
 // seal is valid, and writes blocks 1..N. A replay that validates the field rejects block N; a replay
 // that skips the check accepts it.
 //
-// Usage: tamper -in chain.rlp -key nodekey-0 -block N -field root|receipts|bloom|gasused|txhash -out bad.rlp
+// Usage: tamper -in chain.rlp -key nodekey-0 -block N -field root|receipts|bloom|gasused|txhash|signer -out bad.rlp
 package main
 
 import (
@@ -75,6 +75,8 @@ func main() {
 			h.GasUsed++
 		case "txhash":
 			h.TxHash[31] ^= 1
+		case "signer":
+			// no field change: only the seal, made with -key (a key that is not a signer)
 		default:
 			log.Fatalf("unknown field %q", *field)
 		}

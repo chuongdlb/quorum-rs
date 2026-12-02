@@ -9,7 +9,7 @@ Usage:
               the other the candidate; the row is run once and again with --a/--b swapped.
               ADAPTER defaults to adapters/go.py.
   ROW         I-CLIQUE I-IBFT I-QBFT I-QBFT-CONTRACT I-RAFT I-SYNC-FULL I-SYNC-SNAP I-PRIV I-MPS
-              I-QLIGHT
+              I-QLIGHT; I-GUARD (--a = the broken peer, --b = the implementation under test)
   --control   harness controls only: clique2-guard (only side A may seal: the sealed-blocks
               guard must fail), same-side-peer (sync row with a same-side peer: the peer-set
               guard must fail).
@@ -236,7 +236,14 @@ def consensus_row(row, spec):
         t.join()
     row.event("load-sent", sent=stats["sent"], errors=len(stats["errors"]))
     row.check("load-sent-without-errors", not stats["errors"], stats["errors"][:5])
-    wait_mined(row, [n for n in members if n.alive()], txs)
+    try:
+        wait_mined(row, [n for n in members if n.alive()], txs)
+    except HarnessFail as e:
+        # record where the nodes part ways (a broken peer forks or stalls the network)
+        row.check("load-txs-mined", False, str(e)[:1500])
+        target = min(n.head() for n in members if n.alive())
+        compare_and_attribute(row, [n for n in members if n.alive()], eng, target, a.min_sealed)
+        return
     # late joiners: a fresh node of each side that syncs only from the other side's nodes
     joiners = []
     if not a.no_joiners:
@@ -759,6 +766,49 @@ def qlight_row(row):
               {"heights": target + 1} if first is None else {"height": first, "server": ra[first], "client": rb[first]})
 
 
+def guard_row(row):
+    """CRITERIA §5.3 broken-peer guard, with a referee. Side A must be the broken peer (e.g. the
+    ADD-gas mutant), side B the implementation under test. A is the only clique signer of a
+    fresh chain and seals W5 load, so its blocks that execute ADD carry state roots that a correct
+    node does not compute. A fresh B node and a fresh Go referee then full-sync from A alone.
+    A correct B stops where the referee stops (the parent of the first bad block); one that
+    accepts blocks without validating runs on to A's head. PASS iff:
+    - the referee stops below A's head (the guard is live), and
+    - B's head hash equals the referee's head hash."""
+    a = row.args
+    gen = "genesis-clique1-w4.json"
+    bad = row.node("A", 0, gen, "clique", validator=True, name="brokenA")
+    bad.init()
+    bad.start()
+    txs = [json.loads(l) for l in open(os.path.join(lib.INPUTS, "txs-w5.jsonl"))][:1200]
+    threads, stats = send_load(row, [bad], txs, min(a.duration, 60))
+    for t in threads:
+        t.join()
+    wait_mined(row, [bad], txs)
+    head_bad = bad.head()
+    row.event("broken-peer-sealed", head=head_bad)
+    ref_impl = lib.Impl("R", lib.GO_GETH, os.path.join(lib.HERE, "adapters", "go.py"))
+    ref_impl.name = "go-referee"
+    row.impls["R"] = ref_impl
+    cand = row.node("B", 1, gen, "clique", validator=False, name="candB")
+    ref = row.node("R", 2, gen, "clique", validator=False, name="refereeR")
+    for n in (cand, ref):
+        n.s.static_peers = [bad.enode()]
+        n.init()
+        n.start()
+    # both followers stop moving: at the parent of the first bad block, or at A's head
+    try:
+        lib.wait_heads([cand, ref], head_bad, timeout=600, stall=60)
+    except HarnessFail:
+        pass
+    hc, hr = cand.head(), ref.head()
+    bc = cand.rpc().call("eth_getBlockByNumber", hex(hc), False)
+    br = ref.rpc().call("eth_getBlockByNumber", hex(hr), False)
+    row.check("referee-rejects-broken-peer(guard is live)", hr < head_bad, {"broken_head": head_bad, "referee_head": hr})
+    row.check("candidate-stops-where-go-stops", hc == hr and bc["hash"] == br["hash"],
+              {"candidate": [hc, bc["hash"]], "referee": [hr, br["hash"]], "broken_head": head_bad})
+
+
 # ---------------------------------------------------------------- main
 
 def _interrupt(signum, frame):
@@ -813,6 +863,8 @@ def main():
             priv_row(row, mps=True)
         elif a.row == "I-QLIGHT":
             qlight_row(row)
+        elif a.row == "I-GUARD":
+            guard_row(row)
         else:
             raise SystemExit(f"unknown row {a.row}")
     except HarnessFail as e:
@@ -824,7 +876,12 @@ def main():
     finally:
         lib.cleanup()
     verdict = "PASS" if row.checks and all(c["pass"] for c in row.checks.values()) else "FAIL"
+    import hashlib
+    hsrc = hashlib.sha256()
+    for f in ("run.py", "lib.py", "ptm_multi.py"):
+        hsrc.update(open(os.path.join(lib.HERE, f), "rb").read())
     doc = {"row": a.row, "control": a.control, "verdict": verdict, "duration_param": a.duration,
+           "harness_sha256": hsrc.hexdigest(),
            "min_sealed": a.min_sealed, "runtime_s": round(time.time() - row.t0, 1),
            "impls": {s: dict(i.describe(), name=i.name) for s, i in impls.items()},
            "checks": row.checks, "events": row.events, "workdir": a.workdir,
