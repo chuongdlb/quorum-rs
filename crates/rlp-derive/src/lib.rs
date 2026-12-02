@@ -66,6 +66,14 @@ fn generic_arg<'a>(ty: &'a Type, outer: &str) -> Option<&'a Type> {
     None
 }
 
+/// Strips `Box<..>` wrappers: a Go pointer's nil kind is the nil kind of its pointee.
+fn peel_box(mut ty: &Type) -> &Type {
+    while let Some(inner) = generic_arg(ty, "Box") {
+        ty = inner;
+    }
+    ty
+}
+
 fn is_u8(ty: &Type) -> bool {
     matches!(ty, Type::Path(p) if p.qself.is_none() && p.path.is_ident("u8"))
 }
@@ -169,7 +177,7 @@ fn go_name(input: &DeriveInput) -> Result<Option<LitStr>, Error> {
 }
 
 fn nil_kind_expr(f: &FieldInfo<'_>, encode: bool) -> TokenStream2 {
-    let inner = f.opt_inner.expect("checked");
+    let inner = peel_box(f.opt_inner.expect("checked"));
     match f.nil {
         NilTag::String => quote!(::quorum_rlp::Kind::String),
         NilTag::List => quote!(::quorum_rlp::Kind::List),
@@ -215,6 +223,10 @@ fn expand_encodable(input: &DeriveInput) -> Result<TokenStream2, Error> {
             if f.nil != NilTag::None {
                 let k = nil_kind_expr(f, true);
                 quote!(::quorum_rlp::append_option(__o, #v, #k);)
+            } else if let (None, Some(_), false) = (f.vec_elem, f.opt_inner, f.optional) {
+                // Untagged Go pointer field: nil is the empty value of the pointee's kind.
+                let k = nil_kind_expr(f, true);
+                quote!(::quorum_rlp::append_option(__o, #v, #k);)
             } else if f.tail {
                 // Go makeSliceWriter with the tail tag: elements are written inline, no list header.
                 quote!(for __x in (#v).iter() { ::quorum_rlp::Encodable::rlp_append(__x, __o); })
@@ -222,7 +234,7 @@ fn expand_encodable(input: &DeriveInput) -> Result<TokenStream2, Error> {
                 quote!(::quorum_rlp::encode_slice(__o, #v);)
             } else if f.optional && f.opt_inner.is_some() {
                 // Option<T> optional without nil tag: a non-trailing None is the empty value.
-                let inner = f.opt_inner.unwrap();
+                let inner = peel_box(f.opt_inner.unwrap());
                 quote!(match #v {
                     Some(__x) => ::quorum_rlp::Encodable::rlp_append(__x, __o),
                     None => ::quorum_rlp::append_nil(__o, <#inner as ::quorum_rlp::Encodable>::rlp_nil_kind()),

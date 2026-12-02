@@ -753,13 +753,9 @@ impl<T: Encodable + ?Sized> Encodable for &T {
     }
 }
 
-impl<T: Encodable> Encodable for Box<T> {
+impl<T: Encodable + ?Sized> Encodable for Box<T> {
     fn rlp_append(&self, out: &mut Vec<u8>) {
         (**self).rlp_append(out)
-    }
-    /// A Go pointer's nil kind is the nil kind of the pointee.
-    fn rlp_nil_kind() -> Kind {
-        T::rlp_nil_kind()
     }
 }
 
@@ -872,7 +868,17 @@ impl Encodable for EncryptedPayloadHashes {
 /// (duplicates collapse).
 impl Decodable for EncryptedPayloadHashes {
     fn rlp_decode(buf: &mut &[u8]) -> Result<Self> {
-        Ok(decode_vec::<EncryptedPayloadHash>(buf)?.into_iter().collect())
+        // Go's inner `stream.Decode(&[]EncryptedPayloadHash)` appends the target type to errors
+        // that already carry a context.
+        let v = decode_vec::<EncryptedPayloadHash>(buf).map_err(|mut e| {
+            if let Error::Decode(d) = &mut e {
+                if !d.ctx.is_empty() {
+                    d.ctx.push("([]common.EncryptedPayloadHash)".to_string());
+                }
+            }
+            e
+        })?;
+        Ok(v.into_iter().collect())
     }
     fn rlp_type_name() -> Cow<'static, str> {
         Cow::Borrowed("common.EncryptedPayloadHashes")

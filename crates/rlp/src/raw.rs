@@ -215,3 +215,40 @@ pub fn append_uint64(b: &mut Vec<u8>, i: u64) {
         b.extend_from_slice(&i.to_be_bytes()[8 - n..]);
     }
 }
+
+#[cfg(test)]
+mod read_size_tests {
+    use super::*;
+
+    /// Go `TestReadSize`.
+    #[test]
+    fn read_size_vectors() {
+        let h = |s: &str| hex::decode(s).unwrap();
+        let cases: [(&str, usize, std::result::Result<u64, Error>); 21] = [
+            ("", 1, Err(Error::UnexpectedEof)),
+            ("FF", 2, Err(Error::UnexpectedEof)),
+            ("00", 1, Err(Error::CanonSize)),
+            ("36", 1, Err(Error::CanonSize)),
+            ("37", 1, Err(Error::CanonSize)),
+            ("38", 1, Ok(0x38)),
+            ("FF", 1, Ok(0xFF)),
+            ("FFFF", 2, Ok(0xFFFF)),
+            ("FFFFFF", 3, Ok(0xFFFFFF)),
+            ("FFFFFFFF", 4, Ok(0xFFFFFFFF)),
+            ("FFFFFFFFFF", 5, Ok(0xFFFFFFFFFF)),
+            ("FFFFFFFFFFFF", 6, Ok(0xFFFFFFFFFFFF)),
+            ("FFFFFFFFFFFFFF", 7, Ok(0xFFFFFFFFFFFFFF)),
+            ("FFFFFFFFFFFFFFFF", 8, Ok(0xFFFFFFFFFFFFFFFF)),
+            ("0102", 2, Ok(0x0102)),
+            ("010203", 3, Ok(0x010203)),
+            ("01020304", 4, Ok(0x01020304)),
+            ("0102030405", 5, Ok(0x0102030405)),
+            ("010203040506", 6, Ok(0x010203040506)),
+            ("01020304050607", 7, Ok(0x01020304050607)),
+            ("0102030405060708", 8, Ok(0x0102030405060708)),
+        ];
+        for (input, slen, want) in cases {
+            assert_eq!(read_size(&h(input), slen), want, "readSize({input}, {slen})");
+        }
+    }
+}

@@ -203,3 +203,26 @@ fn encrypted_payload_hashes_rlp() {
     assert_eq!(back, set);
     assert_eq!(encode(&EncryptedPayloadHashes::new()), [0xc0]);
 }
+
+/// Vectors produced by Go's `rlp` for `common.EncryptedPayloadHashes` (one-element sets are
+/// deterministic; the order of larger sets is Go map order).
+#[test]
+fn encrypted_payload_hashes_go_vectors() {
+    use quorum_common::{EncryptedPayloadHash, EncryptedPayloadHashes};
+    let one: EncryptedPayloadHashes = [EncryptedPayloadHash::from_slice(&[1, 2, 3])].into_iter().collect();
+    let want = format!("f842b840{}010203", "00".repeat(61));
+    assert_eq!(hex::encode(encode(&one)), want);
+    assert_eq!(decode::<EncryptedPayloadHashes>(&hex::decode(&want).unwrap()).unwrap(), one);
+    assert_eq!(encode(&EncryptedPayloadHashes::new()), [0xc0]);
+    // two identical elements decode to a one-element set
+    let dup = format!("f884b840{}b840{}", "00".repeat(64), "00".repeat(64));
+    assert_eq!(decode::<EncryptedPayloadHashes>(&hex::decode(dup).unwrap()).unwrap().len(), 1);
+    assert_eq!(
+        decode::<EncryptedPayloadHashes>(&[0xc1, 0x01]).unwrap_err().to_string(),
+        "rlp: input string too short for common.EncryptedPayloadHash, decoding into (common.EncryptedPayloadHashes)([]common.EncryptedPayloadHash)[0]"
+    );
+    assert_eq!(
+        decode::<EncryptedPayloadHashes>(&[0x01]).unwrap_err().to_string(),
+        "rlp: expected input list for []common.EncryptedPayloadHash"
+    );
+}

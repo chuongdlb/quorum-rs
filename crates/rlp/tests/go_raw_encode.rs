@@ -194,6 +194,19 @@ fn enc_ok<T: Encodable + ?Sized>(v: &T, want: &str) {
     let mut w = Vec::new();
     encode_to_writer(&mut w, v).unwrap();
     assert_eq!(w, unhex(want));
+    // TestEncodeToReaderPiecewise: read the output three bytes at a time
+    let (size, mut r) = encode_to_reader(v);
+    let mut output = vec![0u8; size];
+    let mut start = 0;
+    while start < size {
+        let end = (start + 3).min(size);
+        let n = std::io::Read::read(&mut r, &mut output[start..end]).unwrap();
+        if n == 0 {
+            break;
+        }
+        start += n;
+    }
+    assert_eq!(output, unhex(want));
 }
 
 #[test]

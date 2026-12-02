@@ -1,5 +1,6 @@
-//! Ports of rlp/decode_test.go vectors that do not need Go reflection (struct vectors live
-//! in crates/rlp-derive/tests, which use the derive macros).
+//! Ports of rlp/decode_test.go vectors that do not need Go reflection (the struct vectors,
+//! which use the derive macros, are in tests/go_struct.rs). Every vector is also run through a
+//! non-byte reader (Go `TestDecodeWithNonByteReader`).
 
 use num_bigint::BigUint;
 use quorum_common::U256;
@@ -11,7 +12,21 @@ fn unhex(s: &str) -> Vec<u8> {
     hex::decode(s.replace(' ', "")).unwrap()
 }
 
+/// Go `plainReader` (TestDecodeWithNonByteReader): a reader that is not a byte slice.
+struct PlainReader(Vec<u8>, usize);
+impl std::io::Read for PlainReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = buf.len().min(self.0.len() - self.1);
+        buf[..n].copy_from_slice(&self.0[self.1..self.1 + n]);
+        self.1 += n;
+        Ok(n)
+    }
+}
+
 fn ok<T: Decodable + PartialEq + Debug>(input: &str, want: T) {
+    let mut p = Stream::new(PlainReader(unhex(input), 0), 0);
+    let got = p.decode::<T>();
+    assert_eq!(got.as_ref().ok(), Some(&want), "plain reader: input {input}: {got:?}");
     let got = decode::<T>(&unhex(input));
     assert_eq!(got.as_ref().ok(), Some(&want), "input {input} into {}: {got:?}", T::rlp_type_name());
     // Same result through a Stream (Go TestDecodeWithByteReader / TestDecodeStreamReset).
@@ -22,6 +37,12 @@ fn ok<T: Decodable + PartialEq + Debug>(input: &str, want: T) {
 
 fn err<T: Decodable + Debug>(input: &str, want: &str) {
     let b = unhex(input);
+    // plain (non-byte) reader: Go TestDecodeWithNonByteReader runs the same vectors
+    if let Err(e) = Stream::new(PlainReader(b.clone(), 0), 0).decode::<T>() {
+        assert_eq!(e.to_string(), want, "plain reader: input {input}");
+    } else {
+        panic!("plain reader: input {input}: expected error {want:?}");
+    }
     let got = decode::<T>(&b);
     match &got {
         Err(e) => assert_eq!(e.to_string(), want, "input {input} into {}", T::rlp_type_name()),

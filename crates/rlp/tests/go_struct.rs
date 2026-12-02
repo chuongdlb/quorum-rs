@@ -349,3 +349,18 @@ fn example_encoder() {
     assert_eq!(encode(&None::<MyCoolType>), unhex("C0"));
     assert_eq!(encode(&Some(MyCoolType { _name: "foobar".into(), a: 5, b: 6 })), unhex("C20506"));
 }
+
+// ExampleDecode
+#[test]
+fn example_decode() {
+    #[derive(Debug, Default, PartialEq, RlpDecodable)]
+    struct Example {
+        a: usize,
+        b: usize,
+        string: String,
+    }
+    assert_eq!(
+        decode::<Example>(&unhex("C90A1486666F6F626172")).unwrap(),
+        Example { a: 0xa, b: 0x14, string: "foobar".into() }
+    );
+}
