@@ -135,6 +135,16 @@ impl HttpServer {
         Ok(())
     }
 
+    /// Go `httpServer.port`.
+    pub fn port(&self) -> u16 {
+        self.state.lock().unwrap().port
+    }
+
+    /// Go `wsConfig.prefix`.
+    pub fn ws_prefix(&self) -> String {
+        self.ws_config.lock().unwrap().prefix.clone()
+    }
+
     /// Go `listenAddr`.
     pub fn listen_addr(&self) -> String {
         let st = self.state.lock().unwrap();

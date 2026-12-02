@@ -1874,12 +1874,20 @@ dependencies = [
 name = "quorum-core"
 version = "24.4.1"
 dependencies = [
+ "getrandom 0.2.17",
  "hex",
+ "libc",
+ "log",
  "quorum-common",
+ "quorum-consensus",
  "quorum-crypto",
  "quorum-ethdb",
+ "quorum-multitenancy",
  "quorum-params",
+ "quorum-private",
  "quorum-rlp",
+ "quorum-rpc",
+ "quorum-snapshot",
  "quorum-state",
  "quorum-trie",
  "quorum-types",
@@ -1948,6 +1956,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "quorum-istanbul"
+version = "24.4.1"
+dependencies = [
+ "hex",
+ "log",
+ "quorum-common",
+ "quorum-consensus",
+ "quorum-crypto",
+ "quorum-ethdb",
+ "quorum-params",
+ "quorum-rlp",
+ "quorum-rpc",
+ "quorum-state",
+ "quorum-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "quorum-log"
+version = "24.4.1"
+dependencies = [
+ "libc",
+ "log",
+ "serde_json",
+]
+
+[[package]]
 name = "quorum-multitenancy"
 version = "24.4.1"
 dependencies = [
@@ -1957,6 +1993,29 @@ dependencies = [
  "quorum-types",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "quorum-node"
+version = "24.4.1"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "hex",
+ "libc",
+ "log",
+ "quorum-accounts",
+ "quorum-common",
+ "quorum-crypto",
+ "quorum-ethdb",
+ "quorum-multitenancy",
+ "quorum-p2p",
+ "quorum-rpc",
+ "quorum-types",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
 ]
 
 [[package]]
@@ -1972,6 +2031,7 @@ dependencies = [
  "quorum-common",
  "quorum-crypto",
  "quorum-ethdb",
+ "quorum-log",
  "quorum-rlp",
  "rustls",
  "rustls-pemfile",

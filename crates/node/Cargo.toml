@@ -1,0 +1,33 @@
+[package]
+name = "quorum-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Port of GoQuorum node/: the service container (config, lifecycle, RPC endpoints, admin/web3 APIs)"
+
+[features]
+default = []
+# USB hardware wallets (hidapi); Go: Config.USB
+usb = ["quorum-accounts/hid"]
+
+[dependencies]
+quorum-common.workspace = true
+quorum-crypto = { path = "../crypto" }
+quorum-ethdb = { path = "../ethdb" }
+quorum-p2p = { path = "../p2p" }
+quorum-rpc = { path = "../rpc" }
+quorum-accounts = { path = "../accounts" }
+quorum-types = { path = "../types" }
+quorum-multitenancy = { path = "../multitenancy" }
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+log = "0.4"
+libc = "0.2"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "sync", "io-util", "macros"] }
+async-trait = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["std", "alloc"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs"] }
