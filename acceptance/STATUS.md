@@ -175,6 +175,7 @@ results in `compat/candidate/<build>/`):
 | 2026-12-02 | `bc30e6f` | 0 / 11 | `admin_nodeInfo.protocols` = `[]` (Go: eth, snap[, istanbul]); the only differing answer in B, B′ and D on 10 datadirs, while C (Rust mines ≥10 blocks), D reexec and E pass | missing feature: no p2p subprotocols registered (eth/networking owner) |
 | 2026-12-02 | `bc30e6f` | D4 raft | raft_* methods missing, no minting in C | missing feature: raft (raft owner); the node starts anyway with `--raft` ignored (AUDIT-3 H-2) |
 | 2026-12-02 | `109ef9f` (HEAD) | 0 / 11 | unchanged: on the 10 non-raft datadirs the only differing answer is `admin_nodeInfo.protocols` in B, B′ and D; C, D reexec and E pass | missing feature: eth handler not wired into `bin/geth` |
+| 2026-12-02 | `109ef9f` (HEAD), D4 re-run alone | D4 raft | as at `bc30e6f`: no minting in C, raft methods missing | raft not ported; H-2 unchanged |
 
 | Datadir | Ported | Check | Evidence |
 |---|---|---|---|
