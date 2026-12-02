@@ -594,8 +594,10 @@ impl Transaction {
 
     /// IsPrivate: V is 37 or 38 (Quorum).
     pub fn is_private(&self) -> bool {
+        // Go: `v.Uint64() == 37 || v.Uint64() == 38` (`Uint64` keeps the low 64 bits)
         let (v, _, _) = self.raw_signature_values();
-        v == U256::from(37u64) || v == U256::from(38u64)
+        let v = v.as_limbs()[0];
+        v == 37 || v == 38
     }
 
     /// Indicates that a transaction is private, but doesn't necessarily set the correct v
