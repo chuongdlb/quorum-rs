@@ -753,9 +753,13 @@ impl<T: Encodable + ?Sized> Encodable for &T {
     }
 }
 
-impl<T: Encodable + ?Sized> Encodable for Box<T> {
+impl<T: Encodable> Encodable for Box<T> {
     fn rlp_append(&self, out: &mut Vec<u8>) {
         (**self).rlp_append(out)
+    }
+    /// A Go pointer's nil kind is the nil kind of the pointee.
+    fn rlp_nil_kind() -> Kind {
+        T::rlp_nil_kind()
     }
 }
 
@@ -766,6 +770,34 @@ impl<T: Decodable> Decodable for Box<T> {
     }
     fn rlp_type_name() -> Cow<'static, str> {
         Cow::Owned(format!("*{}", T::rlp_type_name()))
+    }
+    fn rlp_nil_kind() -> Kind {
+        T::rlp_nil_kind()
+    }
+}
+
+/// A Go pointer (`*T`) encoded without a struct tag: nil is the empty value of `T`'s default
+/// nil kind (Go `makePtrWriter`), otherwise the pointee is encoded.
+impl<T: Encodable> Encodable for Option<T> {
+    fn rlp_append(&self, out: &mut Vec<u8>) {
+        append_option(out, self, T::rlp_nil_kind())
+    }
+    fn rlp_nil_kind() -> Kind {
+        T::rlp_nil_kind()
+    }
+}
+
+/// A Go pointer (`*T`) decoded without a struct tag: the pointee is always decoded, so the
+/// result is `Some` (Go `makePtrDecoder`; use a `nil` struct tag to decode empty values to nil).
+impl<T: Decodable> Decodable for Option<T> {
+    fn rlp_decode(buf: &mut &[u8]) -> Result<Self> {
+        T::rlp_decode(buf).map(Some)
+    }
+    fn rlp_type_name() -> Cow<'static, str> {
+        Cow::Owned(format!("*{}", T::rlp_type_name()))
+    }
+    fn rlp_nil_kind() -> Kind {
+        T::rlp_nil_kind()
     }
 }
 
