@@ -307,3 +307,119 @@ fn qlight_clients_after_server_restart() {
         .unwrap_or_else(|_| panic!("{name}: deadline exceeded"))
     })
 }
+
+struct DenyAll;
+#[async_trait::async_trait]
+impl AuthProvider for DenyAll {
+    async fn initialize(&self) -> Result<(), String> {
+        Ok(())
+    }
+    async fn authorize(&self, _token: &str, _psi: &str) -> Result<(), String> {
+        Err("token rejected".to_string())
+    }
+}
+
+/// Seals `n` blocks on a Rust signer (one transaction each).
+async fn rust_seal(rs: &RustNode, n: u64) {
+    for i in 0..n {
+        let (tx, _) = workload_tx(i);
+        let before = rs.head();
+        for r in rs.txpool.add_remotes(vec![tx.clone()]) {
+            r.expect("Rust pool accepts the transaction");
+        }
+        let start = std::time::Instant::now();
+        while rs.head() <= before {
+            assert!(start.elapsed() < Duration::from_secs(20), "the Rust signer did not seal a block for transaction {i}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+/// A client that connects without a PSI is refused by the server (Go: "client connected without
+/// specifying PSI"), in both directions; the client never receives a block.
+#[test]
+fn client_without_psi_is_refused() {
+    let name = "client_without_psi_is_refused";
+    if skip_without_go_oracle(name) {
+        return;
+    }
+    run_test(async {
+        tokio::time::timeout(Duration::from_secs(DEADLINE - 10), async {
+            // Rust client, Go server
+            let (key_hex, _key, addr) = go_key();
+            let (genesis_file, root) = genesis(&addr);
+            let (go, qport) = start_go_qlight_server(&genesis_file, &root, &key_hex, &addr);
+            go_workload(&go, 5).await;
+            let db = quorum_ethdb::rawdb::new_memory_database();
+            let cache = client_cache(db.clone());
+            let qenode = enode_with_port(&go.enode_url(), qport);
+            let rs = start_rust_qlight_client(&genesis_file, NETWORK, "quorum-rs-qclient", &qenode, "", "", cache, None, Some(db), None).await;
+            let start = std::time::Instant::now();
+            while !go.log().contains("client connected without specifying PSI") {
+                assert!(start.elapsed() < Duration::from_secs(30), "Go did not refuse the client without PSI; {}", tail(&go));
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            assert_eq!(rs.head(), 0, "the refused client received blocks");
+            assert_eq!(rs.handler.peers.len(), 0);
+            rs.stop().await;
+            drop(go);
+
+            // Go client with an empty --qlight.client.psi (its default is "private"), Rust server
+            let rs_key = quorum_crypto::generate_key();
+            let rs_addr = quorum_crypto::pubkey_to_address(&rs_key.public_key());
+            let (genesis2, _r2) = genesis(&rs_addr);
+            let rsrv = start_rust_qlight_server(&genesis2, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(AllowAll), Arc::new(NoPrivateData), None).await;
+            rust_seal(&rsrv, 5).await;
+            let qurl = rsrv.qserver.as_ref().unwrap().self_node().url_v4();
+            let gc = Geth::start_fresh(&genesis2, &["--networkid", &NETWORK.to_string(), "--syncmode", "full", "--qlight.client", "--qlight.client.psi", "", "--qlight.client.serverNode", &qurl, "--qlight.client.serverNodeRPC", "http://127.0.0.1:1"]);
+            gc.set_deadline(Duration::from_secs(DEADLINE - 20));
+            let start = std::time::Instant::now();
+            while !gc.log().contains("subprotocol error") {
+                assert!(start.elapsed() < Duration::from_secs(30), "the Go client was not dropped by the Rust server; {}", tail(&gc));
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            assert_eq!(gc.block_number(), 0, "the refused Go client received blocks");
+            assert_eq!(rsrv.qhandler.as_ref().unwrap().peers.len(), 0);
+            drop(gc);
+            rsrv.stop().await;
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{name}: deadline exceeded"))
+    })
+}
+
+/// A server whose auth provider refuses the token disconnects the client with "invalid auth
+/// error" before registering it.
+#[test]
+fn refused_token_is_disconnected_with_auth_error() {
+    let name = "refused_token_is_disconnected_with_auth_error";
+    if skip_without_go_oracle(name) {
+        return;
+    }
+    run_test(async {
+        tokio::time::timeout(Duration::from_secs(DEADLINE - 10), async {
+            let rs_key = quorum_crypto::generate_key();
+            let rs_addr = quorum_crypto::pubkey_to_address(&rs_key.public_key());
+            let (genesis_file, _root) = genesis(&rs_addr);
+            let rs = start_rust_qlight_server(&genesis_file, NETWORK, "quorum-rs-qserver", rs_key, Arc::new(DenyAll), Arc::new(NoPrivateData), None).await;
+            rust_seal(&rs, 5).await;
+            let qurl = rs.qserver.as_ref().unwrap().self_node().url_v4();
+            let gc = Geth::start_fresh(&genesis_file, &["--networkid", &NETWORK.to_string(), "--syncmode", "full", "--qlight.client", "--qlight.client.psi", "private", "--qlight.client.serverNode", &qurl, "--qlight.client.serverNodeRPC", "http://127.0.0.1:1"]);
+            gc.set_deadline(Duration::from_secs(DEADLINE - 20));
+            let start = std::time::Instant::now();
+            while !gc.log().contains("invalid auth error") {
+                assert!(start.elapsed() < Duration::from_secs(30), "the Go client was not told 'invalid auth error'; {}", tail(&gc));
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            assert_eq!(gc.block_number(), 0);
+            assert_eq!(rs.qhandler.as_ref().unwrap().peers.len(), 0);
+            drop(gc);
+            rs.stop().await;
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{name}: deadline exceeded"))
+    })
+}
