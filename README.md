@@ -79,7 +79,7 @@ of 5 runs, not verdicts; they must be redone on a quiet machine with the accepta
 | `evm statetest`, 181 files (W1) | 0.35 | 0.05 for the largest process (48 MB vs about 1 GB) | both met on these raw numbers |
 | `evm run`, CPU loop (W2a) | 0.39–0.49 | 0.01 | borderline on CPU |
 | `evm run`, 256 MiB memory program (W2b) | 0.40–0.52 | 0.27–0.32 | borderline on CPU |
-| Block import, 3,000 clique blocks with 12,003 transactions, seals verified on both sides (W4) | 0.52 by retired instructions (19.4 G vs 37.3 G; was 0.59 two rounds earlier) | 0.52–0.57 peak RSS (181–195 MiB vs 345 MiB) | not met on either; remaining cost is mostly allocator, trie cache lookups and LevelDB writes |
+| Block import, 3,000 clique blocks with 12,003 transactions, seals verified on both sides (W4; Rust measured with the import benchmark tool, not yet the `geth` binary) | 0.50 by retired instructions (18.8 G vs 37.4 G; was 0.59 three rounds earlier) | 0.42 peak RSS (147 MiB vs 348 MiB) | CPU on the line, memory met on these single runs; an allocator change and a streaming import in `geth` are still to come |
 | Trie, 300k leaves (component) | 0.59 before the latest optimisation round | 0.92 before the latest round | to be re-measured |
 | LevelDB store (component) | 0.78–0.90 | under 0.5 | CPU not met |
 
