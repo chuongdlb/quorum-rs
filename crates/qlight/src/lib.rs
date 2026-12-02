@@ -11,10 +11,16 @@
 //! Not ported (plugin system, out of scope per PORTING.md): the token manager plugin
 //! (`client-security-plugin`, `ReloadPlugin`) of the token holder.
 
+pub mod api;
 pub mod client_cache;
+pub mod config;
 pub mod server;
+pub mod token_holder;
 pub mod types;
-pub use client_cache::*;
-pub use server::*;
 
+pub use api::PrivateQLightApi;
+pub use client_cache::*;
+pub use config::{new_tls_config, TlsConfig, TlsConfigs};
+pub use server::*;
+pub use token_holder::{current_token_of, RunningPeerAuthUpdater, TokenHolder};
 pub use types::*;
