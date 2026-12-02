@@ -521,8 +521,13 @@ class Rehearsal:
 
     def check(self, name, ok, detail=None):
         name = f"{self.phase}/{name}" if getattr(self, "phase", "") else name
-        self.res["checks"][name] = {"pass": bool(ok), "detail": detail}
-        log(f"check {name}: {'PASS' if ok else 'FAIL'} {json.dumps(detail, default=str)[:400] if detail is not None else ''}")
+        # host load next to every check: a FAIL under load is told from a FAIL on a quiet machine
+        try:
+            load = [round(x, 1) for x in os.getloadavg()]
+        except OSError:
+            load = None
+        self.res["checks"][name] = {"pass": bool(ok), "detail": detail, "loadavg": load}
+        log(f"check {name}: {'PASS' if ok else 'FAIL'} load={load} {json.dumps(detail, default=str)[:400] if detail is not None else ''}")
         self.save()
 
     def save(self, name=None):
