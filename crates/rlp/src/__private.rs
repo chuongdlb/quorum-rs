@@ -13,10 +13,13 @@ pub fn field<T>(
     name: &str,
     f: impl FnOnce(&mut &[u8]) -> Result<T>,
 ) -> Result<Option<T>> {
+    if l.payload.is_empty() {
+        return Ok(None);
+    }
     match f(&mut l.payload) {
         Ok(v) => Ok(Some(v)),
-        Err(Error::TooFewElements) => Ok(None),
-        Err(e) => Err(elem_error(e).with_context(|| format!(".{name}"))),
+        // input was left, so the field's own list ran short: a malformed element, not EOL
+        Err(e) => Err(crate::inner_error(e, || "struct field").with_context(|| format!(".{name}"))),
     }
 }
 

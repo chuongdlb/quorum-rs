@@ -155,6 +155,22 @@ pub(crate) fn elem_error(e: Error) -> Error {
     }
 }
 
+/// Error of an element decoder that was called on NON-empty input.
+///
+/// The bare end-of-list sentinel ([`EOL`]) means "the enclosing list is exhausted" only when
+/// it comes from the list being iterated. If an element decoder returns it although input
+/// was left, the element's own list ran short (hand-written struct decoders built on
+/// [`ListDecoder::next`] report it that way). Go's struct decoder turns that into
+/// "too few elements for T", so the element is malformed and the whole decode fails; it must
+/// never be mistaken for the end of the outer list.
+#[cold]
+pub(crate) fn inner_error<S: Into<std::borrow::Cow<'static, str>>>(e: Error, typ: impl FnOnce() -> S) -> Error {
+    match e {
+        Error::TooFewElements => Error::decode_error("too few elements", typ()),
+        e => elem_error(e),
+    }
+}
+
 // ---------------------------------------------------------------- encoding helpers
 
 /// Appends the header for a string (`list == false`) or list payload of `len` bytes.
@@ -366,7 +382,7 @@ impl<'a> ListDecoder<'a> {
         if self.payload.is_empty() {
             return Err(Error::TooFewElements);
         }
-        T::rlp_decode(&mut self.payload).map_err(elem_error)
+        T::rlp_decode(&mut self.payload).map_err(|e| inner_error(e, T::rlp_type_name))
     }
 
     /// Decodes the next struct field of struct `S` (Go `makeStructDecoder` field step):
@@ -384,7 +400,7 @@ impl<'a> ListDecoder<'a> {
         if self.payload.is_empty() {
             Ok(None)
         } else {
-            T::rlp_decode(&mut self.payload).map(Some).map_err(elem_error)
+            T::rlp_decode(&mut self.payload).map(Some).map_err(|e| inner_error(e, T::rlp_type_name))
         }
     }
 
@@ -436,8 +452,7 @@ pub(crate) fn decode_elems<T: Decodable>(payload: &mut &[u8], out: &mut Vec<T>) 
         }
         match T::rlp_decode(payload) {
             Ok(v) => out.push(v),
-            Err(Error::TooFewElements) => return Ok(()),
-            Err(e) => return Err(elem_error(e).with_context(|| format!("[{i}]"))),
+            Err(e) => return Err(inner_error(e, T::rlp_type_name).with_context(|| format!("[{i}]"))),
         }
         i += 1;
     }
@@ -463,8 +478,7 @@ pub fn decode_array<T: Decodable, const N: usize>(buf: &mut &[u8]) -> Result<[T;
         }
         match T::rlp_decode(&mut l.payload) {
             Ok(v) => out.push(v),
-            Err(Error::TooFewElements) => break,
-            Err(e) => return Err(elem_error(e).with_context(|| format!("[{i}]"))),
+            Err(e) => return Err(inner_error(e, T::rlp_type_name).with_context(|| format!("[{i}]"))),
         }
     }
     if out.len() < N {
