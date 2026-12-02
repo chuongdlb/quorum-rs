@@ -16,7 +16,7 @@ impl PrivateStateType {
 }
 
 /// `PrivateStateMetadata`: the metadata of a private state (a Tessera privacy group).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrivateStateMetadata {
     pub id: PrivateStateIdentifier,
     pub name: String,
