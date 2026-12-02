@@ -50,8 +50,8 @@ fn go_key() -> (String, quorum_crypto::PrivateKey, quorum_common::Address) {
     (hex, key, addr)
 }
 
-/// Starts a Go signer that is also a qlight server, returns it with the qlight port.
-fn start_go_qlight_server(genesis_file: &str, root: &std::path::Path, key_hex: &str, addr: &quorum_common::Address) -> (Geth, u16) {
+/// Initializes the datadir of a Go signer; returns the datadir and the password file.
+fn init_go_signer(genesis_file: &str, root: &std::path::Path, key_hex: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let datadir = root.join("go");
     let geth = geth_path();
     let ok = |o: std::process::Output, what: &str| assert!(o.status.success(), "{what}: {}", String::from_utf8_lossy(&o.stderr));
@@ -63,18 +63,28 @@ fn start_go_qlight_server(genesis_file: &str, root: &std::path::Path, key_hex: &
         std::process::Command::new(&geth).env("PRIVATE_CONFIG", "ignore").args(["--datadir", datadir.to_str().unwrap(), "account", "import", "--password", pwfile.to_str().unwrap(), keyfile.to_str().unwrap()]).output().unwrap(),
         "geth account import",
     );
+    (datadir, pwfile)
+}
+
+/// Runs the Go signer as a qlight server on `qport` (plus `extra` flags).
+fn run_go_qlight_server(datadir: &std::path::Path, root: &std::path::Path, pwfile: &std::path::Path, addr: &quorum_common::Address, qport: u16, extra: &[&str]) -> Geth {
     let a = format!("0x{}", addr_hex(addr));
-    let qport = free_tcp_port();
-    let go = Geth::start_on(
-        &datadir,
-        root.to_path_buf(),
-        &[
-            "--networkid", &NETWORK.to_string(), "--syncmode", "full", "--allow-insecure-unlock", "--unlock", &a, "--password", pwfile.to_str().unwrap(), "--mine", "--miner.threads", "1", "--miner.etherbase", &a,
-            "--qlight.server", "--qlight.server.p2p.port", &qport.to_string(),
-        ],
-    );
+    let qp = qport.to_string();
+    let nid = NETWORK.to_string();
+    let mut args: Vec<&str> = vec![
+        "--networkid", &nid, "--syncmode", "full", "--allow-insecure-unlock", "--unlock", &a, "--password", pwfile.to_str().unwrap(), "--mine", "--miner.threads", "1", "--miner.etherbase", &a, "--qlight.server", "--qlight.server.p2p.port", &qp,
+    ];
+    args.extend_from_slice(extra);
+    let go = Geth::start_on(datadir, root.to_path_buf(), &args);
     go.set_deadline(Duration::from_secs(DEADLINE));
-    (go, qport)
+    go
+}
+
+/// Starts a Go signer that is also a qlight server, returns it with the qlight port.
+fn start_go_qlight_server(genesis_file: &str, root: &std::path::Path, key_hex: &str, addr: &quorum_common::Address) -> (Geth, u16) {
+    let (datadir, pwfile) = init_go_signer(genesis_file, root, key_hex);
+    let qport = free_tcp_port();
+    (run_go_qlight_server(&datadir, root, &pwfile, addr, qport, &[]), qport)
 }
 
 fn client_cache(db: Arc<dyn quorum_ethdb::Database>) -> Arc<quorum_qlight::ClientCache> {
@@ -223,6 +233,74 @@ fn go_qlight_client_follows_rust_server() {
             assert!(rs.qhandler.as_ref().unwrap().peers.len() == 1, "the Rust qlight server has one peer");
             println!("Go qlight client followed {target} blocks of a Rust qlight server");
             drop(go);
+            rs.stop().await;
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{name}: deadline exceeded"))
+    })
+}
+
+/// The server restarts (same datadir and qlight port): the Rust client connects again and
+/// follows the chain. Go's own qlight client is run through the same restart for the record.
+#[test]
+fn qlight_clients_after_server_restart() {
+    let name = "qlight_clients_after_server_restart";
+    if skip_without_go_oracle(name) {
+        return;
+    }
+    run_test(async {
+        tokio::time::timeout(Duration::from_secs(DEADLINE + 40), async {
+            let (key_hex, _key, addr) = go_key();
+            let (genesis_file, root) = genesis(&addr);
+            let (datadir, pwfile) = init_go_signer(&genesis_file, &root, &key_hex);
+            let qport = free_tcp_port();
+            let mut go = run_go_qlight_server(&datadir, &root, &pwfile, &addr, qport, &[]);
+            let first = go_workload(&go, 10).await;
+            let qenode = enode_with_port(&go.enode_url(), qport);
+
+            let db = quorum_ethdb::rawdb::new_memory_database();
+            let cache = client_cache(db.clone());
+            let rs = start_rust_qlight_client(&genesis_file, NETWORK, "quorum-rs-qclient", &qenode, "private", "", cache.clone(), Some(cache.clone() as Arc<dyn quorum_qlight::PrivateStateRootHashValidator>), Some(db), None).await;
+            // a Go client of the same server, for the record
+            let go_client = Geth::start_fresh(&genesis_file, &["--networkid", &NETWORK.to_string(), "--syncmode", "full", "--qlight.client", "--qlight.client.psi", "private", "--qlight.client.serverNode", &qenode, "--qlight.client.serverNodeRPC", "http://127.0.0.1:1"]);
+            go_client.set_deadline(Duration::from_secs(DEADLINE + 30));
+            let head = go.block_number();
+            wait_rust_block(&rs, head, Duration::from_secs(60), || tail(&go)).await;
+            wait_go_block(&go_client, head, Duration::from_secs(60)).await;
+
+            // restart the server
+            go.stop_clean();
+            drop(go);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert_eq!(rs.handler.peers.len(), 0, "the Rust client still holds the stopped server's peer");
+            let go = run_go_qlight_server(&datadir, &root, &pwfile, &addr, qport, &[]);
+            let _ = first;
+            for i in 10..14u64 {
+                let (tx, _) = workload_tx(i);
+                let raw = format!("0x{}", hex::encode(quorum_rlp::encode(&*tx)));
+                go.rpc("eth_sendRawTransaction", json!([raw]));
+                wait_receipt(&go, &tx.hash()).await;
+            }
+            let target = go.block_number();
+            assert!(target > head);
+            // static dials are redone after Go's dial history (35 s)
+            wait_rust_block(&rs, target, Duration::from_secs(70), || tail(&go)).await;
+            assert_eq!(rs.hash_at(target), hash_of(&go.rpc("eth_getBlockByNumber", json!([format!("{target:#x}"), false]))["hash"]));
+            println!("Rust qlight client reconnected after the server restart and reached block {target}");
+
+            // what Go's client did over the same restart
+            let go_head = go_client.block_number();
+            let mut caught_up = go_head >= target;
+            let start = std::time::Instant::now();
+            while !caught_up && start.elapsed() < Duration::from_secs(70) {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                caught_up = go_client.block_number() >= target;
+            }
+            println!("Go qlight client after the same restart: head {} of {target}, reconnected: {caught_up}", go_client.block_number());
+            // Known difference: Go's client never unregisters its server peer (`defer h.removePeer`
+            // only disconnects), so with maxPeers 1 it cannot connect again; the pinned oracle
+            // behaves so (observed: stays at block 10), the Rust client does not copy it.
+            assert!(!caught_up, "the Go oracle's qlight client reconnected after a server restart: the documented Go behaviour changed ({})", tail(&go_client));
             rs.stop().await;
         })
         .await
