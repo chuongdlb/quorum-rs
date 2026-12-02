@@ -1,0 +1,52 @@
+reference runs: ['timing-2-6-g1', 'timing-2-6-g2', 'timing-2-6-g3', 'timing-2-6-g4']; blocks compared: 1..14
+jitter bound (largest spread of a block-time delta between Go runs): 3 s
+blocks where the Go runs differ among themselves (n, deltas, (txs, proposer, round) tuples):
+   (1, [105, 106], [(0, 1, 0)])
+   (11, [3], [(6, 0, 0), (7, 0, 0)])
+   (13, [3, 6], [(0, 1, 0), (1, 1, 0)])
+timing-2-6-m1a (rgggg): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-m1b (rgggg): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-m1c (rgggg): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-m2a (rgrgg): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-m2b (rgrgg): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-m2c (rgrgg): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-m3a (grrrr): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-m3b (grrrr): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-m4a (grrrg): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-r1 (rrrrr): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-r2 (rrrrr): blocks 14 compared, INSIDE the Go envelope, agree=True
+timing-2-6-r3 (rrrrr): blocks 14 compared, INSIDE the Go envelope, agree=True
+proposal broadcast relative to the block timestamp, round 0 blocks (min / median / max seconds), and the first
+request relative to the parent timestamp:
+  timing-2-6-g1    ggggg  broadcast 0.000 / 0.002 / 0.087   first request 2.000 / 2.000 / 2.001
+  timing-2-6-g2    ggggg  broadcast 0.000 / 0.010 / 0.041   first request 2.000 / 2.000 / 2.002
+  timing-2-6-g3    ggggg  broadcast 0.000 / 0.005 / 0.087   first request 2.000 / 2.000 / 2.002
+  timing-2-6-g4    ggggg  broadcast 0.000 / 0.009 / 0.076   first request 2.000 / 2.000 / 2.002
+  timing-2-6-m1a   rgggg  broadcast 0.000 / 0.004 / 0.081   first request 2.000 / 2.000 / 2.003
+  timing-2-6-m1b   rgggg  broadcast 0.000 / 0.036 / 0.068   first request 2.000 / 2.000 / 2.008
+  timing-2-6-m1c   rgggg  broadcast 0.000 / 0.017 / 0.055   first request 2.000 / 2.001 / 2.009
+  timing-2-6-m2a   rgrgg  broadcast 0.000 / 0.010 / 0.092   first request 2.000 / 2.003 / 2.007
+  timing-2-6-m2b   rgrgg  broadcast 0.000 / 0.018 / 0.092   first request 2.000 / 2.001 / 2.010
+  timing-2-6-m2c   rgrgg  broadcast 0.001 / 0.013 / 0.099   first request 2.000 / 2.001 / 2.009
+  timing-2-6-m3a   grrrr  broadcast 0.000 / 0.015 / 0.104   first request 2.000 / 2.001 / 2.008
+  timing-2-6-m3b   grrrr  broadcast 0.001 / 0.014 / 0.079   first request 2.000 / 2.002 / 2.008
+  timing-2-6-m4a   grrrg  broadcast 0.001 / 0.013 / 0.094   first request 2.000 / 2.003 / 2.011
+  timing-2-6-r1    rrrrr  broadcast 0.001 / 0.014 / 0.176   first request 2.000 / 2.004 / 2.009
+  timing-2-6-r2    rrrrr  broadcast 0.001 / 0.017 / 0.104   first request 2.000 / 2.009 / 2.012
+  timing-2-6-r3    rrrrr  broadcast 0.001 / 0.014 / 0.124   first request 2.000 / 2.003 / 2.008
+timing-2-6-g1          ggggg blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-g2          ggggg blocks=15 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-g3          ggggg blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-g4          ggggg blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-m1a         rgggg blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-m1b         rgggg blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-m1c         rgggg blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-m2a         rgrgg blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-m2b         rgrgg blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-m2c         rgrgg blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-m3a         grrrr blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-m3b         grrrr blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-m4a         grrrg blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-r1          rrrrr blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-r2          rrrrr blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
+timing-2-6-r3          rrrrr blocks=14 round-changes-after-2=[] future-preprepare={} agree=True
