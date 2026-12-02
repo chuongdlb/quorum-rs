@@ -287,3 +287,66 @@ impl Drop for Bootnode {
         let _ = self.child.wait();
     }
 }
+
+pub const DISCV5PEER: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/foundation/oracle/bin/discv5peer";
+
+/// A running Go discovery v5 node (`oracle/discv5peer`), bound to 127.0.0.1. It prints one JSON
+/// object per line on stdout; `lines` are read lazily with `next_json`.
+pub struct Discv5Peer {
+    child: Child,
+    pub pid: u32,
+    pub enr: String,
+    pub id: String,
+    pub port: u16,
+    rd: BufReader<std::process::ChildStdout>,
+}
+
+impl Discv5Peer {
+    pub fn start(key_hex: Option<&str>, bootnodes: &[String], target: Option<&str>, hold: bool) -> Discv5Peer {
+        let path = std::env::var("QUORUM_DISCV5PEER").unwrap_or_else(|_| DISCV5PEER.to_string());
+        let mut cmd = Command::new(path);
+        if let Some(k) = key_hex {
+            cmd.args(["-key", k]);
+        }
+        if !bootnodes.is_empty() {
+            cmd.args(["-bootnodes", &bootnodes.join(",")]);
+        }
+        if let Some(t) = target {
+            cmd.args(["-target", t]);
+        }
+        if hold {
+            cmd.arg("-hold");
+        }
+        cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+        let mut child = cmd.spawn().expect("cannot start discv5peer");
+        let pid = child.id();
+        let mut rd = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        rd.read_line(&mut line).expect("discv5peer stdout");
+        let v: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("discv5peer first line {line:?}: {e}"));
+        Discv5Peer {
+            child,
+            pid,
+            enr: v["enr"].as_str().unwrap().to_string(),
+            id: v["id"].as_str().unwrap().to_string(),
+            port: v["port"].as_u64().unwrap() as u16,
+            rd,
+        }
+    }
+
+    /// The next JSON line the peer prints (blocking).
+    pub fn next_json(&mut self) -> Option<Value> {
+        let mut line = String::new();
+        if self.rd.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        serde_json::from_str(&line).ok()
+    }
+}
+
+impl Drop for Discv5Peer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
