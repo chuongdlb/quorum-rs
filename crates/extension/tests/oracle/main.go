@@ -46,6 +46,8 @@ func main() {
 		vectors()
 	case "stateset":
 		stateset()
+	case "dump":
+		dump()
 	case "datafile-load":
 		datafileLoad(os.Args[2])
 	case "datafile-save":
@@ -280,8 +282,11 @@ func (p *psmr) ResolveForManagedParty(string) (*mps.PrivateStateMetadata, error)
 type ptm struct {
 	notinuse.PrivateTransactionManager
 	isSender   bool
+	senders    map[common.EncryptedPayloadHash]bool
 	uuidHash   common.EncryptedPayloadHash
+	uuids      map[common.EncryptedPayloadHash]bool
 	stateHash  common.EncryptedPayloadHash
+	stateHashes map[common.EncryptedPayloadHash]bool
 	missing    bool
 	flag       uint64
 	managed    []string
@@ -290,12 +295,17 @@ type ptm struct {
 	senderKey  string
 }
 
-func (p *ptm) IsSender(common.EncryptedPayloadHash) (bool, error) { return p.isSender, nil }
+func (p *ptm) IsSender(h common.EncryptedPayloadHash) (bool, error) {
+	if v, ok := p.senders[h]; ok {
+		return v, nil
+	}
+	return p.isSender, nil
+}
 func (p *ptm) Receive(h common.EncryptedPayloadHash) (string, []string, []byte, *engine.ExtraMetadata, error) {
-	if h == p.uuidHash {
+	if h == p.uuidHash || p.uuids[h] {
 		return p.senderKey, nil, []byte(`{"somedata":"val"}`), nil, nil
 	}
-	if h == p.stateHash && !p.missing {
+	if (h == p.stateHash || p.stateHashes[h]) && !p.missing {
 		return p.senderKey, p.managed, p.stateData, &engine.ExtraMetadata{PrivacyFlag: engine.PrivacyFlagType(p.flag)}, nil
 	}
 	return "", nil, nil, nil, errors.New("not found")
@@ -318,6 +328,15 @@ type event struct {
 	DecryptAs  string   `json:"decryptAs"`
 	// a second log with a foreign topic, to be ignored
 	ExtraLogs int `json:"extraLogs"`
+	// more StateShared logs for the same contract in the same call, before and after the main one
+	Others []other `json:"others"`
+}
+
+type other struct {
+	UUID      string `json:"uuid"`
+	StateHash string `json:"stateHash"`
+	IsSender  bool   `json:"isSender"`
+	Before    bool   `json:"before"`
 }
 
 type scenario struct {
@@ -364,6 +383,22 @@ func stateset() {
 			if ev.DecryptAs != "" {
 				p.decryptAs = common.HexToAddress(ev.DecryptAs)
 			}
+			p.senders = map[common.EncryptedPayloadHash]bool{}
+			p.uuids = map[common.EncryptedPayloadHash]bool{}
+			p.stateHashes = map[common.EncryptedPayloadHash]bool{}
+			if ev.UUID != "" {
+				p.senders[p.uuidHash] = ev.IsSender
+			}
+			for _, o := range ev.Others {
+				uh := common.BytesToEncryptedPayloadHash(common.FromHex(o.UUID))
+				sh, err := base64.StdEncoding.DecodeString(o.StateHash)
+				if err != nil {
+					fatal(err)
+				}
+				p.uuids[uh] = true
+				p.senders[uh] = o.IsSender
+				p.stateHashes[common.BytesToEncryptedPayloadHash(sh)] = true
+			}
 			h := privacyExtension.NewExtensionHandler(p)
 			h.SupportMultitenancy(sc.Multitenant)
 			h.SetPSMR(&psmr{id: types.PrivateStateIdentifier(ev.SenderPSI)})
@@ -377,7 +412,24 @@ func stateset() {
 				logs = append(logs, &types.Log{Topics: []common.Hash{common.HexToHash(ec.NewVoteTopicHash)}, Data: data})
 				logs = append(logs, &types.Log{Topics: []common.Hash{common.HexToHash(ec.StateSharedTopicHash), {}}, Data: data})
 			}
+			mk := func(stateHash, uuid string) *types.Log {
+				d, err := ec.ContractExtenderParsedABI.Events["StateShared"].Inputs.NonIndexed().Pack(common.HexToAddress(ev.Extended), stateHash, uuid)
+				if err != nil {
+					fatal(err)
+				}
+				return &types.Log{Address: common.HexToAddress(ev.LogAddress), Topics: []common.Hash{common.HexToHash(ec.StateSharedTopicHash)}, Data: d}
+			}
+			for _, o := range ev.Others {
+				if o.Before {
+					logs = append(logs, mk(o.StateHash, o.UUID))
+				}
+			}
 			logs = append(logs, &types.Log{Address: common.HexToAddress(ev.LogAddress), Topics: []common.Hash{common.HexToHash(ec.StateSharedTopicHash)}, Data: data})
+			for _, o := range ev.Others {
+				if !o.Before {
+					logs = append(logs, mk(o.StateHash, o.UUID))
+				}
+			}
 			h.CheckExtensionAndSetPrivateState(logs, statedb, types.PrivateStateIdentifier(sc.PSI))
 
 			root, err := statedb.Commit(true)
@@ -422,4 +474,75 @@ func datafileSave(dir string) {
 	if err := extension.NewJsonFileDataHandler(dir).Save(m); err != nil {
 		fatal(err)
 	}
+}
+
+// ---------------------------------------------------------------- dump (the fetcher)
+
+type chain struct {
+	extension.ChainAccessor
+	sdb  state.Database
+	root common.Hash
+	blk  *types.Block
+}
+
+func (c *chain) GetBlockByHash(common.Hash) *types.Block { return c.blk }
+func (c *chain) StateAtPSI(root common.Hash, _ types.PrivateStateIdentifier) (*state.StateDB, *state.StateDB, error) {
+	pub, _ := state.New(common.Hash{}, c.sdb, nil)
+	priv, err := state.New(c.root, c.sdb, nil)
+	return pub, priv, err
+}
+func (c *chain) CurrentBlock() *types.Block { return c.blk }
+
+type accountSpec struct {
+	Address string            `json:"address"`
+	Balance string            `json:"balance"`
+	Nonce   uint64            `json:"nonce"`
+	Code    string            `json:"code"`
+	Storage map[string]string `json:"storage"`
+	Flag    uint64            `json:"flag"`
+	PMHash  string            `json:"pmHash"`
+}
+
+// dump builds, per spec, a private state with the account, then gives the dump the extension
+// service sends (StateFetcher.GetAddressStateFromBlock), the root of that state and the privacy
+// metadata.
+func dump() {
+	in, _ := ioutil.ReadAll(os.Stdin)
+	var specs []accountSpec
+	if err := json.Unmarshal(in, &specs); err != nil {
+		fatal(err)
+	}
+	var out []map[string]interface{}
+	for _, sp := range specs {
+		sdb := state.NewDatabase(rawdb.NewMemoryDatabase())
+		st, _ := state.New(common.Hash{}, sdb, nil)
+		addr := common.HexToAddress(sp.Address)
+		bal, ok := new(big.Int).SetString(sp.Balance, 10)
+		if !ok {
+			fatal(errors.New("balance"))
+		}
+		st.SetBalance(addr, bal)
+		st.SetNonce(addr, sp.Nonce)
+		st.SetCode(addr, common.Hex2Bytes(sp.Code))
+		for k, v := range sp.Storage {
+			st.SetState(addr, common.HexToHash(k), common.HexToHash(v))
+		}
+		if sp.Flag != 0 {
+			h, _ := base64.StdEncoding.DecodeString(sp.PMHash)
+			st.SetPrivacyMetadata(addr, state.NewStatePrivacyMetadata(common.BytesToEncryptedPayloadHash(h), engine.PrivacyFlagType(sp.Flag)))
+		}
+		root, err := st.Commit(true)
+		if err != nil {
+			fatal(err)
+		}
+		blk := types.NewBlockWithHeader(&types.Header{Root: root, Number: big.NewInt(1)})
+		f := extension.NewStateFetcher(&chain{sdb: sdb, root: root, blk: blk})
+		d, err := f.GetAddressStateFromBlock(blk.Hash(), addr, types.DefaultPrivateStateIdentifier)
+		if err != nil {
+			fatal(err)
+		}
+		storageRoot, _ := f.GetStorageRoot(blk.Hash(), addr, types.DefaultPrivateStateIdentifier)
+		out = append(out, map[string]interface{}{"root": root.Hex(), "dump": string(d), "storageRoot": storageRoot.Hex()})
+	}
+	emit(out)
 }

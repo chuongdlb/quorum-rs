@@ -6,5 +6,6 @@ mod data_file;
 mod mocks;
 mod oracle;
 mod service;
+mod watch;
 mod state_set;
 mod uuid;

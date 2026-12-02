@@ -27,6 +27,8 @@ pub struct MockPtm {
     /// answers by hash, used before `receive` when present
     pub receive_by_hash: Mutex<HashMap<EncryptedPayloadHash, ReceiveResult>>,
     pub is_sender: Mutex<Option<Result<bool, PtmError>>>,
+    /// answers of `IsSender` by hash, used before `is_sender` when present
+    pub is_sender_by_hash: Mutex<HashMap<EncryptedPayloadHash, bool>>,
     pub decrypt: Mutex<Option<Result<(Vec<u8>, ExtraMetadata), PtmError>>>,
     /// what `Send` was given: (data, from, to, extra)
     pub sent: Mutex<Vec<(Vec<u8>, String, Vec<String>, ExtraMetadata)>>,
@@ -47,6 +49,7 @@ impl Default for MockPtm {
             receive: Mutex::new(None),
             receive_by_hash: Mutex::new(HashMap::new()),
             is_sender: Mutex::new(None),
+            is_sender_by_hash: Mutex::new(HashMap::new()),
             decrypt: Mutex::new(None),
             sent: Mutex::new(Vec::new()),
             send_hash: Mutex::new(EncryptedPayloadHash::from_bytes(&[0x5e; 64])),
@@ -101,7 +104,10 @@ impl PrivateTransactionManager for MockPtm {
     fn receive_raw(&self, _d: &EncryptedPayloadHash) -> Result<(Option<Vec<u8>>, String, Option<ExtraMetadata>), PtmError> {
         not_in_use()
     }
-    fn is_sender(&self, _h: &EncryptedPayloadHash) -> Result<bool, PtmError> {
+    fn is_sender(&self, h: &EncryptedPayloadHash) -> Result<bool, PtmError> {
+        if let Some(b) = self.is_sender_by_hash.lock().unwrap().get(h) {
+            return Ok(*b);
+        }
         self.is_sender.lock().unwrap().clone().expect("IsSender not set")
     }
     fn get_participants(&self, _h: &EncryptedPayloadHash) -> Result<Vec<String>, PtmError> {
@@ -159,6 +165,9 @@ pub struct Recorder {
     pub sent: Mutex<Vec<(Transaction, PrivateTxArgs)>>,
     /// what `PreparePrivateTransaction` was given: (data, privateFrom)
     pub prepared: Mutex<Vec<(Vec<u8>, String)>>,
+    /// the log subscriptions: (query, sink)
+    pub subs: Mutex<Vec<(FilterQuery, SyncSender<Log>)>>,
+    pub unsubscribed: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl ContractCaller for Recorder {
@@ -213,8 +222,12 @@ impl ContractFilterer for Recorder {
     fn filter_logs(&self, _: &Context, _: &FilterQuery) -> Result<Vec<Log>, BindError> {
         Ok(Vec::new())
     }
-    fn subscribe_filter_logs(&self, _: &Context, _: &FilterQuery, _: std::sync::mpsc::SyncSender<Log>) -> Result<Arc<dyn Subscription>, BindError> {
-        Err(BindError("no".into()))
+    fn subscribe_filter_logs(&self, _: &Context, q: &FilterQuery, sink: std::sync::mpsc::SyncSender<Log>) -> Result<Arc<dyn Subscription>, BindError> {
+        self.subs.lock().unwrap().push((q.clone(), sink));
+        let n = self.unsubscribed.clone();
+        Ok(quorum_accounts::event::FuncSubscription::new(move || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }))
     }
 }
 
@@ -321,6 +334,7 @@ pub struct MockHelper {
     pub psmr: Arc<MockPsmr>,
     pub privacy_marker: bool,
     pub multitenant: bool,
+    pub proxy: Option<Arc<dyn quorum_ethapi::tx_api::ProxyClient>>,
 }
 
 impl crate::backend::ApiBackendHelper for MockHelper {
@@ -332,6 +346,9 @@ impl crate::backend::ApiBackendHelper for MockHelper {
     }
     fn is_privacy_marker_transaction_creation_enabled(&self) -> bool {
         self.privacy_marker
+    }
+    fn proxy_client(&self) -> Option<Arc<dyn quorum_ethapi::tx_api::ProxyClient>> {
+        self.proxy.clone()
     }
 }
 

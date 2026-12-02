@@ -46,9 +46,12 @@
 //!
 //! # Differences from Go (all deliberate)
 //!
-//! * A negative or larger than 256 bit `balance` in a shared state is rejected (the share is
-//!   dropped, the state reverted). Go accepts it and panics when the state is committed (RLP
-//!   cannot encode it).
+//! * A negative `balance` in a shared state is rejected (the share is dropped, the state
+//!   reverted); Go accepts it and panics when the state is committed (RLP cannot encode it).
+//! * **Unresolved divergence:** a `balance` of 2^256 or more is rejected here (the Rust state
+//!   holds `U256`) while Go applies it (`big.Int`). No EVM execution can create such a balance;
+//!   only a hand made PTM payload carries one. The test `known_divergence_balance_of_257_bits_or_more`
+//!   pins both behaviours.
 //! * Go dereferences nil in a few failure paths (no creation transaction found for a new
 //!   extension log; no extra data for a contract that exists; no private state metadata found
 //!   for a sender key); here these are ignored events or errors.

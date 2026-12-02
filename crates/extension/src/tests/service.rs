@@ -32,13 +32,13 @@ const MANDATORY: &str = "0x5555555555555555555555555555555555555555";
 const PUBLIC: &str = "0x6666666666666666666666666666666666666666"; // exists in the public state
 const CREATOR: &str = "0x1111111111111111111111111111111111111111";
 const RECIPIENT: &str = "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
-const NEW_KEY: &str = "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc=";
+pub(super) const NEW_KEY: &str = "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc=";
 
-fn a(s: &str) -> Address {
+pub(super) fn a(s: &str) -> Address {
     Address::from_hex(s)
 }
 
-fn psi(s: &str) -> PrivateStateIdentifier {
+pub(super) fn psi(s: &str) -> PrivateStateIdentifier {
     PrivateStateIdentifier(s.to_string())
 }
 
@@ -75,14 +75,14 @@ impl AdminChecker for Admin {
     }
 }
 
-struct Fixture {
-    svc: Arc<PrivacyService>,
-    ptm: Arc<MockPtm>,
-    rec: Arc<Recorder>,
-    node: Arc<MockNode>,
-    dir: PathBuf,
-    sdb: Arc<StateDatabase>,
-    private_root: Hash,
+pub(super) struct Fixture {
+    pub(super) svc: Arc<PrivacyService>,
+    pub(super) ptm: Arc<MockPtm>,
+    pub(super) rec: Arc<Recorder>,
+    pub(super) node: Arc<MockNode>,
+    pub(super) dir: PathBuf,
+    pub(super) sdb: Arc<StateDatabase>,
+    pub(super) private_root: Hash,
 }
 
 impl Drop for Fixture {
@@ -114,11 +114,11 @@ fn build_state() -> (Arc<StateDatabase>, Hash, Hash) {
     (sdb, private_root, public_root)
 }
 
-fn fixture(name: &str, wallet_contains: bool, admin: Option<bool>) -> Fixture {
+pub(super) fn fixture(name: &str, wallet_contains: bool, admin: Option<bool>) -> Fixture {
     fixture_with(name, wallet_contains, admin.map(|b| Arc::new(Admin(b)) as Arc<dyn AdminChecker>))
 }
 
-fn fixture_with(name: &str, wallet_contains: bool, admin: Option<Arc<dyn AdminChecker>>) -> Fixture {
+pub(super) fn fixture_with(name: &str, wallet_contains: bool, admin: Option<Arc<dyn AdminChecker>>) -> Fixture {
     let (sdb, private_root, public_root) = build_state();
     let chain = Arc::new(MockChain {
         sdb: sdb.clone(),
@@ -132,7 +132,7 @@ fn fixture_with(name: &str, wallet_contains: bool, admin: Option<Arc<dyn AdminCh
     let node = Arc::new(MockNode { recorder: rec.clone(), creation_tx: std::sync::Mutex::new(None) });
     let dir = temp_dir(name);
     let psm = Arc::new(PrivateStateMetadata::new(psi("private"), "", "", PrivateStateType::Resident, vec![]));
-    let helper: Arc<dyn ApiBackendHelper> = Arc::new(MockHelper { psmr: Arc::new(MockPsmr::resolving(psm)), privacy_marker: false, multitenant: false });
+    let helper: Arc<dyn ApiBackendHelper> = Arc::new(MockHelper { psmr: Arc::new(MockPsmr { resolved: Ok(psm), psis: vec![psi("private"), psi("psi1")] }), privacy_marker: false, multitenant: false, proxy: None });
     let svc = PrivacyService::new(ServiceConfig {
         ptm: ptm.clone(),
         connector: node.clone(),
@@ -162,24 +162,24 @@ fn fixture_with(name: &str, wallet_contains: bool, admin: Option<Arc<dyn AdminCh
     Fixture { svc, ptm, rec, node, dir, sdb, private_root }
 }
 
-fn set_answer(f: &Fixture, method: &str, data: Vec<u8>) {
+pub(super) fn set_answer(f: &Fixture, method: &str, data: Vec<u8>) {
     let id = parsed_abi().methods.get(method).unwrap().id.to_vec();
     f.rec.answers.lock().unwrap().insert(id, data);
 }
 
-fn send_args(from: &str, private_for: Option<Vec<&str>>) -> SendTxArgs {
+pub(super) fn send_args(from: &str, private_for: Option<Vec<&str>>) -> SendTxArgs {
     SendTxArgs { from: a(from), private: PrivateTxArgs { private_for: private_for.map(|v| v.into_iter().map(String::from).collect()), private_from: "pf".to_string(), ..Default::default() }, ..Default::default() }
 }
 
-fn api(f: &Fixture) -> PrivateExtensionApi {
+pub(super) fn api(f: &Fixture) -> PrivateExtensionApi {
     PrivateExtensionApi::new(f.svc.clone())
 }
 
-fn ctx() -> ExtCtx {
+pub(super) fn ctx() -> ExtCtx {
     ExtCtx { psi: Some(psi("private")), token: None }
 }
 
-fn last_prepared(f: &Fixture) -> (Vec<u8>, String) {
+pub(super) fn last_prepared(f: &Fixture) -> (Vec<u8>, String) {
     f.rec.prepared.lock().unwrap().last().cloned().expect("no private transaction was prepared")
 }
 
@@ -294,7 +294,7 @@ fn generate_uuid_encrypts_the_address_and_sends_it() {
 
 // ---------------------------------------------------------------------------- event handlers
 
-fn creation_log(f: &Fixture, to_extend: &str) -> (Log, Transaction, Address) {
+pub(super) fn creation_log(f: &Fixture, to_extend: &str) -> (Log, Transaction, Address) {
     let key = quorum_crypto::generate_key();
     let from = quorum_crypto::pubkey_to_address(&key.public_key());
     let payload = vec![0xab; 64];
@@ -399,7 +399,7 @@ fn new_extension_with_unreadable_payload_or_log_is_dropped() {
     assert_eq!(f.svc.psi_contracts.lock().unwrap().values().map(|m| m.len()).sum::<usize>(), 0);
 }
 
-fn seed_extension(f: &Fixture) {
+pub(super) fn seed_extension(f: &Fixture) {
     let mut g = f.svc.psi_contracts.lock().unwrap();
     g.entry(psi("private")).or_default().insert(
         a(MGMT),
@@ -555,10 +555,10 @@ fn api_active_extensions_and_status() {
     let f = fixture("api-status", true, None);
     seed_extension(&f);
     let api = api(&f);
-    let list = api.active_extension_contracts(&ctx());
+    let list = api.active_extension_contracts(&ctx()).unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].management_contract_address, a(MGMT));
-    assert!(api.active_extension_contracts(&ExtCtx { psi: Some(psi("other")), token: None }).is_empty());
+    assert!(api.active_extension_contracts(&ExtCtx { psi: Some(psi("other")), token: None }).unwrap().is_empty());
 
     assert_eq!(api.get_extension_status(&ctx(), a(MGMT)).unwrap(), "ACTIVE");
     set_answer(&f, "checkIfExtensionFinished", word_bool(true));
@@ -705,7 +705,7 @@ fn api_multitenant_checks_need_an_authorised_token() {
     let f = fixture("api-mt", true, None);
     // a node with multitenancy on, a request carrying a token without any authority
     let psm = Arc::new(PrivateStateMetadata::new(psi("private"), "", "", PrivateStateType::Resident, vec![]));
-    let helper = Arc::new(MockHelper { psmr: Arc::new(MockPsmr::resolving(psm)), privacy_marker: false, multitenant: true });
+    let helper = Arc::new(MockHelper { psmr: Arc::new(MockPsmr::resolving(psm)), privacy_marker: false, multitenant: true, proxy: None });
     let svc = PrivacyService::new(ServiceConfig {
         ptm: f.ptm.clone(),
         connector: f.node.clone(),

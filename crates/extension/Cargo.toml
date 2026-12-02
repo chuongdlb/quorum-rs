@@ -28,3 +28,4 @@ log = "0.4"
 quorum-ethdb = { path = "../ethdb" }
 quorum-trie = { path = "../trie" }
 quorum-crypto = { path = "../crypto" }
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros", "time"] }

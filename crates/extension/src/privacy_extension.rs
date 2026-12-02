@@ -178,7 +178,7 @@ pub fn set_state(
 
 /// `new(big.Int).SetString(s, 10)` for a state balance (non negative, at most 256 bits: the
 /// balance of an account is a `uint256`).
-fn parse_decimal(s: &str) -> Option<U256> {
+pub(crate) fn parse_decimal(s: &str) -> Option<U256> {
     let digits = s.strip_prefix('+').unwrap_or(s);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;

@@ -74,17 +74,16 @@ impl PrivateExtensionApi {
     }
 
     /// `ActiveExtensionContracts` returns the list of all currently outstanding extension contracts.
-    pub fn active_extension_contracts(&self, ctx: &ExtCtx) -> Vec<ExtensionContract> {
+    ///
+    /// `None` (JSON `null`, Go's nil slice) when the private state of the request cannot be resolved.
+    pub fn active_extension_contracts(&self, ctx: &ExtCtx) -> Option<Vec<ExtensionContract>> {
         let guard = self.privacy_service.psi_contracts.lock().unwrap();
-        let psi = match self.psm_id(ctx) {
-            Ok(p) => p,
-            Err(_) => return Vec::new(),
-        };
-        guard.get(&psi).map(|m| m.values().cloned().collect()).unwrap_or_default()
+        let psi = self.psm_id(ctx).ok()?;
+        Some(guard.get(&psi).map(|m| m.values().cloned().collect()).unwrap_or_default())
     }
 
     fn check_if_contract_under_extension(&self, ctx: &ExtCtx, to_extend: &Address) -> bool {
-        self.active_extension_contracts(ctx).iter().any(|v| v.contract_extended == *to_extend)
+        self.active_extension_contracts(ctx).unwrap_or_default().iter().any(|v| v.contract_extended == *to_extend)
     }
 
     fn check_already_voted(&self, address_to_vote_on: &Address, from: &Address, psi: &PrivateStateIdentifier) -> bool {
@@ -346,7 +345,8 @@ fn forward(p: &Arc<dyn ProxyClient>, method: &str, args: Vec<serde_json::Value>)
 
 /// `PrivateExtensionProxyAPI`
 fn forwarded(s: Service, p: Arc<dyn ProxyClient>) -> Service {
-    let j = |a: &Address| serde_json::to_value(a.hex()).unwrap();
+    // `common.Address.MarshalText`: lowercase hex
+    let j = |a: &Address| serde_json::to_value(a.to_hex()).unwrap();
     let t = |a: &SendTxArgs| serde_json::to_value(a).unwrap();
     let (p1, p2, p3, p4) = (p.clone(), p.clone(), p.clone(), p);
     s.method_ctx("generateExtensionApprovalUuid", move |_c: CallContext, v: Address, e: Address, x: SendTxArgs| forward(&p1, "quorumExtension_generateExtensionApprovalUuid", vec![j(&v), j(&e), t(&x)]))

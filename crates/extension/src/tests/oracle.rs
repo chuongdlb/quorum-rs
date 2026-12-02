@@ -248,6 +248,8 @@ struct Event {
     missing: bool,
     decrypt_as: &'static str,
     extra_logs: usize,
+    /// more StateShared logs of the same contract in the same call: (uuid, state hash, is sender, before the main log)
+    others: Vec<(String, String, bool, bool)>,
 }
 
 struct Scenario {
@@ -291,6 +293,7 @@ fn ev(i: u8, state_json: String) -> Event {
         missing: false,
         decrypt_as: "",
         extra_logs: 0,
+        others: vec![],
     }
 }
 
@@ -370,6 +373,44 @@ fn scenarios() -> Vec<Scenario> {
         false,
         vec![Event { flag: 3, ..ev(34, simple()) }, Event { flag: 3, managed: vec!["x"], ..ev(35, simple()) }],
     ));
+    // the real shape of a share: setSharedStateHash emits one StateShared log per stored uuid,
+    // so one call carries several logs of the same contract
+    let foreign = |i: u8, own: bool, before: bool| (uuid(i), b64_hash(i.wrapping_add(50)), own, before);
+    v.push(sc(
+        "several logs, fresh recipient: foreign, own, foreign",
+        "private",
+        false,
+        vec![Event { flag: 1, others: vec![foreign(60, false, true), foreign(61, false, false)], ..ev(36, simple()) }],
+    ));
+    v.push(sc(
+        "several logs, fresh recipient: two own logs (the second sees the state just written)",
+        "private",
+        true,
+        vec![Event { flag: 1, managed: vec!["a"], others: vec![foreign(62, true, false)], ..ev(37, simple()) }],
+    ));
+    v.push(sc(
+        "several logs, fresh recipient: own log is the last of three",
+        "private",
+        false,
+        vec![Event { flag: 3, others: vec![foreign(63, false, true), foreign(64, false, true)], ..ev(38, simple()) }],
+    ));
+    v.push(sc(
+        "several logs, existing party: the metadata is updated once",
+        "psi1",
+        true,
+        vec![
+            Event { flag: 1, managed: vec!["a"], sender_psi: "psi1", ..ev(39, simple()) },
+            Event { flag: 1, managed: vec!["a", "b"], sender_psi: "psi1", others: vec![foreign(65, true, false), foreign(66, true, false)], ..ev(40, simple()) },
+        ],
+    ));
+    v.push(sc(
+        "several logs, existing party, standard private",
+        "private",
+        false,
+        vec![ev(41, simple()), Event { others: vec![foreign(67, true, true), foreign(68, true, false)], ..ev(42, simple()) }],
+    ));
+    // balances at the edge of 256 bits (Go keeps big integers)
+    v.push(sc("balance 2^256-1", "private", false, vec![ev(43, dump(A, "115792089237316195423570985008687907853269984665640564039457584007913129639935", "1", "03", ""))]));
     v
 }
 
@@ -384,6 +425,7 @@ fn scenario_json(scs: &[Scenario]) -> Value {
                         "stateHash": e.state_hash, "uuid": e.uuid, "flag": e.flag, "managed": e.managed,
                         "isSender": e.is_sender, "senderPsi": e.sender_psi, "missing": e.missing,
                         "decryptAs": e.decrypt_as, "extraLogs": e.extra_logs,
+                        "others": e.others.iter().map(|(u, h, s, b)| json!({"uuid": u, "stateHash": h, "isSender": s, "before": b})).collect::<Vec<_>>(),
                     })).collect::<Vec<_>>(),
                 })
             })
@@ -423,7 +465,17 @@ fn state_set_matches_go() {
             } else {
                 Ok(("sender".to_string(), e.managed.iter().map(|s| s.to_string()).collect(), Some(e.state_json.clone().into_bytes()), Some(ExtraMetadata { privacy_flag: PrivacyFlagType(e.flag), ..Default::default() })))
             };
-            ptm.receive_by_hash.lock().unwrap().insert(sh, state_answer);
+            ptm.receive_by_hash.lock().unwrap().insert(sh, state_answer.clone());
+            if !e.uuid.is_empty() {
+                let uh = quorum_common::bytes_to_encrypted_payload_hash(&quorum_common::bytes::from_hex(&e.uuid));
+                ptm.is_sender_by_hash.lock().unwrap().insert(uh, e.is_sender);
+            }
+            for (ou, oh, own, _) in &e.others {
+                let uh = quorum_common::bytes_to_encrypted_payload_hash(&quorum_common::bytes::from_hex(ou));
+                ptm.receive_by_hash.lock().unwrap().insert(uh, Ok(("sender".into(), vec![], Some(br#"{"somedata":"val"}"#.to_vec()), None)));
+                ptm.receive_by_hash.lock().unwrap().insert(parse_b64(oh), state_answer.clone());
+                ptm.is_sender_by_hash.lock().unwrap().insert(uh, *own);
+            }
             *ptm.receive.lock().unwrap() = Some(Err(PtmError::new("not found")));
             *ptm.is_sender.lock().unwrap() = Some(Ok(e.is_sender));
             let decrypt_as = Address::from_hex(if e.decrypt_as.is_empty() { e.log_address } else { e.decrypt_as });
@@ -451,7 +503,28 @@ fn state_set_matches_go() {
                 logs.push(Log { topics: vec![Hash::from_hex(NEW_VOTE_TOPIC_HASH)], data: data.clone(), ..Default::default() });
                 logs.push(Log { topics: vec![topic, Hash::ZERO], data: data.clone(), ..Default::default() });
             }
+            let mk = |hash: &str, uid: &str| {
+                let d = parsed_abi()
+                    .events
+                    .get("StateShared")
+                    .unwrap()
+                    .inputs
+                    .non_indexed()
+                    .pack(&[quorum_accounts::abi::Value::Address(Address::from_hex(e.extended)), quorum_accounts::abi::Value::String(hash.to_string()), quorum_accounts::abi::Value::String(uid.to_string())])
+                    .unwrap();
+                Log { address: Address::from_hex(e.log_address), topics: vec![topic], data: d, ..Default::default() }
+            };
+            for (ou, oh, _, before) in &e.others {
+                if *before {
+                    logs.push(mk(oh, ou));
+                }
+            }
             logs.push(Log { address: Address::from_hex(e.log_address), topics: vec![topic], data, ..Default::default() });
+            for (ou, oh, _, before) in &e.others {
+                if !*before {
+                    logs.push(mk(oh, ou));
+                }
+            }
             handler.check_extension_and_set_private_state(&logs, &statedb, &PrivateStateIdentifier(sc.psi.to_string()));
 
             let root = statedb.commit(true).unwrap();
@@ -568,4 +641,129 @@ fn marshal_old(m: &BTreeMap<Address, ExtensionContract>) -> String {
     let s = marshal(&one);
     let inner = s.strip_prefix(r#"{"psiContracts":{"private":"#).and_then(|s| s.strip_suffix("}}")).unwrap();
     inner.to_string()
+}
+
+// ------------------------------------------------------------------------------------------
+// the dump the fetcher produces: Go's bytes, and applying them
+
+fn account_specs() -> Vec<Value> {
+    let mut many = serde_json::Map::new();
+    for i in 0u32..24 {
+        let key = format!("0x{:064x}", (i as u128).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (i as u128) << 70);
+        // values with leading zeros, odd lengths and full words
+        let val = match i % 4 {
+            0 => format!("{:02x}", i + 1),
+            1 => format!("0x00{:x}", 0x1000 + i),
+            2 => format!("{:064x}", u128::MAX - i as u128),
+            _ => "0".repeat(60) + "0abc",
+        };
+        many.insert(key, Value::String(val));
+    }
+    vec![
+        json!({"address": "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed", "balance": "22", "nonce": 3, "code": "6080",
+               "storage": {"0x01": "0x0002", "0xff": "00000000000000000000000000000000000000000000000000000000000000ab"}, "flag": 0}),
+        json!({"address": "0xfb6916095ca1df60bb79ce92ce3ea74c37c5d359", "balance": "1606938044258990275541962092341162602522202993782792835301376",
+               "nonce": 18446744073709551615u64, "code": "60806040".repeat(80), "storage": Value::Object(many), "flag": 3,
+               "pmHash": b64_hash(9)}),
+        json!({"address": "0x2222222222222222222222222222222222222222", "balance": "5", "nonce": 0, "code": "", "storage": {}, "flag": 0}),
+        json!({"address": "0xdbf03b407c01e7cd3cbea99509d93f8dddc8c6fb", "balance": "0", "nonce": 7, "code": "00",
+               "storage": {"0x05": "0x00", "0x06": "0x07"}, "flag": 1, "pmHash": b64_hash(7)}),
+    ]
+}
+
+#[test]
+fn go_dump_equals_rust_dump_and_applies_to_the_same_root() {
+    if oracle_disabled("go_dump_equals_rust_dump_and_applies_to_the_same_root") {
+        return;
+    }
+    let specs = account_specs();
+    let go: Vec<Value> = serde_json::from_str(&oracle(&["dump"], &Value::Array(specs.clone()).to_string())).unwrap();
+    assert_eq!(go.len(), specs.len());
+
+    let mut dumps_for_go = Vec::new();
+    let mut rust_roots = Vec::new();
+    for (sp, g) in specs.iter().zip(&go) {
+        let addr = Address::from_hex(sp["address"].as_str().unwrap());
+        let flag = sp["flag"].as_u64().unwrap();
+        // the source state, built as Go built it
+        let st = super::state_set::new_statedb();
+        st.set_balance(&addr, &crate::privacy_extension::parse_decimal(sp["balance"].as_str().unwrap()).unwrap());
+        st.set_nonce(&addr, sp["nonce"].as_u64().unwrap());
+        st.set_code(&addr, quorum_common::bytes::hex2bytes(sp["code"].as_str().unwrap()));
+        for (k, v) in sp["storage"].as_object().unwrap() {
+            st.set_state(&addr, &Hash::from_hex(k), &Hash::from_hex(v.as_str().unwrap()));
+        }
+        let pm = if flag != 0 {
+            let h = parse_b64(sp["pmHash"].as_str().unwrap());
+            let pm = quorum_state::PrivacyMetadata { creation_tx_hash: h, privacy_flag: PrivacyFlagType(flag) };
+            st.set_privacy_metadata(&addr, Some(pm.clone()));
+            pm
+        } else {
+            quorum_state::PrivacyMetadata::default()
+        };
+        let root = st.commit(true).unwrap();
+        assert_eq!(root.hex(), g["root"].as_str().unwrap(), "source state root of {}", sp["address"]);
+        assert_eq!(st.get_storage_root(&addr).unwrap().hex(), g["storageRoot"].as_str().unwrap());
+
+        // the dump: the same bytes
+        let rust_dump = crate::state_fetcher::address_state_as_json(&st, &addr).unwrap();
+        let go_dump = g["dump"].as_str().unwrap();
+        assert_eq!(String::from_utf8(rust_dump).unwrap(), go_dump, "dump of {}", sp["address"]);
+
+        // Go's dump applied in Rust
+        let fresh = super::state_set::new_statedb();
+        let accounts = crate::privacy_extension::parse_account_dump(go_dump.as_bytes()).unwrap();
+        assert!(crate::privacy_extension::validate_accounts_exist(&[addr], &accounts));
+        assert!(crate::privacy_extension::set_state(&fresh, &accounts, &pm, None));
+        let applied = fresh.commit(true).unwrap();
+        if flag == 0 {
+            // a plain contract: the recipient's state is the source state
+            assert_eq!(applied, root, "applied root of {}", sp["address"]);
+        }
+        rust_roots.push(applied);
+        dumps_for_go.push((addr, go_dump.to_string(), flag, sp["pmHash"].as_str().map(String::from)));
+    }
+
+    // the Rust dump (the same bytes) applied by the Go handler gives the roots Rust got
+    let events: Vec<Scenario> = dumps_for_go
+        .iter()
+        .enumerate()
+        .map(|(i, (addr, dump, flag, _))| {
+            let mut e = ev(100 + i as u8, dump.clone());
+            e.extended = Box::leak(addr.hex().into_boxed_str());
+            e.flag = *flag;
+            Scenario { name: "go applies the dump", psi: "private", multitenant: false, events: vec![e] }
+        })
+        .collect();
+    let applied: Vec<Value> = serde_json::from_str(&oracle(&["stateset"], &scenario_json(&events).to_string())).unwrap();
+    for (i, a) in applied.iter().enumerate() {
+        let r = &a["results"][0];
+        assert_eq!(r["root"].as_str().unwrap(), rust_roots[i].hex(), "root after Go applied the dump of account {i}");
+        assert!(r["hasCode"].as_bool().unwrap() || specs[i]["code"] == json!(""));
+    }
+}
+
+/// KNOWN DIVERGENCE (reported): Go keeps balances as `big.Int`, so a share whose account has a
+/// balance of 2^256 or more is applied (and committed) by Go; the Rust state holds `U256`, so the
+/// setter rejects the share and the recipient's private state stays as it was. The only way to
+/// get such a share is a hand made PTM payload (no EVM execution can create the balance).
+#[test]
+fn known_divergence_balance_of_257_bits_or_more() {
+    if oracle_disabled("known_divergence_balance_of_257_bits_or_more") {
+        return;
+    }
+    let scs: Vec<Scenario> = [("2^256", "115792089237316195423570985008687907853269984665640564039457584007913129639936"), ("2^300", "2037035976334486086268445688409378161051468393665936250636140449354381299763336706183397376")]
+        .iter()
+        .enumerate()
+        .map(|(i, (name, bal))| Scenario { name, psi: "private", multitenant: false, events: vec![ev(200 + i as u8, dump(A, bal, "1", "03", ""))] })
+        .collect();
+    let go: Vec<Value> = serde_json::from_str(&oracle(&["stateset"], &scenario_json(&scs).to_string())).unwrap();
+    for (sc, g) in scs.iter().zip(&go) {
+        let r = &g["results"][0];
+        assert!(r["hasCode"].as_bool().unwrap(), "Go applies the {} balance", sc.name);
+        // Rust: the share is dropped
+        let accounts = crate::privacy_extension::parse_account_dump(sc.events[0].state_json.as_bytes()).unwrap();
+        let st = super::state_set::new_statedb();
+        assert!(!crate::privacy_extension::set_state(&st, &accounts, &quorum_state::PrivacyMetadata::default(), None));
+    }
 }
