@@ -1721,6 +1721,7 @@ dependencies = [
  "num-traits",
  "pbkdf2",
  "quorum-common",
+ "quorum-core",
  "quorum-crypto",
  "quorum-params",
  "quorum-rlp",
@@ -1914,6 +1915,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "quorum-rlpdump"
+version = "24.4.1"
+dependencies = [
+ "libc",
+ "quorum-common",
+ "quorum-rlp",
 ]
 
 [[package]]

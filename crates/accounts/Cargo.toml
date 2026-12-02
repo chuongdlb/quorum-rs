@@ -26,6 +26,7 @@ subtle = "2"
 log = "0.4"
 notify = { version = "6", default-features = false, features = ["macos_fsevent"] }
 quorum-rpc = { path = "../rpc" }
+quorum-core = { path = "../core" }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "io-util", "sync"] }
 
 [dev-dependencies]

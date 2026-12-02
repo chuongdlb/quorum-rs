@@ -7,6 +7,7 @@
 #[cfg(test)]
 mod tests;
 mod argument;
+pub mod bind;
 mod pack;
 pub mod reflect;
 mod topics;
