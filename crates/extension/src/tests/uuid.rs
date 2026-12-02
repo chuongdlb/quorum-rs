@@ -17,7 +17,7 @@ fn psm(id: &str) -> Arc<PrivateStateMetadata> {
 fn handler(ptm: Arc<MockPtm>, psmr_id: Option<&str>) -> ExtensionHandler {
     let h = ExtensionHandler::new(ptm);
     if let Some(id) = psmr_id {
-        h.set_psmr(Arc::new(MockPsmr { resolved: Ok(psm(id)) }));
+        h.set_psmr(Arc::new(MockPsmr::resolving(psm(id))));
     }
     h
 }

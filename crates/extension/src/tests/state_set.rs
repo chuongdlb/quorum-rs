@@ -245,3 +245,23 @@ fn check_extension_and_set_private_state_logs_are_not_extension_logs() {
 
 #[allow(dead_code)]
 fn unused(_: PtmError) {}
+
+/// Go parses the balance with `big.Int.SetString`, which accepts a negative number and a number
+/// of any size; committing such a state panics there (rlp cannot encode it). The Rust setter
+/// rejects them like any other invalid balance and reverts.
+#[test]
+fn negative_or_oversized_balance_is_rejected() {
+    for bal in ["-5", "115792089237316195423570985008687907853269984665640564039457584007913129639936", "", " 5", "5 ", "0x5", "1_0"] {
+        let statedb = new_statedb();
+        let input = format!(r#"{{"0x2222222222222222222222222222222222222222":{{"state":{{"balance":"{bal}","nonce":5,"code":"03"}}}}}}"#);
+        let accounts = parse_account_dump(input.as_bytes()).unwrap();
+        assert!(!set_state(&statedb, &accounts, &PrivacyMetadata::default(), None), "balance {bal:?}");
+    }
+    for (bal, want) in [("0", 0u64), ("+7", 7), ("007", 7)] {
+        let statedb = new_statedb();
+        let input = format!(r#"{{"0x2222222222222222222222222222222222222222":{{"state":{{"balance":"{bal}"}}}}}}"#);
+        let accounts = parse_account_dump(input.as_bytes()).unwrap();
+        assert!(set_state(&statedb, &accounts, &PrivacyMetadata::default(), None), "balance {bal:?}");
+        assert_eq!(statedb.get_balance(&addr2()), U256::from(want));
+    }
+}

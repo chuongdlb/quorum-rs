@@ -14,30 +14,51 @@
 //! # Wiring (for `bin/geth`)
 //!
 //! ```text
-//! let handler   = Arc::new(JsonFileDataHandler::new(instance_dir));
-//! let fetcher   = Arc::new(StateFetcher::new(blockchain.clone() as Arc<dyn ChainAccessor>));
-//! let ext       = Arc::new(ExtensionHandler::new(ptm.clone()));
+//! // the state processor hook (Go: DefaultServicesFactory + PopulateSetPrivateState)
+//! let ext = Arc::new(ExtensionHandler::new(ptm.clone()));
 //! ext.support_multitenancy(blockchain.supports_multitenancy());
-//! ext.set_psmr(blockchain.private_state_manager().psmr());          // PrivateStateMetadataResolver
+//! ext.set_psmr(psmr.clone());                     // the PrivateStateMetadataResolver of the chain
 //! blockchain.populate_set_private_state(Some(ext.set_private_state_hook()));
-//! let service   = PrivacyService::new(ServiceConfig { ptm, node_client, account_manager,
-//!                    data_handler: handler, state_fetcher: fetcher, api_backend_helper, chain_config })?;
-//! rpc_apis.push(service.api());            // namespace "quorumExtension"
-//! service.start()?;                        // after the eth service runs (subscribes the log watchers)
-//! ...
-//! service.stop();                          // on shutdown
+//!
+//! // the service (Go: extension.New)
+//! let svc = PrivacyService::new(ServiceConfig {
+//!     ptm,                                        // Arc<dyn PrivateTransactionManager>
+//!     connector,                                  // Arc<dyn NodeConnector>: node.AttachWithPSI(psi) + ethclient with PTM
+//!     account_manager,                            // Arc<quorum_accounts::Manager>
+//!     data_handler: Arc::new(JsonFileDataHandler::new(instance_dir)),
+//!     state_fetcher: Arc::new(StateFetcher::new(blockchain.clone())),   // BlockChain implements ChainAccessor
+//!     api_backend_helper,                         // Arc<dyn ApiBackendHelper> (the eth API backend)
+//!     chain_config: blockchain.config().clone(),
+//!     admin_checker,                              // Option<Arc<dyn AdminChecker>> (permission core), None: all admins
+//! })?;
+//! rpc_apis.push(svc.api());                       // namespace "quorumExtension", version "1.0", public
+//! // once the eth service is up (the watchers subscribe to the node's logs):
+//! svc.start()?;
+//! // on shutdown:
+//! svc.stop();
 //! ```
 //!
-//! `NodeClient` is the in-process `ethclient` with PTM support of a PSI (`node.AttachWithPSI`):
-//! it must give a `quorum_accounts::abi::bind::ContractBackend` (calls, pending state, private
-//! transactions through the PTM, log subscriptions) and the two transaction lookups the watchers
-//! use. Everything else the service needs is passed in.
+//! `NodeConnector::attach_with_psi` is the in-process RPC client of one private state
+//! (`node.AttachWithPSI` plus `ethclient.NewClientWithPTM`): its [`NodeClient`] gives a
+//! `quorum_accounts::abi::bind::ContractBackend` (calls on the pending state, private transaction
+//! preparation and submission through the PTM, log subscriptions) and
+//! `transaction_in_block` (for a privacy marker transaction the private transaction it carries).
 //!
-//! # Gaps
+//! # Differences from Go (all deliberate)
 //!
-//! * `permission/core.CheckIfAdminAccount` (used by `ApproveExtension` and `ExtendContract`) is
-//!   [`api::AdminChecker`], to be implemented with `quorum_permission` (which depends on nothing
-//!   here) by the wiring; `None` means permissioned mode is off (Go: every account is an admin).
+//! * A negative or larger than 256 bit `balance` in a shared state is rejected (the share is
+//!   dropped, the state reverted). Go accepts it and panics when the state is committed (RLP
+//!   cannot encode it).
+//! * Go dereferences nil in a few failure paths (no creation transaction found for a new
+//!   extension log; no extra data for a contract that exists; no private state metadata found
+//!   for a sender key); here these are ignored events or errors.
+//! * `GetCode(address) != nil` of Go is "has code" here: Go also sees a contract whose code was
+//!   just set to an empty, non-nil slice within the same block; the Rust state cannot tell
+//!   nil from empty.
+//! * A log subscription that ends stops its watcher (Go logs the error and keeps spinning on the
+//!   closed error channel).
+//! * `quorumExtension_*` error wording of the checks is Go's; errors of the layers below
+//!   (bindings, PTM, wallets) carry the text of their Rust implementations.
 
 pub mod api;
 pub mod backend;
@@ -48,7 +69,7 @@ pub mod state_fetcher;
 pub mod types;
 
 pub use api::{AdminChecker, PrivateExtensionApi};
-pub use backend::{ApiBackendHelper, NodeClient, PrivacyService, ServiceConfig};
+pub use backend::{ApiBackendHelper, NodeClient, NodeConnector, PrivacyService, ServiceConfig};
 pub use data_handler::{DataHandler, JsonFileDataHandler, PsiContracts, EXTENSION_CONTRACT_DATA};
 pub use privacy_extension::ExtensionHandler;
 pub use state_fetcher::{ChainAccessor, StateFetcher};

@@ -27,3 +27,4 @@ log = "0.4"
 [dev-dependencies]
 quorum-ethdb = { path = "../ethdb" }
 quorum-trie = { path = "../trie" }
+quorum-crypto = { path = "../crypto" }

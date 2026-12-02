@@ -2138,6 +2138,7 @@ dependencies = [
  "quorum-accounts",
  "quorum-common",
  "quorum-core",
+ "quorum-crypto",
  "quorum-ethapi",
  "quorum-ethdb",
  "quorum-multitenancy",

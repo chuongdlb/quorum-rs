@@ -40,9 +40,37 @@ pub struct DumpedAccount {
     pub storage: HashMap<Hash, String>,
 }
 
+/// Go `json` field lookup: exact name first, then a case-insensitive match.
+fn field<'a>(o: &'a serde_json::Map<String, serde_json::Value>, name: &str) -> Option<&'a serde_json::Value> {
+    o.get(name).or_else(|| o.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v))
+}
+
+fn type_err(what: &str, ty: &str) -> String {
+    format!("json: cannot unmarshal {what} into Go struct field of type {ty}")
+}
+
+/// A string member (`null` leaves the zero value, any other type is an error).
+fn string_field(o: &serde_json::Map<String, serde_json::Value>, name: &str) -> Result<String, String> {
+    match field(o, name) {
+        None | Some(serde_json::Value::Null) => Ok(String::new()),
+        Some(serde_json::Value::String(s)) => Ok(s.clone()),
+        Some(_) => Err(type_err(name, "string")),
+    }
+}
+
+/// `hexutil.UnmarshalFixedText`: `0x` (or `0X`) and exactly `2 * size` hex digits.
+fn fixed_hex(s: &str, size: usize) -> Result<Vec<u8>, String> {
+    let h = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).ok_or_else(|| "hex string without 0x prefix".to_string())?;
+    if h.len() != 2 * size {
+        return Err("hex string has invalid length".to_string());
+    }
+    hex::decode(h).map_err(|e| e.to_string())
+}
+
 /// Parses the state data of a share, `json.Unmarshal(stateData, &map[string]AccountWithMetadata)`.
-/// Like Go's decoder, members that are absent or of another type stay zero, and an invalid
-/// document is an error.
+/// Like Go's decoder the members are matched case-insensitively, unknown members are ignored,
+/// `null` leaves the zero value, and a value of the wrong type (or a storage key that is not a
+/// `0x` prefixed 32 byte hex string) fails the whole document.
 pub fn parse_account_dump(data: &[u8]) -> Result<HashMap<String, AccountWithMetadata>, String> {
     let v: serde_json::Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
     let obj = match v {
@@ -53,24 +81,53 @@ pub fn parse_account_dump(data: &[u8]) -> Result<HashMap<String, AccountWithMeta
     let mut out = HashMap::new();
     for (k, v) in obj {
         let mut acc = AccountWithMetadata::default();
-        if let Some(st) = v.get("state").and_then(|s| s.as_object()) {
-            let s = |name: &str| st.get(name).and_then(|x| x.as_str()).unwrap_or("").to_string();
-            acc.state.balance = s("balance");
-            acc.state.nonce = st.get("nonce").and_then(|x| x.as_u64()).unwrap_or(0);
-            acc.state.root = s("root");
-            acc.state.code_hash = s("codeHash");
-            acc.state.code = s("code");
-            if let Some(storage) = st.get("storage").and_then(|x| x.as_object()) {
-                for (sk, sv) in storage {
-                    // common.Hash.UnmarshalText: exactly 64 hex digits with an optional 0x
-                    let h = sk.strip_prefix("0x").or_else(|| sk.strip_prefix("0X")).unwrap_or(sk);
-                    if h.len() != 64 {
-                        return Err(format!("json: cannot unmarshal \"{sk}\" into Go value of type common.Hash"));
+        match v {
+            serde_json::Value::Null => {}
+            serde_json::Value::Object(av) => match field(&av, "state") {
+                None | Some(serde_json::Value::Null) => {}
+                Some(serde_json::Value::Object(st)) => {
+                    acc.state.balance = string_field(st, "balance")?;
+                    acc.state.nonce = match field(st, "nonce") {
+                        None | Some(serde_json::Value::Null) => 0,
+                        Some(n) => n.as_u64().ok_or_else(|| type_err("nonce", "uint64"))?,
+                    };
+                    acc.state.root = string_field(st, "root")?;
+                    acc.state.code_hash = string_field(st, "codeHash")?;
+                    acc.state.code = string_field(st, "code")?;
+                    match field(st, "storage") {
+                        None | Some(serde_json::Value::Null) => {}
+                        Some(serde_json::Value::Object(storage)) => {
+                            for (sk, sv) in storage {
+                                let kb = fixed_hex(sk, 32)?;
+                                let val = match sv {
+                                    serde_json::Value::String(s) => s.clone(),
+                                    serde_json::Value::Null => String::new(),
+                                    _ => return Err(type_err("storage", "string")),
+                                };
+                                acc.state.storage.insert(Hash::from_slice(&kb), val);
+                            }
+                        }
+                        Some(_) => return Err(type_err("storage", "map")),
                     }
-                    let b = hex::decode(h).map_err(|e| e.to_string())?;
-                    acc.state.storage.insert(Hash::from_slice(&b), sv.as_str().unwrap_or("").to_string());
+                    // `Address *common.Address` and `SecureKey hexutil.Bytes`: only validated
+                    match field(st, "address") {
+                        None | Some(serde_json::Value::Null) => {}
+                        Some(serde_json::Value::String(s)) => {
+                            fixed_hex(s, 20)?;
+                        }
+                        Some(_) => return Err(type_err("address", "common.Address")),
+                    }
+                    match field(st, "key") {
+                        None | Some(serde_json::Value::Null) => {}
+                        Some(serde_json::Value::String(s)) => {
+                            quorum_common::hexutil::decode(s).map_err(|e| e.to_string())?;
+                        }
+                        Some(_) => return Err(type_err("key", "hexutil.Bytes")),
+                    }
                 }
-            }
+                Some(_) => return Err(type_err("state", "state.DumpAccount")),
+            },
+            _ => return Err(type_err("value", "extensionContracts.AccountWithMetadata")),
         }
         out.insert(k, acc);
     }
