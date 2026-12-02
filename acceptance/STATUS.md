@@ -174,6 +174,7 @@ results in `compat/candidate/<build>/`):
 |---|---|---|---|---|
 | 2026-12-02 | `bc30e6f` | 0 / 11 | `admin_nodeInfo.protocols` = `[]` (Go: eth, snap[, istanbul]); the only differing answer in B, B′ and D on 10 datadirs, while C (Rust mines ≥10 blocks), D reexec and E pass | missing feature: no p2p subprotocols registered (eth/networking owner) |
 | 2026-12-02 | `bc30e6f` | D4 raft | raft_* methods missing, no minting in C | missing feature: raft (raft owner); the node starts anyway with `--raft` ignored (AUDIT-3 H-2) |
+| 2026-12-02 | `109ef9f` (HEAD) | 0 / 11 | unchanged: on the 10 non-raft datadirs the only differing answer is `admin_nodeInfo.protocols` in B, B′ and D; C, D reexec and E pass | missing feature: eth handler not wired into `bin/geth` |
 
 | Datadir | Ported | Check | Evidence |
 |---|---|---|---|
@@ -209,6 +210,7 @@ Candidate runs (dated; adapter `interop/adapters/rust.py`; results in
 | 2026-12-02 | `bc30e6f` | I-GUARD (Rust candidate) | candidate head 0 ≠ referee 2 | same |
 | 2026-12-02 | `bc30e6f` | I-QBFT, I-IBFT | peering | same |
 | 2026-12-02 | `bc30e6f` | I-RAFT, I-QLIGHT, I-PRIV, I-MPS, I-SYNC-SNAP | not run | raft / qlight not ported; others need the eth handler first |
+| 2026-12-02 | `109ef9f` (HEAD, after the eth protocol manager landed in `crates/eth`) | I-CLIQUE | peering, unchanged: `bin/geth` does not use `quorum-eth`, so the node still registers no subprotocols | wiring the eth handler into `bin/geth` (chain/eth agents); the other rows were stopped as they cannot differ |
 
 | Check | Ported | Evidence |
 |---|---|---|
@@ -234,8 +236,8 @@ Decision run: `bench/run_candidate.sh GO_BINDIR RUST_BINDIR` on a quiet machine 
 | W2a evm run CPU loop | no | | | |
 | W2b evm run 256 MiB memory | no | | | |
 | W3-clique idle 120 s | no | | | |
-| W3-ibft idle 120 s | no | | | |
-| W3-qbft idle 120 s | no | | | |
+| W3-ibft idle 120 s | dry run only | | | Rust exits at start: etherbase not forced to the node key (AUDIT-3 W-2); digest FAIL |
+| W3-qbft idle 120 s | dry run only | | | as W3-ibft (W-2) |
 | W3-raft idle 120 s | no | | | |
 | W4 geth import 3,000 blocks / 12,003 txs | indicative only (loaded machine) | not judgeable (Go spread 1.69; Rust 7.4–15.7 s across sessions) | FAIL indicative: max/min 0.533 (3-run session 0.511) | `bench/results-indicative/W4-*-rust-bc30e6f.json`, AUDIT-3 C |
 | W5 single QBFT node, 6,000 txs @ 50/s + reads | no | | | |

@@ -1,0 +1,8 @@
+{
+ "candidate": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-109ef9f",
+ "error": "Traceback (most recent call last):\n  File \"/Users/henry/source/quorum-rs/acceptance/compat/check.py\", line 405, in main\n    HA, outA, rcA = static_script(ogeth, rootA, dataA, \"A\")\n  File \"/Users/henry/source/quorum-rs/acceptance/compat/check.py\", line 392, in static_script\n    n = start(geth, spec, data, os.path.join(work, tag), \"static\", ptm, tag)\n  File \"/Users/henry/source/quorum-rs/acceptance/compat/check.py\", line 265, in start\n    raise RuntimeError(f\"{name}: node did not become ready (log {n.log})\")\nRuntimeError: A: node did not become ready (log /Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs/check/D4-raft-1796206264/A/A.log)\n",
+ "id": "D4-raft",
+ "oracle": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/gobin-raftlo",
+ "pass": false,
+ "phases": {}
+}

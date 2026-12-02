@@ -16,11 +16,12 @@ The machine was heavily loaded throughout, with a 1-minute load average of 25–
 
 | # | Kind | Finding | Owner |
 |---|---|---|---|
-| — | wrong result | **None found.** Every candidate failure below is a missing feature | |
+| — | wrong result (wrong block, state or answer) | **None found** | |
+| W-2 | **wrong behaviour** (sent as an interim message) | On IBFT/QBFT, `geth --mine` with no `--miner.etherbase` and no keystore account exits with `Fatal: Failed to start mining: etherbase missing`. Go starts mining: `eth/backend.go:214-217` forces the etherbase to the node-key address for Istanbul, IBFT and QBFT configs, even when `--miner.etherbase` is given. Rust (`bin/geth/src/ethereum.rs`, at `bc30e6f` and at HEAD `109ef9f`) has no equivalent. Bench W3-ibft and W3-qbft cannot run for Rust. Compat C passes only because `check.py` gives an etherbase. Fixed when: W3-qbft starts and seals with the bench flags, and a unit test asserts that the etherbase equals the node-key address on istanbul configs | `bin/geth` (chain agent) |
+| H-2 | **behaviour differs from Go** (a hazard, not a wrong result) | With `--raft`, the Rust node logs `Ignoring flags that are not supported …` and runs as a node that accepts transactions but never mints. On D4 it accepted 304 txs into the journal. Go runs raft. Reason for the class: nothing wrong is written, but an operator gets a silently non-functional node. It should refuse to start. Fixed when: `geth --raft` on D4 exits non-zero until raft is ported | `bin/geth` (chain agent) |
 | M-1 | missing feature, blocks every interop row | The Rust node registers no p2p subprotocols. RLPx and the devp2p hello with Go succeed, then Go drops the peer with `useless peer` (both logs, `scratch/auditor/r3-p2pcheck`). `admin_nodeInfo.protocols` is `[]` where Go has `eth`, `snap` and, on IBFT/QBFT, `istanbul`. This is the only differing answer in compat phases B, B′ and D on 10 of 11 datadirs | eth / networking (eth handler, snap, istanbul protocol registration in `bin/geth`) |
 | M-2 | missing feature | `debug_privateStateRoot` does not exist (`-32601`) | geth RPC wiring (chain agent) |
 | M-3 | missing feature | Raft is not ported (D4 phase C cannot mint; no `raft_*` methods) | raft owner |
-| H-2 | hazard (behaviour differs from Go) | With `--raft`, the Rust node logs `Ignoring flags that are not supported …` and keeps running as a node that accepts transactions but never mints. On D4 it accepted 304 txs into the journal. Go runs raft. A node that cannot do what its flags ask for should refuse to start | `bin/geth` owner (chain agent) |
 | V-5 | vacuous test, still open | `calc_difficulty_basic_tests` passes when the fixture is missing (AUDIT-2) | evm agent (as assigned) |
 | F-1 | footprint, indicative only | W4 import: Rust peak RSS is 0.51–0.53 of Go's, so it fails 0.50 by a small margin. The CPU ratio cannot be judged on this machine (below) | storage agent (profiling) |
 
@@ -91,6 +92,24 @@ The frozen harness `a77d6db7…` was used. Results are in `interop/candidate/rus
 These rows were not run: I-RAFT (M-3), I-QLIGHT (not ported), and I-PRIV, I-MPS and
 I-SYNC-SNAP (each needs M-1 first). Each row is re-run when its owner commits M-1.
 
+### A.3 Re-run at HEAD `109ef9f`
+
+The re-run was made after the eth protocol manager landed in `crates/eth` (`20611a5`,
+`732419d`, `e6e290f`). The binary was built from `git archive 109ef9f` into a fresh target
+dir: geth `39eee6fe9759e6f8`, evm `b1b6e5dcc5ab5c43`.
+
+**Compat:** identical outcome on the 10 non-raft datadirs. The only differing answer is
+`admin_nodeInfo.protocols` in B, B′ and D; C, D reexec and E pass. Results are in
+`compat/candidate/rust-109ef9f/`. D4's oracle phase A did not start in the parallel run: the
+raft port is fixed per datadir, and another D4 check directory, not started by the auditor,
+appeared in `datadirs/check` at the same time. D4 was re-run alone (see the STATUS table).
+
+**I-CLIQUE:** stops at peering, unchanged. `bin/geth` at HEAD does not use `quorum-eth`, so the
+node still registers no subprotocols. The other rows were stopped by PID, because they cannot
+differ until that wiring lands.
+
+**W-2:** reproduced at HEAD.
+
 ## B. Protocol-level probes
 
 ### B.1 Tx pool admission and miner ordering (`probes/miner/pool_miner.py`, `txgen/`)
@@ -145,9 +164,9 @@ roots.
 
 **Go vs Rust:**
 
-- Every transaction hash is equal. The PMTs and the mock PTM's payload hashes are
-  deterministic, so the PTM `send`/`storeraw` requests are byte-equal too. The PTM request
-  logs differ only in Go's second `/upcheck`, `/version`, `/version/api` at start-up.
+- Every transaction hash is equal.
+- The PTM request logs are equal line for line, full lines with bodies, once Go's three extra
+  start-up requests (a second `/upcheck`, `/version`, `/version/api`) are dropped.
 - Per block: tx lists, state roots and receipts roots are equal.
 - Private and public receipt statuses are equal, and private slot 0 is equal (0x4d) for both
   contracts.
@@ -178,13 +197,19 @@ The transition in `genesis-qbft4contract.json` was moved to blocks 1, 5, 10 and 
 chain was produced with 20), and the 148-block chain was replayed.
 
 - Go `import` and the Rust replay both accept every block.
-- On the Go import, `istanbul_getValidators(25)` returns the 4 header validators, not the
-  contract's 3.
-- So Go's `import` path does not apply contract-based selection, and the Rust replay agrees
-  with it.
+- On a Go node opened on the imported database, `istanbul_getValidators` returns 4, 4 and 3
+  validators at blocks 5, 25 and 148. That is the same with the unmodified genesis
+  (transition at 20) and with the transition moved to 1.
+- So, on this chain, the configured transition block changes neither Go's acceptance nor its
+  reported sets. This is an observation; the mechanism in Go was not traced.
 
-A case where Go rejects needs a live Go node verifying blocks it receives by sync. That waits
-for M-1. Proposer order is not enforced by header verification; B.3 covers proposing
+A case where Go rejects was not constructed. Candidates:
+
+- a single-validator genesis where the header validators and the contract's validators
+  disagree about node 0;
+- a live Go node verifying blocks it receives by sync (needs M-1).
+
+Proposer order is not enforced by header verification; B.3 covers proposing
 interoperability.
 
 ### B.5 Weak assertions in ported tests since `67afb6a` (sample)
@@ -246,6 +271,14 @@ W2a W2b W1 W4 W3-clique W3-ibft W3-qbft (`WORKLOADS` to change).
 - Smoke-tested: it refused at load 40.7, and a forced run with `RUNS=1` of W2a and W4 produced
   the table.
 
+**Dry run of every default workload against Rust `bc30e6f`.** One run each, through `run.py`;
+W1 used 3 files and W3 used 40 s.
+
+| Workload | Functional digest | Note |
+|---|---|---|
+| W1, W2a, W2b, W4, W3-clique | equal to Go | |
+| W3-ibft, W3-qbft | **differs** | The Rust node exits at start (W-2). The decision run will report FAIL for these two until W-2 is fixed, which is the correct verdict |
+
 **Indicative ratios, on a loaded machine (load 37–80), W4 import of 3,000 blocks.** Digests
 were equal on every run: the export equals the input, and Go's dump of the Rust database is
 identical.
@@ -261,9 +294,19 @@ this machine. W2a (1 run, forced): CPU 0.28, RSS 0.02.
 
 ## D. Leftover Go+Go controls
 
-These run on the frozen harness, at most two lanes at a time:
+All of these ran on the frozen harness `a77d6db7`, in two lanes, on 2026-12-02 between 16:37
+and 16:54:
 
-- lane D1: full-length ctl-I-IBFT, ctl-I-SYNC-SNAP, ctl-I-MPS;
-- lane D2: ctl-I-QBFT-CONTRACT, ctl-I-PRIV, neg-mutant-I-SYNC-FULL-2.
+| Control | Result | Runtime |
+|---|---|---|
+| ctl-I-IBFT | PASS | 651 s |
+| ctl-I-QBFT-CONTRACT | PASS | 649 s |
+| ctl-I-SYNC-SNAP | PASS | 110 s |
+| ctl-I-PRIV | PASS | 64 s |
+| ctl-I-MPS | PASS | 62 s |
+| neg-mutant-I-SYNC-FULL-2 | FAIL (stall) | 315 s |
 
-Results go to `interop/controls/` and are summarised by `controls/summarize.py`.
+`interop/controls/README.md` lists 21 results, all as expected.
+
+Still open: `ctl2-*` re-runs, on the frozen harness, of the positive controls that ran on
+earlier harness versions.
