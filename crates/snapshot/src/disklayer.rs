@@ -87,6 +87,7 @@ pub struct DiskLayer {
 
 impl DiskLayer {
     /// A disk layer without a running generator (the struct literal of the Go tests).
+    #[cfg(test)]
     pub(crate) fn new(
         diskdb: Arc<dyn KeyValueStore>,
         triedb: Arc<TrieDatabase>,

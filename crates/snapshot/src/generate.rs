@@ -22,9 +22,9 @@ use crate::metrics as m;
 use crate::wipe::{pretty, wipe_key_range};
 
 /// Go `accountCheckRange`: the number of accounts to check for a single generator range proof.
-pub(crate) const ACCOUNT_CHECK_RANGE: usize = 128;
+pub(crate) static ACCOUNT_CHECK_RANGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(128);
 /// Go `storageCheckRange`: the number of storage slots to check for a single range proof.
-pub(crate) const STORAGE_CHECK_RANGE: usize = 1024;
+pub(crate) static STORAGE_CHECK_RANGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1024);
 
 /// Go `generatorStats`: tracks the statistics of the generation.
 #[derive(Clone, Debug)]
@@ -248,7 +248,7 @@ impl DiskLayer {
             return Ok(ProofResult { keys, vals, disk_more: false, trie_more: false, proof_err: None, tr: None });
         }
         // Snap state is chunked, generate edge proofs for verification.
-        let mut tr = match Trie::new(*root, self.triedb.clone()) {
+        let tr = match Trie::new(*root, self.triedb.clone()) {
             Ok(t) => t,
             Err(_) => {
                 stats.borrow().log("Trie missing, state snapshotting paused", &self.root, self.gen_marker().as_deref());
@@ -570,7 +570,7 @@ impl Generator {
                     &prefix,
                     "storage",
                     store_origin.as_deref(),
-                    STORAGE_CHECK_RANGE,
+                    STORAGE_CHECK_RANGE.load(std::sync::atomic::Ordering::Relaxed),
                     &stats,
                     &mut on_storage,
                     None,
@@ -623,7 +623,7 @@ impl Generator {
 fn generate(dl: Arc<DiskLayer>, stats: GeneratorStats, rx: Receiver<AbortReply>) {
     let gen_marker = dl.gen_marker();
     let mut acc_marker: Option<Vec<u8>> = None;
-    let mut account_range = ACCOUNT_CHECK_RANGE;
+    let mut account_range = ACCOUNT_CHECK_RANGE.load(std::sync::atomic::Ordering::Relaxed);
     if let Some(gm) = &gen_marker {
         if !gm.is_empty() {
             // []byte{} is the start, use nil for that
@@ -686,7 +686,7 @@ fn generate(dl: Arc<DiskLayer>, stats: GeneratorStats, rx: Receiver<AbortReply>)
                     Some(k) => Some(k),
                     None => break, // special case, the last is 0xffffffff...fff
                 };
-                account_range = ACCOUNT_CHECK_RANGE;
+                account_range = ACCOUNT_CHECK_RANGE.load(std::sync::atomic::Ordering::Relaxed);
             }
         }
     }

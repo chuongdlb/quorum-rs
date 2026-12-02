@@ -24,18 +24,38 @@ static SERIAL: Mutex<()> = Mutex::new(());
 pub struct Serial {
     _guard: MutexGuard<'static, ()>,
     saved: u64,
+    saved_ranges: (usize, usize),
 }
 
 impl Drop for Serial {
     fn drop(&mut self) {
         AGGREGATOR_MEMORY_LIMIT.store(self.saved, Ordering::SeqCst);
+        crate::generate::ACCOUNT_CHECK_RANGE.store(self.saved_ranges.0, Ordering::SeqCst);
+        crate::generate::STORAGE_CHECK_RANGE.store(self.saved_ranges.1, Ordering::SeqCst);
+    }
+}
+
+/// Sets Go `accountCheckRange` and `storageCheckRange` (restored by the `Serial` guard).
+pub fn set_check_ranges(account: Option<usize>, storage: Option<usize>) {
+    if let Some(a) = account {
+        crate::generate::ACCOUNT_CHECK_RANGE.store(a, Ordering::SeqCst);
+    }
+    if let Some(s) = storage {
+        crate::generate::STORAGE_CHECK_RANGE.store(s, Ordering::SeqCst);
     }
 }
 
 /// Takes the global test lock keeping the default aggregator limit.
 pub fn serial() -> Serial {
     let guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    Serial { _guard: guard, saved: AGGREGATOR_MEMORY_LIMIT.load(Ordering::SeqCst) }
+    Serial {
+        _guard: guard,
+        saved: AGGREGATOR_MEMORY_LIMIT.load(Ordering::SeqCst),
+        saved_ranges: (
+            crate::generate::ACCOUNT_CHECK_RANGE.load(Ordering::SeqCst),
+            crate::generate::STORAGE_CHECK_RANGE.load(Ordering::SeqCst),
+        ),
+    }
 }
 
 /// Takes the global test lock and sets `aggregatorMemoryLimit` (restored on drop).

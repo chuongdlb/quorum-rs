@@ -1,6 +1,10 @@
 //! Port of `core/state/snapshot/iterator_binary.go`: a recursive binary merge iterator over a
 //! stack of diff layers (the slow, simple reference of the fast iterator).
 
+// Go only uses the binary iterators in tests and benchmarks (they are the simple reference
+// the fast iterator is checked against); they are compiled here but unused outside the tests.
+#![allow(dead_code)]
+
 use std::sync::Arc;
 
 use quorum_common::Hash;
