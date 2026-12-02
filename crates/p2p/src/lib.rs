@@ -4,5 +4,6 @@ pub mod enode;
 pub mod enr;
 pub mod log;
 pub mod nat;
+pub mod rlpx;
 pub mod netutil;
 pub mod url;
