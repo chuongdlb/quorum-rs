@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <atomic>
 #include <mutex>
 #include <set>
 #include <string>
@@ -56,11 +57,19 @@ class GoBloomFilterPolicy : public leveldb::FilterPolicy {
 // opened at all. This Env therefore does not lock the file again: it only keeps a process
 // wide table of the locked names, which keeps two opens of one directory inside this
 // process refused (the flock already does on Linux, this holds on every platform).
-class ExternalLockEnv : public leveldb::EnvWrapper {
+class QuorumEnv : public leveldb::EnvWrapper {
  public:
-  ExternalLockEnv() : leveldb::EnvWrapper(leveldb::Env::Default()) {}
+  // external_lock: the caller holds the directory lock (see above); the env then only keeps its
+  // process wide table. Whatever the lock, every file read and written through this env is
+  // counted (goleveldb's `leveldb.iostats`, which the Go node exports as eth/db/chaindata/disk/read|write).
+  explicit QuorumEnv(bool external_lock)
+      : leveldb::EnvWrapper(leveldb::Env::Default()), external_lock_(external_lock) {}
+
+  std::atomic<uint64_t> read_bytes{0};
+  std::atomic<uint64_t> write_bytes{0};
 
   leveldb::Status LockFile(const std::string& fname, leveldb::FileLock** lock) override {
+    if (!external_lock_) return target()->LockFile(fname, lock);
     *lock = nullptr;
     std::lock_guard<std::mutex> g(mu());
     if (!held().insert(fname).second) {
@@ -71,6 +80,7 @@ class ExternalLockEnv : public leveldb::EnvWrapper {
   }
 
   leveldb::Status UnlockFile(leveldb::FileLock* lock) override {
+    if (!external_lock_) return target()->UnlockFile(lock);
     Held* h = static_cast<Held*>(lock);
     {
       std::lock_guard<std::mutex> g(mu());
@@ -80,10 +90,81 @@ class ExternalLockEnv : public leveldb::EnvWrapper {
     return leveldb::Status::OK();
   }
 
+  leveldb::Status NewSequentialFile(const std::string& f, leveldb::SequentialFile** r) override {
+    leveldb::SequentialFile* t = nullptr;
+    leveldb::Status s = target()->NewSequentialFile(f, &t);
+    *r = s.ok() ? new CountedSeq(t, &read_bytes) : nullptr;
+    return s;
+  }
+  leveldb::Status NewRandomAccessFile(const std::string& f, leveldb::RandomAccessFile** r) override {
+    leveldb::RandomAccessFile* t = nullptr;
+    leveldb::Status s = target()->NewRandomAccessFile(f, &t);
+    *r = s.ok() ? new CountedRand(t, &read_bytes) : nullptr;
+    return s;
+  }
+  leveldb::Status NewWritableFile(const std::string& f, leveldb::WritableFile** r) override {
+    leveldb::WritableFile* t = nullptr;
+    leveldb::Status s = target()->NewWritableFile(f, &t);
+    *r = s.ok() ? new CountedWrite(t, &write_bytes) : nullptr;
+    return s;
+  }
+  leveldb::Status NewAppendableFile(const std::string& f, leveldb::WritableFile** r) override {
+    leveldb::WritableFile* t = nullptr;
+    leveldb::Status s = target()->NewAppendableFile(f, &t);
+    *r = s.ok() ? new CountedWrite(t, &write_bytes) : nullptr;
+    return s;
+  }
+
  private:
   struct Held : public leveldb::FileLock {
     explicit Held(const std::string& n) : name(n) {}
     std::string name;
+  };
+  class CountedSeq : public leveldb::SequentialFile {
+   public:
+    CountedSeq(leveldb::SequentialFile* t, std::atomic<uint64_t>* c) : t_(t), c_(c) {}
+    ~CountedSeq() override { delete t_; }
+    leveldb::Status Read(size_t n, leveldb::Slice* result, char* scratch) override {
+      leveldb::Status s = t_->Read(n, result, scratch);
+      if (s.ok()) c_->fetch_add(result->size(), std::memory_order_relaxed);
+      return s;
+    }
+    leveldb::Status Skip(uint64_t n) override { return t_->Skip(n); }
+
+   private:
+    leveldb::SequentialFile* t_;
+    std::atomic<uint64_t>* c_;
+  };
+  class CountedRand : public leveldb::RandomAccessFile {
+   public:
+    CountedRand(leveldb::RandomAccessFile* t, std::atomic<uint64_t>* c) : t_(t), c_(c) {}
+    ~CountedRand() override { delete t_; }
+    leveldb::Status Read(uint64_t offset, size_t n, leveldb::Slice* result, char* scratch) const override {
+      leveldb::Status s = t_->Read(offset, n, result, scratch);
+      if (s.ok()) c_->fetch_add(result->size(), std::memory_order_relaxed);
+      return s;
+    }
+
+   private:
+    leveldb::RandomAccessFile* t_;
+    std::atomic<uint64_t>* c_;
+  };
+  class CountedWrite : public leveldb::WritableFile {
+   public:
+    CountedWrite(leveldb::WritableFile* t, std::atomic<uint64_t>* c) : t_(t), c_(c) {}
+    ~CountedWrite() override { delete t_; }
+    leveldb::Status Append(const leveldb::Slice& d) override {
+      leveldb::Status s = t_->Append(d);
+      if (s.ok()) c_->fetch_add(d.size(), std::memory_order_relaxed);
+      return s;
+    }
+    leveldb::Status Close() override { return t_->Close(); }
+    leveldb::Status Flush() override { return t_->Flush(); }
+    leveldb::Status Sync() override { return t_->Sync(); }
+
+   private:
+    leveldb::WritableFile* t_;
+    std::atomic<uint64_t>* c_;
   };
   static std::mutex& mu() {
     static std::mutex m;
@@ -93,6 +174,7 @@ class ExternalLockEnv : public leveldb::EnvWrapper {
     static std::set<std::string> s;
     return s;
   }
+  bool external_lock_;
 };
 
 }  // namespace
@@ -101,7 +183,7 @@ struct qldb {
   leveldb::DB* db = nullptr;
   leveldb::Cache* cache = nullptr;
   leveldb::FilterPolicy* policy = nullptr;
-  leveldb::Env* env = nullptr;  // owned, outlives the db
+  QuorumEnv* env = nullptr;  // owned, outlives the db
   leveldb::ReadOptions ro;
 };
 
@@ -145,10 +227,8 @@ int qldb_open(const char* path, size_t block_cache_bytes, size_t write_buffer_by
   o.compression = leveldb::kSnappyCompression;
   h->cache = leveldb::NewLRUCache(block_cache_bytes);
   h->policy = new GoBloomFilterPolicy(bloom_bits);
-  if (external_lock) {
-    h->env = new ExternalLockEnv();
-    o.env = h->env;
-  }
+  h->env = new QuorumEnv(external_lock != 0);
+  o.env = h->env;
   o.block_cache = h->cache;
   o.filter_policy = h->policy;
   o.write_buffer_size = write_buffer_bytes;
@@ -265,6 +345,12 @@ char* qldb_property(qldb* h, const char* name, size_t* len) {
   out[v.size()] = 0;
   *len = v.size();
   return out;
+}
+
+// Bytes read from and written to files through this database's env since it was opened.
+void qldb_iostats(qldb* h, uint64_t* read, uint64_t* write) {
+  *read = h->env->read_bytes.load(std::memory_order_relaxed);
+  *write = h->env->write_bytes.load(std::memory_order_relaxed);
 }
 
 void qldb_compact_range(qldb* h, const char* b, size_t blen, const char* e, size_t elen) {

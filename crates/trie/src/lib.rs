@@ -8,6 +8,7 @@ mod errors;
 mod fastcache;
 mod hasher;
 mod keccak;
+mod memcache_metrics;
 mod iterator;
 mod node;
 mod proof;

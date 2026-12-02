@@ -80,6 +80,8 @@ impl Drop for RawDb {
     }
 }
 
+mod meter;
+
 struct Shared {
     slot: RwLock<Option<Arc<RawDb>>>,
     read_only: bool,
@@ -190,12 +192,18 @@ impl LevelDb {
     /// Go `leveldb.NewCustom`: `customize` may modify the options.
     pub fn new_custom(
         file: impl AsRef<Path>,
-        _namespace: &str,
+        namespace: &str,
         customize: impl FnOnce(&mut Options),
     ) -> Result<LevelDb> {
         let mut options = Options::default();
         customize(&mut options);
-        LevelDb::open_with(file.as_ref(), &options)
+        let db = LevelDb::open_with(file.as_ref(), &options)?;
+        // Go registers the namespace's metrics and starts the `meter` goroutine for every database; here
+        // only when metrics are enabled and the database is named (an unnamed one is not part of a node).
+        if !namespace.is_empty() && quorum_metrics::enabled() {
+            meter::start(&db, namespace);
+        }
+        Ok(db)
     }
 
     /// Opens (creating if needed) the database with explicit options, repairing it when it
@@ -324,9 +332,15 @@ impl Closer for LevelDb {
 
 impl Stater for LevelDb {
     /// Supported properties: `leveldb.num-files-at-level<N>`, `leveldb.stats`,
-    /// `leveldb.compcount` and `leveldb.writedelay` (goleveldb text layout). Other
+    /// `leveldb.compcount`, `leveldb.writedelay` and `leveldb.iostats` (goleveldb text layout). Other
     /// goleveldb properties are not available and report "leveldb: not found".
     fn stat(&self, property: &str) -> Result<String> {
+        if property == "leveldb.iostats" {
+            // goleveldb: "Read(MB):%.5f Write(MB):%.5f" of the bytes read from and written to the storage files
+            let (mut r, mut w) = (0u64, 0u64);
+            self.with_db(|db| unsafe { ffi::qldb_iostats(db, &mut r, &mut w) })?;
+            return Ok(format!("Read(MB):{:.5} Write(MB):{:.5}", r as f64 / 1048576.0, w as f64 / 1048576.0));
+        }
         let name = CString::new(property).map_err(|_| Error::NotFound(ERR_NOT_FOUND))?;
         let mut len = 0usize;
         let p = self.with_db(|db| unsafe { ffi::qldb_property(db, name.as_ptr(), &mut len) })?;

@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
+use quorum_metrics::{new_registered_gauge, new_registered_meter, Gauge, Meter};
+
 use crate::error::{Error, Result};
 
 pub const ERR_CLOSED: &str = "closed";
@@ -52,11 +54,68 @@ impl IndexEntry {
 
 /// Counters standing in for the Go read/write meters and size gauge shared by all tables
 /// of a freezer.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct FreezerMetrics {
     pub read: AtomicU64,
     pub write: AtomicU64,
     pub size: AtomicI64,
+    /// The registered metrics `<namespace>ancient/read|write|size` (no-ops unless metrics are enabled).
+    meters: Option<FreezerMeters>,
+}
+
+struct FreezerMeters {
+    read: Arc<dyn Meter>,
+    write: Arc<dyn Meter>,
+    size: Arc<dyn Gauge>,
+}
+
+impl std::fmt::Debug for FreezerMetrics {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FreezerMetrics").field("read", &self.read).field("write", &self.write).field("size", &self.size).finish()
+    }
+}
+
+impl FreezerMetrics {
+    /// The counters of a freezer of `namespace` (Go `NewFreezer`: `<namespace>ancient/read`, `ancient/write` meters
+    /// and the `ancient/size` gauge, shared by all tables).
+    pub fn registered(namespace: &str) -> FreezerMetrics {
+        FreezerMetrics {
+            meters: Some(FreezerMeters {
+                read: new_registered_meter(&format!("{namespace}ancient/read"), None),
+                write: new_registered_meter(&format!("{namespace}ancient/write"), None),
+                size: new_registered_gauge(&format!("{namespace}ancient/size"), None),
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn mark_read(&self, n: u64) {
+        self.read.fetch_add(n, Ordering::Relaxed);
+        if let Some(m) = &self.meters {
+            m.read.mark(n as i64);
+        }
+    }
+
+    fn mark_write(&self, n: u64) {
+        self.write.fetch_add(n, Ordering::Relaxed);
+        if let Some(m) = &self.meters {
+            m.write.mark(n as i64);
+        }
+    }
+
+    fn size_inc(&self, n: i64) {
+        self.size.fetch_add(n, Ordering::Relaxed);
+        if let Some(m) = &self.meters {
+            m.size.inc(n);
+        }
+    }
+
+    fn size_dec(&self, n: i64) {
+        self.size.fetch_sub(n, Ordering::Relaxed);
+        if let Some(m) = &self.meters {
+            m.size.dec(n);
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -185,7 +244,7 @@ impl FreezerTable {
                 }
             }
         };
-        table.metrics.size.fetch_add(size as i64, Ordering::Relaxed);
+        table.metrics.size_inc(size as i64);
         Ok(table)
     }
 
@@ -360,7 +419,7 @@ impl FreezerTable {
 
         // Retrieve the new size and update the total size counter
         let new_size = self.size_nolock(&st)?;
-        self.metrics.size.fetch_sub(old_size as i64 - new_size as i64, Ordering::Relaxed);
+        self.metrics.size_dec(old_size as i64 - new_size as i64);
         Ok(())
     }
 
@@ -424,8 +483,8 @@ impl FreezerTable {
         // Write indexEntry
         st.index.as_mut().unwrap().write_all(&idx.marshal())?;
 
-        self.metrics.write.fetch_add(b_len as u64 + INDEX_ENTRY_SIZE, Ordering::Relaxed);
-        self.metrics.size.fetch_add(b_len as i64 + INDEX_ENTRY_SIZE as i64, Ordering::Relaxed);
+        self.metrics.mark_write(b_len as u64 + INDEX_ENTRY_SIZE);
+        self.metrics.size_inc(b_len as i64 + INDEX_ENTRY_SIZE as i64);
         self.items.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -484,7 +543,7 @@ impl FreezerTable {
         let len = end.checked_sub(start).ok_or_else(|| Error::other("invalid index entry: end before start"))?;
         let mut blob = vec![0u8; len as usize];
         read_at_full(data_file, &mut blob, start as u64)?;
-        self.metrics.read.fetch_add(blob.len() as u64 + 2 * INDEX_ENTRY_SIZE, Ordering::Relaxed);
+        self.metrics.mark_read(blob.len() as u64 + 2 * INDEX_ENTRY_SIZE);
         Ok(blob)
     }
 

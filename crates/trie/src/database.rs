@@ -7,7 +7,7 @@
 //!   Go's struct size);
 //! * the clean cache is a port of `fastcache` (`crate::fastcache`) including its journal file
 //!   format, so a Go-written clean-cache journal loads here and vice versa;
-//! * metrics and info/debug logging are omitted.
+//! * the `trie/memcache/*` metrics are registered (`crate::memcache_metrics`); info/debug logging is omitted.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -22,6 +22,7 @@ use quorum_rlp::{count_values, split, split_list, split_string, Kind};
 
 use crate::dirties::{Dirties, NIL};
 use crate::fastcache::FastCache;
+use crate::memcache_metrics::memcache;
 use crate::node::{must_decode_node, Node};
 
 /// Go `common.StorageSize` (float64).
@@ -257,6 +258,8 @@ impl Database {
 
     /// Go `NewDatabaseWithConfig`.
     pub fn with_config(diskdb: Arc<dyn KeyValueStore>, config: Option<&Config>) -> Arc<Database> {
+        // Go registers the `trie/memcache/*` metrics when the package is initialised
+        let _ = memcache();
         let mut cleans = None;
         if let Some(c) = config {
             if c.cache > 0 {
@@ -314,6 +317,7 @@ impl Database {
         if g.dirties.contains_key(&hash) {
             return;
         }
+        memcache().dirty_write.mark(size as i64);
         // Create the cached entry for this node
         let entry = CachedNode {
             blob: blob.into_boxed_slice(),
@@ -366,10 +370,13 @@ impl Database {
     /// Go `Database.node`: retrieves a cached trie node from memory, or from disk. Returns `None`
     /// if none can be found.
     pub(crate) fn resolve(&self, hash: &Hash) -> Option<Node> {
+        let m = memcache();
         // Retrieve the node from the clean cache if available
         if let Some(c) = &self.cleans {
             if let Some(enc) = c.get(&hash.0) {
                 if !enc.is_empty() {
+                    m.clean_hit.mark(1);
+                    m.clean_read.mark(enc.len() as i64);
                     return Some(must_decode_node(Some(hash), &enc));
                 }
             }
@@ -378,9 +385,12 @@ impl Database {
         {
             let g = self.inner.read().unwrap();
             if let Some(dirty) = g.dirties.get(hash) {
+                m.dirty_hit.mark(1);
+                m.dirty_read.mark(dirty.size as i64);
                 return Some(must_decode_node(Some(hash), &dirty.blob));
             }
         }
+        m.dirty_miss.mark(1);
         // Content unavailable in memory, attempt to retrieve from disk
         let enc = match self.diskdb.get(&hash.0) {
             Ok(enc) => enc,
@@ -389,6 +399,8 @@ impl Database {
         // Go checks `enc == nil`; an existing empty value decodes (and panics) in must_decode_node.
         if let Some(c) = &self.cleans {
             c.set(&hash.0, &enc);
+            m.clean_miss.mark(1);
+            m.clean_write.mark(enc.len() as i64);
         }
         Some(must_decode_node(Some(hash), &enc))
     }
@@ -400,10 +412,13 @@ impl Database {
         if *hash == Hash::ZERO {
             return Err(NotFoundError);
         }
+        let m = memcache();
         // Retrieve the node from the clean cache if available
         if let Some(c) = &self.cleans {
             if let Some(enc) = c.get(&hash.0) {
                 if !enc.is_empty() {
+                    m.clean_hit.mark(1);
+                    m.clean_read.mark(enc.len() as i64);
                     return Ok(enc);
                 }
             }
@@ -412,14 +427,19 @@ impl Database {
         {
             let g = self.inner.read().unwrap();
             if let Some(dirty) = g.dirties.get(hash) {
+                m.dirty_hit.mark(1);
+                m.dirty_read.mark(dirty.size as i64);
                 return Ok(dirty.blob.to_vec());
             }
         }
+        m.dirty_miss.mark(1);
         // Content unavailable in memory, attempt to retrieve from disk
         let enc = rawdb::read_trie_node(&*self.diskdb, hash);
         if !enc.is_empty() {
             if let Some(c) = &self.cleans {
                 c.set(&hash.0, &enc);
+                m.clean_miss.mark(1);
+                m.clean_write.mark(enc.len() as i64);
             }
             return Ok(enc);
         }
@@ -496,6 +516,11 @@ impl Database {
         g.gcnodes += (nodes - g.dirties.len()) as u64;
         g.gcsize += storage - g.dirties_size;
         g.gctime += start.elapsed();
+
+        let m = memcache();
+        m.gc_time.update(start.elapsed());
+        m.gc_size.mark((storage - g.dirties_size) as i64);
+        m.gc_nodes.mark((nodes - g.dirties.len()) as i64);
     }
 
     /// Go `dereference`: private locked version of Dereference.
@@ -671,6 +696,11 @@ impl Database {
         g.flushnodes += (nodes - g.dirties.len()) as u64;
         g.flushsize += storage - g.dirties_size;
         g.flushtime += start.elapsed();
+
+        let m = memcache();
+        m.flush_time.update(start.elapsed());
+        m.flush_size.mark((storage - g.dirties_size) as i64);
+        m.flush_nodes.mark((nodes - g.dirties.len()) as i64);
         g.shrink();
         Ok(())
     }
@@ -691,6 +721,10 @@ impl Database {
         // doesn't see an inconsistent state (referenced data removed from memory cache during
         // commit but not yet in persistent storage). This is ensured by only uncaching existing
         // data when the database write finalizes.
+        let (nodes, storage, start) = {
+            let g = self.inner.read().unwrap();
+            (g.dirties.len(), g.dirties_size, Instant::now())
+        };
         let batch = self.diskdb.new_batch();
 
         // Move all of the accumulated preimages into a write batch
@@ -729,6 +763,10 @@ impl Database {
             g.preimages = Some(HashMap::new());
             g.preimages_size = 0.0;
         }
+        let m = memcache();
+        m.commit_time.update(start.elapsed());
+        m.commit_size.mark((storage - g.dirties_size) as i64);
+        m.commit_nodes.mark((nodes - g.dirties.len()) as i64);
         // Reset the garbage collection statistics
         g.gcnodes = 0;
         g.gcsize = 0.0;
@@ -871,6 +909,7 @@ impl KeyValueWriter for Cleaner<'_> {
         // Move the flushed node into the clean cache to prevent insta-reloads
         if let Some(c) = self.cleans {
             c.set(&hash.0, rlp);
+            memcache().clean_write.mark(rlp.len() as i64);
         }
         Ok(())
     }

@@ -97,10 +97,10 @@ const TABLE_NAMES: [&str; 5] = [
 
 impl Freezer {
     /// Go `newFreezer`: creates a chain freezer that moves ancient chain data into
-    /// append-only flat file containers. `namespace` only names metrics in Go.
-    pub fn new(datadir: impl AsRef<Path>, _namespace: &str, readonly: bool) -> Result<Freezer> {
+    /// append-only flat file containers. `namespace` names the metrics (`<namespace>ancient/read|write|size`).
+    pub fn new(datadir: impl AsRef<Path>, namespace: &str, readonly: bool) -> Result<Freezer> {
         let datadir = datadir.as_ref();
-        let metrics = Arc::new(FreezerMetrics::default());
+        let metrics = Arc::new(FreezerMetrics::registered(namespace));
         // Ensure the datadir is not a symbolic link if it exists.
         if let Ok(info) = std::fs::symlink_metadata(datadir) {
             if info.file_type().is_symlink() {

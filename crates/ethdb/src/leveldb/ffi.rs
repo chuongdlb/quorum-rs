@@ -62,6 +62,7 @@ extern "C" {
     pub fn qldb_iter_key(it: *mut qldb_iter, len: *mut usize) -> *const u8;
     pub fn qldb_iter_value(it: *mut qldb_iter, len: *mut usize) -> *const u8;
     pub fn qldb_iter_status(it: *mut qldb_iter, msg: *mut *mut c_char) -> c_int;
+    pub fn qldb_iostats(db: *mut qldb, read: *mut u64, write: *mut u64);
     pub fn qldb_property(db: *mut qldb, name: *const c_char, len: *mut usize) -> *mut c_char;
     pub fn qldb_compact_range(
         db: *mut qldb,
