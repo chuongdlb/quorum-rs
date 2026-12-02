@@ -507,7 +507,9 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
 - Verdict: **W-1 is fixed at 4d5cc26.** On this corpus and these vectors, no input is accepted
   by one side and rejected by the other, apart from the 25 declared big-integer cases.
 - Not re-checked at 4d5cc26: everything else in this audit, including `cargo test --workspace`
-  and the other probes.
+  and the other probes. In particular, the fix also changed `ListDecoder::next`/`next_optional`,
+  which the rawdb accessors and the receipt-storage fallbacks use. A `rawdb-sweep` of D5/D6 at
+  4d5cc26 against the existing Go TSVs is still to do.
 
 #### D-1 `quorum-rlp`/`quorum-types`: decode error texts differ from Go (node level under the 2026-12-02 scope; not a finding)
 
@@ -589,8 +591,8 @@ workspace member of the audited tree. Every run uses fresh copies of the archive
 - Limit: 21 files whose trace exceeds 200 MB are skipped on both sides. 18 of them are W1 files,
   mostly the heavy `stQuadraticComplexityTest`/`stStaticCall` `*50000*` cases. `--compare`
   does not read the `truncated` lists at all. I checked by hand that the two lists are equal.
-  These 21 files are not covered by F-FIX-2 in this run; W1 (§3) still checks their roots
-  through the plain-mode output.
+  These 21 files are not covered by F-FIX-2 in this run; W1 (CRITERIA §3.2) still checks
+  their roots through the plain-mode output, but it is not part of this audit.
 - Negative control (small): the first 10 lines of `w1-files.txt` hold 7 files. Go truncated 4
   of them, leaving 3 compared files (`modexp.json`, `CALLBlake2f.json`, `CALLCODEBlake2f.json`).
   With `bench/stub/evm` as candidate, all 3 differ and compare exits 1.
