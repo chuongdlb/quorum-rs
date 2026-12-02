@@ -2326,6 +2326,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "quorum-raft"
+version = "24.4.1"
+dependencies = [
+ "libc",
+ "log",
+]
+
+[[package]]
 name = "quorum-rlp"
 version = "24.4.1"
 dependencies = [

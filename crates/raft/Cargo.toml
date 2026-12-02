@@ -1,0 +1,10 @@
+[package]
+name = "quorum-raft"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Port of GoQuorum raft (and the etcd raft, wal, snap and rafthttp packages it uses)"
+
+[dependencies]
+log = "0.4"
+libc = "0.2"
