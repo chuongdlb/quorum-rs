@@ -1,0 +1,72 @@
+# CIFS stand-in pass, image quorum-rs:0373415 (Id sha256:146cc2bdf006b3359d8684b1e6550a8f84e7f3fa145eb682e4beaaf03f76c722), Go quorumengineering/quorum:24.4
+# 2026-12-03, rig acceptance/cifs run from scratch/evm-cifs; rs-args.txt = '--user 0 quorum-rs:0373415' (no mounted binary); v1..v5 all on fresh CIFS volumes //172.30.0.2/share/p0373415/vN; v1 --cpus 1 --memory 2g; node.sh unchanged (--metrics --pprof --pprof.addr 0.0.0.0 --pprof.port 6060)
+# phases start 02:45:02Z head=1101 load1 12.66 (host), end 02:52:26Z load1 5.52
+
+## phases.sh output (verbatim)
+== phase0: restart all five (v1 Go)
+v1 stop exit=0 oom=false
+synced head=1110 net=1110 after 10.2s
+[phase0-restart-all] blocks 1121..1211 (91), v1 sealed 18 (cycles ~18.2), rotation=string order: True, +>2s blocks: [], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+== phase1: Go -> Go control
+v1 stop exit=0 oom=false
+synced head=1216 net=1216 after 11.1s
+[phase1-go-go] blocks 1212..1317 (106), v1 sealed 20 (cycles ~21.2), rotation=string order: False, +>2s blocks: [(1216, 10, 'v2')], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+== phase2: Go -> Rust
+v1 stop exit=0 oom=false
+synced head=1320 net=1320 after 1.0s
+[phase2-go-rust] blocks 1318..1420 (103), v1 sealed 21 (cycles ~20.6), rotation=string order: True, +>2s blocks: [], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+== phase3: Rust -> Go rollback
+v1 stop exit=0 oom=false
+synced head=1422 net=1423 after 1.0s
+[phase3-rust-go] blocks 1422..1516 (95), v1 sealed 18 (cycles ~19.0), rotation=string order: False, +>2s blocks: [(1425, 10, 'v2')], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+done
+
+## docker events of evmc-v1 (ns epoch)
+1796265909491316066 start quorumengineering/quorum:24.4 exit=<no value>
+1796266022661401095 kill quorumengineering/quorum:24.4 exit=<no value>
+1796266022929873867 stop quorumengineering/quorum:24.4 exit=<no value>
+1796266022940129183 die quorumengineering/quorum:24.4 exit=0
+1796266024505058600 start quorumengineering/quorum:24.4 exit=<no value>
+1796266137481732347 kill quorumengineering/quorum:24.4 exit=<no value>
+1796266137757319701 stop quorumengineering/quorum:24.4 exit=<no value>
+1796266137772949334 die quorumengineering/quorum:24.4 exit=0
+1796266139347086776 start quorum-rs:0373415 exit=<no value>
+1796266242416701978 kill quorum-rs:0373415 exit=<no value>
+1796266242676067830 stop quorum-rs:0373415 exit=<no value>
+1796266242685735196 die quorum-rs:0373415 exit=0
+1796266244216722564 start quorumengineering/quorum:24.4 exit=<no value>
+
+## metrics fetches (Rust v1, http://172.30.0.11:6060/debug/metrics/prometheus from alpine on network evmcifs)
+-- fetch 1
+  HTTP/1.1 200 OK
+---
+# TYPE chain_head_block gauge
+chain_head_block 1320
+# TYPE eth_db_chaindata_disk_write gauge
+eth_db_chaindata_disk_write 0
+bytes=17263
+-- fetch 2
+  HTTP/1.1 200 OK
+---
+# TYPE chain_head_block gauge
+chain_head_block 1362
+# TYPE eth_db_chaindata_disk_write gauge
+eth_db_chaindata_disk_write 71642
+bytes=17555
+-- fetch 3
+  HTTP/1.1 200 OK
+---
+# TYPE chain_head_block gauge
+chain_head_block 1404
+# TYPE eth_db_chaindata_disk_write gauge
+eth_db_chaindata_disk_write 142109
+bytes=17564
+
+## Rust v1 stop
+INFO [12-03|02:50:42.414] Got interrupt, shutting down... 
+INFO [12-03|02:50:42.457] Blockchain stopped 
+
+## Go v1 after rollback
+INFO [12-03|02:50:44.739] Loaded most recent local header          number=1422 hash=6b40eb..57a5bb td=1423 age=2s
+INFO [12-03|02:50:44.739] Loaded most recent local full block      number=1422 hash=6b40eb..57a5bb td=1423 age=2s
+INFO [12-03|02:50:44.739] Loaded most recent local fast block      number=1422 hash=6b40eb..57a5bb td=1423 age=2s
