@@ -26,7 +26,7 @@ for step in ${SEQ//,/ }; do
   i=$((i+1)); L=$R/$i$step; rm -rf $L; mkdir -p $L; chmod 777 $L
   docker run --rm --privileged alpine:3.20 sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
   static=$B/static-empty.json; [ $step = c ] && static=$B/static-peer.json
-  if [ $IMPL = go ]; then pre=""; img=$GO; else pre="--user 0 -v $D/bin-rel/geth:/usr/local/bin/geth:ro"; img=quorum-rs-evmcifs:80959f3; fi
+  if [ $IMPL = go ]; then pre=""; img=$GO; else pre=${RS_PRE-"--user 0 -v $D/bin-rel/geth:/usr/local/bin/geth:ro"}; img=${RS_IMG:-quorum-rs-evmcifs:80959f3}; fi   # RS_PRE="--user 0" RS_IMG=quorum-rs:<commit> runs a node image as it is
   ts=$(now)
   docker run -d --name evmbig-$TAG --network evmcifs --ip 172.30.0.21 --cpus 1 --memory ${MEM:-2g} --memory-swap ${MEM:-2g} $pre \
     -e POD_IP=172.30.0.21 -p 127.0.0.1:18600:8545 \

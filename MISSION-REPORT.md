@@ -24,8 +24,8 @@ complete.
 
 | Criterion | State on 2026-12-03 | Evidence |
 |---|---|---|
-| Function at protocol level | Ethereum fixtures: every per-test outcome equal to Go's. Go and Rust nodes reach consensus together under clique, IBFT, QBFT and raft, and sync from each other. Private transactions, multiple private states, permissioning, contract extension and qlight are ported and wired; the last four wirings are tested but not independently audited | `README.md` table, `acceptance/STATUS.md` |
-| Data written by Go | 11 of 11 Go data directories pass in both directions (Rust continues Go's data, Go continues Rust's) | `AUDIT-4.md`, `AUDIT-5.md` |
+| Function at protocol level | Ethereum fixtures: every per-test outcome equal to Go's. Go and Rust nodes reach consensus together under clique, IBFT, QBFT and raft, and sync from each other. Private transactions, multiple private states, permissioning, contract extension and qlight are ported and wired; the wirings of the last three are tested but not independently audited | `README.md` table, `acceptance/STATUS.md` |
+| Data written by Go | 11 of 11 Go data directories pass in both directions (Rust continues Go's data, Go continues Rust's), run natively on macOS; in Linux containers the auditor re-ran three (clique, private transactions, multiple private states), and QBFT data is covered there by the rehearsals below | `AUDIT-4.md`, `AUDIT-5.md`, `STATUS.md` |
 | CPU and memory at half of Go | **Not shown; deferred by the owner.** Near the target under load, about equal to Go at rest | section 10 |
 | Code pushed to the owner's GitHub | Yes, private repository `quorum-rs`, branch `main` | |
 
@@ -46,9 +46,17 @@ id `sha256:146cc2bd…c722`, 183 MB; no product code changed between `0373415` a
    directory on an SMB share mounted with the production options. Go→Go control, Go→Rust and
    Rust→Go all passed: no lock or permission error, 21 proposals by the Rust node all in round 0,
    clean stop in 0.3 s, Go reopened the Rust-written data at the same block, memory peak 72 MiB
-   under a 2 GB limit, and no error line that Go does not also print.
+   under a 2 GB limit, and no error line that Go does not also print. This run was executed by a
+   worker agent and spot-checked by the lead from its logs; the auditor did not re-run it, so
+   `STATUS.md` still cites the earlier build for this row.
+3. *Production-size data* (`acceptance/cifs/big/bigrun.sh`, result file
+   `acceptance/cifs/results-2026-12-03/big-startup-2M-0373415.txt`, run by the lead): the same
+   image started twice on a copy of a 2,000,000-block Go data directory (with Go's log index) on
+   the SMB share, 1 CPU / 2 GB. RPC was up after 2.4 s and 1.2 s, the log index was not rebuilt,
+   peak memory was 151 MiB then 83 MiB (43 and 38 MiB of it anonymous), and both stops were clean
+   in 0.4 s.
 
-What these two runs do **not** cover, and what therefore remains a risk of the first real swap:
+What these runs do **not** cover, and what therefore remains a risk of the first real swap:
 
 - The real Azure Files service (only a Samba stand-in was used).
 - The deployment pipeline's changing steps: they have only been run as dry runs.
