@@ -227,3 +227,38 @@ Run `prof-s1` on `quorum-rs:9a39c8f` gave 33 PASS and 3 FAIL. All three FAILs we
   - After its first SIGKILL Go rewound to genesis as Rust did (snapshot disk layer still at the genesis root; core/blockchain.go:309-320 SetHeadBeyondRoot), switched to fast sync, then failed fast sync ("trie node … failed with all peers") for about 28 min. It did not rejoin within 300 s on kills 1–3. Rust rejoined after every kill.
   - The 108.7 s at 0.3 s is therefore not worse than Go.
 - Rollback rows, removedb and final agreement PASS. But under F-4, every Rust stop in this run was a SIGKILL after the 60 s grace period, so the swap-out times and the rollback rows describe a kill, not a stop. Both Go starts on a Rust-stopped datadir logged "Head state missing, repairing". These rows are re-run on 744b1e6, with the clean-stop-and-start check, before stage 1 can PASS.
+
+### G (final): stage 1 on `quorum-rs:0373415`, run `prof-s2`, 2026-12-03 06:39–09:25: PASS, 44/44
+
+Image: `quorum-rs:0373415`, sha256:146cc2bdf006b3359d8684b1e6550a8f84e7f3fa145eb682e4beaaf03f76c722, 183 MB. It was built with the owner's command and the root `Dockerfile` from `git archive 0373415`. The commit contains the F-3, F-4, F-5 and bloom-indexer fixes and the root Dockerfile.
+- Image probes: the pipeline probe prints 1. The stop probe gives pid1=geth, exit 0, "Got interrupt" and "Blockchain stopped".
+- F-5(a) on this image: `account new` with stdin closed exits 1 with no key, as Go does.
+- Bloom audit (`profile/bloomaudit.py`, `bloomaudit-0373415.txt`), on an 8800-block tailgen logs chain with 2 sections and a tail:
+  - The Rust index is byte-identical to Go's: 4099 keys and values.
+  - eth_getLogs gives 15/15 identical answers for Go on the Go datadir, Rust on the Rust datadir, and Rust on the Go-indexed datadir. Logs are found in section 0 (423), section 1 (423) and the tail (63).
+  - The dry run on the unwired 744b1e6 had no Rust index, so the check is not vacuous.
+
+Stage 1: load1 was between 1.8 and 10.8 at every check, and every check passed.
+- Clean stops: all 7 swaps logged `clean-stop-and-start`, 2 of them Rust stops. Each stop exited 0 in 0.3–0.6 s with both "Got interrupt" and "Blockchain stopped". The next start (Go on a Rust datadir and Rust on a Go datadir) loaded exactly the head it stopped at (264→264 and 299→299 after Rust stops), with no "Head state missing".
+- Rotation: the Rust run and the Go→Go control on the same history are identical. Over 26 blocks: string 20, both 6, byte 0, neither 0; 1 round>0 block each.
+- Own turns after the rejoin: 6/6 sealed by the node itself at round 0, for Rust and for Go.
+- Authorship: equal under the corrected rule.
+- Timestamps: every kind is in the Go-only set. txs/rust 10 ×9, empty/rust 60 ×3. The first own block after the catch-up import is 61 for both: Rust at block 182, Go control at block 155, both empty.
+  - The run's JSON labels the Go control's 155 sample `/rust`, because the implementation label is taken from validator-1's implementation at the time of the check. That is a cosmetic labelling error; the kinds are compared without the label.
+- Prometheus scrape: every 15 s through the mixed phase, 40/40 OK on the Rust validator (365–369 samples, at most 7 ms) and 40/40 OK on a Go validator (732–740 samples). All 7 Rust turns in that window (blocks 204–231) were sealed by it at round 0.
+  - The Rust page has about half Go's series. Coverage of the owner's dashboard is not audited here.
+- Lone rounds (`lone_rounds.py`):
+  - Control window 151–177 and mixed window 178–233: one round>0 block each, both by a Go proposer while validator-1 was down (152 and 179).
+  - No round was entered alone, and none with only one other node.
+  - The Rust validator logged no TIMER round change in the mixed window. It logged 3 in the never-restarted control and 3 while resyncing after kill 1.
+  - No block in the whole run reached round 2. The per-opportunity comparison rests on this run alone, because the storage agent's c4 runs were discarded for load.
+- Kills at 0.3 / 5.0 / 9.6 / 10.3 s: all four rejoined. Outage max gap 105.8 / 42.6 / 60.5 / 22.7 s, against 144.6 / 112.0 / 118.2 / 118.2 s for the Go kill control.
+  - Kill 1 rewound to genesis and synced after 184 s, as Go's first kill did (162 s, and then Go failed fast sync for about 28 min).
+  - Kills 2–4 rewound to block 171 and were back in about 11.5 s.
+- Rollbacks: Rust→Go after sealing (Go sealed 271) and Rust→Go after following (Go sealed 308) passed. Go→Rust again passed.
+- removedb: node 2's line exits 1 with the files left in both implementations.
+- Final agreement passed.
+
+SIGKILL parity (`prof-sk`, 744b1e6): Rust rewinds no further than Go. After the first kill, Go-killed and Rust-killed datadirs, whichever implementation started on them, all reloaded block 63, the last graceful stop. The rule is the same in both: core/blockchain.go:1685-1714, :1164 and :309-330; crates/core/src/blockchain.rs:1835-1867, :1309 and :466-474.
+
+Not tested: rolling stages 2–5 (Rust majority, all-Rust restart, short epoch, Go rejoin), the chart-line variant, W-4 cold-start rows, block numbers above the first 1024 checkpoint in a production-shaped run, Go start on a Rust-killed datadir alone on a quiet machine (79.5 s under load 70), and the node on a CIFS volume in a network (stage 1 ran on local volumes).
