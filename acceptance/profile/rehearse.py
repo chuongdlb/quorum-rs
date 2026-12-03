@@ -76,6 +76,7 @@ CONTROL_MIN = float(os.environ.get("CONTROL_MIN", "8"))   # history of each neve
 SETTLE_MIN = float(os.environ.get("SETTLE_MIN", "8"))     # after restart-all, before the swaps
 OBSERVE_MIN = float(os.environ.get("OBSERVE_MIN", "6"))   # after each swap
 MIXED_MIN = float(os.environ.get("MIXED_MIN", "10"))
+COLD_REPS = int(os.environ.get("COLD_REPS", "3"))
 MIN_HEAD = int(os.environ.get("MIN_HEAD", "0"))           # e.g. 1100: restart-all and swaps above block 1024
 NET = f"{PREFIX}-net"
 API = "admin,db,eth,debug,miner,net,shh,txpool,personal,web3,quorum,istanbul"
@@ -264,6 +265,7 @@ class Node:
             "-v", f"{os.path.join(self.inp, self.name)}:/keys:ro",
             "--entrypoint", "/bin/sh", img, "-c", script])
         self.impl = impl
+        self.down = False
         self.starts.append({"impl": impl, "t": time.time(), "image": img})
         log(f"start {self.name} {impl} ({img})")
 
@@ -288,6 +290,7 @@ class Node:
             h = self.head()
         except Exception:
             h = None
+        self.down = True
         t0 = time.time()
         if kill:
             sh(["docker", "kill", "--signal", "KILL", self.ctr], check=False)
@@ -373,6 +376,13 @@ class Scraper(threading.Thread):
         while not self.stop_ev.is_set():
             for n in self.nodes:
                 r = self.res[n.name]
+                if getattr(n, "down", False):
+                    continue   # stopped for a swap: the owner's Prometheus marks the target down, not an error
+                try:
+                    if n.head() is None:
+                        continue
+                except Exception:
+                    continue
                 r["impl"] = n.impl
                 t = time.time()
                 try:
@@ -1118,6 +1128,119 @@ def stage1(r, then_rolling=False):
     r.save("rolling")
 
 
+def cold_starts(r, impl, reps):
+    """W-4: the whole network stopped (clean) and started together, as the owner's five StatefulSets
+    would; per repetition: seconds to the full static mesh (3-4-4-4-3), to the first new block, the
+    round of the first new blocks and the TIMER round changes logged before it"""
+    out = []
+    for k in range(reps):
+        h0 = max(r.heads())
+        for m in r.nodes:
+            m.stop()
+        t0 = time.time()
+        for m in r.nodes:
+            m.start(impl)
+        mesh = wait(lambda: [len(m.rpc("admin_peers")) for m in r.nodes] == EXPECTED_PEERS, 900, step=0.5)
+        t_mesh = round(time.time() - t0, 1) if mesh else None
+        first = wait(lambda: min(m.head() or 0 for m in r.nodes if m.i in VALIDATORS) > h0, 900, step=0.5)
+        t_first = round(time.time() - t0, 1) if first else None
+        wait(lambda: min(m.head() or 0 for m in r.nodes) >= h0 + 3, 900, step=1)
+        h1 = min(r.heads())
+        ref = chain(r.go_reader(), min(h1, h0 + 3), h0 + 1)
+        timers = {m.name: m.logs().count("TIMER CHANGING ROUND") for m in r.nodes if m.i in VALIDATORS}
+        peers_at = [len(m.rpc("admin_peers")) for m in r.nodes]
+        rec = {"impl": impl, "rep": k + 1, "head_before": h0, "mesh_s": t_mesh, "first_block_s": t_first,
+               "rounds_of_first_blocks": [(x, ref[x][5]) for x in sorted(ref)], "timer_round_changes": timers, "peers_after": peers_at}
+        log("cold-start", rec)
+        out.append(rec)
+    r.res["measure"].setdefault("cold_starts", []).extend(out)
+    r.check(f"w4-cold-start-{impl}x{reps}-advances(informational: numbers in measure.cold_starts)",
+            all(o["first_block_s"] is not None for o in out), out)
+    return out
+
+
+def rolling(r):
+    """stages 2-5 in the production state, one run: validator-1, then node 2 (the follower; its line runs
+    `geth removedb` first and is judged as it behaves), validators 3, 4, 5 replaced one at a time; after
+    each step catch-up, peers, clean stop/start, quorum margin while it is down, own turns at round 0,
+    block intervals like Go's, no wedge, agreement; then single-node operations on the all-Rust network,
+    then the W-4 cold starts (all Rust, all Go control)"""
+    r.res["stage"] = "rolling"
+    r.phase = "rolling"
+    r.network_up()
+    time.sleep(HISTORY_MIN * 60)
+    r.stream.find_contract(r.nodes[0])
+    h = min(r.heads())
+    r.check("history-built", h and h > 0, {"head": h, "txs_sent": r.stream.sent, "tx_errors": r.stream.errors})
+    hR, _ = r.restart_all("all Go nodes restarted once")
+    obs = r.observe("rolling: all Go after restart-all", hR + 2, SETTLE_MIN)
+    rot = obs["rotation"]
+    r.check("rotation-is-string-order-after-restart-all", rot["neither"] == 0 and rot["byte"] == 0 and rot["string"] > 0, rot)
+    scr = Scraper(r.nodes)
+    scr.start()
+    v1 = r.nodes[0]
+    # Go control: validator-1 go->go, its first own block after the catch-up joins the Go-only timing set
+    ctl = r.swap(v1, "go", "validator-1 go->go (control)")
+    r.observe("rolling: after validator-1 go->go", ctl["head_before"] + 1, OBSERVE_MIN, own=v1,
+              own_from=ctl["head_before"] + ctl.get("blocks_committed_while_down", 0) + 1)
+    hG = min(r.heads())
+    ref, _ = agree(r.nodes, hG)
+    auth = authors(r.go_reader(), 1, hG)
+    first_go = (ctl["sealed_heights"] or [None])[0]
+    go_only = timing({x: ref[x] for x in ref if x > hR}, auth, lambda a: "go", catch_up={first_go} if first_go else set())
+    r.res["measure"]["go_only_timing"] = go_only
+    for k in range(N):
+        n = r.nodes[k]
+        val = k in VALIDATORS
+        rec = r.swap(n, "rust", f"{n.name} go->rust (step {k + 1}, {sum(m.impl == 'rust' for m in r.nodes) + 1} Rust)", expect_seal=val)
+        # quorum margin: with one validator down the other three (now a Go/Rust mix) must keep committing
+        if val:
+            r.check(f"quorum-margin-while-{n.name}-down", rec.get("network_advanced") and rec.get("blocks_committed_while_down", 0) >= DOWN_BLOCKS,
+                    {k2: rec.get(k2) for k2 in ("down_s", "blocks_committed_while_down", "network_advanced", "round_changes")})
+        own_from = rec["head_before"] + rec.get("blocks_committed_while_down", 0) + 1
+        o = r.observe(f"rolling: after {n.name} go->rust", rec["head_before"] + 1, OBSERVE_MIN, own=n if val else None, own_from=own_from)
+        if val:
+            ot = o["own_turns_string_order"]
+            r.check(f"own-turns-round0:{n.name}", ot["turns"] > 0 and ot["sealed_by_it_round0"] == ot["turns"] and not o["wedge_signatures"]
+                    and o["rotation"]["neither"] == 0 and o["rotation"]["byte"] == 0, {"own_turns": ot, "rotation": o["rotation"],
+                    "blocks_after_round_change": o["blocks_after_round_change"], "max_round": o["max_round"], "wedge_signatures": o["wedge_signatures"]})
+        h2 = min(r.heads())
+        ref, bad = agree(r.nodes, h2)
+        auth = authors(r.go_reader(), rec["head_before"], h2)
+        # the swapped node's first own block after its catch-up import is its own kind (Go control: first_go)
+        firsts = set((rec["sealed_heights"] or [])[:1]) if val else set()
+        win = {x: ref[x] for x in ref if x >= rec["head_before"]}
+        r.timing_check(go_only, timing(win, auth, r.impl_of, catch_up=firsts), f"after-{n.name}")
+        r.check(f"agreement-after-{n.name}", not bad, {"head": h2, "impls": [m.impl for m in r.nodes]})
+    # all five Rust
+    hA = min(r.heads())
+    o = r.observe("rolling: all Rust", hA, MIXED_MIN)
+    r.check("all-rust-rotation-and-no-wedge", o["rotation"]["neither"] == 0 and o["rotation"]["byte"] == 0 and not o["wedge_signatures"] and not o["disagreements"],
+            {k2: o[k2] for k2 in ("blocks", "rotation", "blocks_after_round_change", "max_round", "wedge_signatures", "disagreements")})
+    h2 = min(r.heads())
+    ref, _ = agree(r.nodes, h2)
+    auth = authors(r.go_reader(), hA, h2)
+    r.timing_check(go_only, timing({x: ref[x] for x in ref if x >= hA}, auth, r.impl_of), "all-rust")
+    # single-node operations on the all-Rust network
+    r.swap(r.nodes[2], "rust", "validator-3 rust->rust clean restart (all Rust)")
+    r.kills(r.nodes[3], offsets=(5.0,), impl="rust")
+    r.swap(r.nodes[4], "go", "validator-5 rust->go rollback on Rust-written data (all-Rust network)")
+    r.swap(r.nodes[4], "rust", "validator-5 go->rust again")
+    scr.stop_ev.set()
+    scr.join(30)
+    r.check("metrics-scraped-every-15s-through-rolling", all(v["ok"] > 0 and not v["errors"] for v in scr.res.values()), scr.res)
+    h3 = min(r.heads())
+    _, bad = agree(r.nodes, h3)
+    r.check("rolling-final-agreement", not bad, {"head": h3, "impls": [m.impl for m in r.nodes]})
+    r.res["tx"] = {"sent": r.stream.sent, "errors": r.stream.errors}
+    r.save("rolling")
+    # W-4, a separate labelled check: cold starts of the whole network, all Rust, then all Go as control
+    r.phase = "w4-cold-start"
+    cold_starts(r, "rust", COLD_REPS)
+    cold_starts(r, "go", COLD_REPS)
+    r.save("rolling")
+
+
 def down():
     for i in range(N):
         sh(["docker", "rm", "-f", f"{PREFIX}-goquorum-node-validator-{i + 1}"], check=False)
@@ -1133,7 +1256,9 @@ def main():
         return down()
     r = Rehearsal()
     try:
-        if cmd == "sigkill":
+        if cmd == "rolling":
+            rolling(r)
+        elif cmd == "sigkill":
             sigkill_parity(r)
             r.save("sigkill")
         elif cmd == "killctl":   # the kills of stage 1 with validator-1 on Go: the control for the Rust kills
