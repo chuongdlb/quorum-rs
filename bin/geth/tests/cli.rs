@@ -104,7 +104,7 @@ fn unknown_toml_keys_are_warned_about() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("c.toml");
     std::fs::write(&file, "[Eth]\nNetworkId = 5\nBogus = 1\n[Eth.Miner]\nGasFloor = 5\nWeird = true\n[Node.P2P]\nNope = 1\n").unwrap();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_geth")).arg("--config").arg(&file).arg("dumpconfig").output().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_geth")).arg("--datadir").arg(dir.join("d")).arg("--config").arg(&file).arg("dumpconfig").output().unwrap();
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "{stderr}");
     for k in ["Eth.Bogus", "Eth.Miner.Weird", "Node.P2P.Nope"] {

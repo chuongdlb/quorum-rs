@@ -25,7 +25,7 @@ complete.
 
 | Criterion | State on 2026-12-03 | Evidence |
 |---|---|---|
-| Function at protocol level | Ethereum fixtures: every per-test outcome equal to Go's. Go and Rust nodes reach consensus together under clique, IBFT, QBFT and raft, and sync from each other. Private transactions, multiple private states, permissioning, contract extension and qlight are ported and wired; the wirings of the last three were audited on 2026-12-04 (section 8; one qlight server defect found and fixed, re-judgement pending) | `README.md` table, `acceptance/STATUS.md` |
+| Function at protocol level | Ethereum fixtures: every per-test outcome equal to Go's. Go and Rust nodes reach consensus together under clique, IBFT, QBFT and raft, and sync from each other. Private transactions, multiple private states, permissioning, contract extension and qlight are ported and wired; the wirings of the last three were audited on 2026-12-04 (section 8; one qlight server defect found, fixed and re-judged) | `README.md` table, `acceptance/STATUS.md` |
 | Data written by Go | 11 of 11 Go data directories pass in both directions (Rust continues Go's data, Go continues Rust's), run natively on macOS; in Linux containers the auditor re-ran three (clique, private transactions, multiple private states), and QBFT data is covered there by the rehearsals below | `AUDIT-4.md`, `AUDIT-5.md`, `STATUS.md` |
 | CPU and memory at half of Go | **Not shown; deferred by the owner.** Near the target under load, about equal to Go at rest | section 10 |
 | Code pushed to the owner's GitHub | Yes, private repository `quorum-rs`, branch `main` | |
@@ -363,8 +363,8 @@ Not done or not verified when the agents were stopped (the owner cut the team to
   audited on 2026-12-04 (`acceptance/AUDIT-5.md` §I). Permissioning (v2), extension and snap
   sync pass in every Go/Rust pairing. qlight passes with Rust as client; with Rust as server
   the audit found F-6 (the `[Node.QP2P]` section of a config file was ignored, so the server
-  listened on the default port), fixed in `cc02579` with tests; the Rust qlight server's
-  function through the node is still to be re-judged. Not covered by the audit: permissioning
+  listened on the default port), fixed in `cc02579` with tests and re-judged: qlight now
+  passes in both arrangements (AUDIT-5 §I.3). Not covered by the audit: permissioning
   v1 and on raft, extension cancel/reject and across a restart, qlight TLS, snap-sync resume.
   The audit also found that one permissioning check always passes and that the extension
   flow it ran is not in the repository; both are test gaps, not product defects.
