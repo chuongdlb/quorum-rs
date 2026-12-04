@@ -123,6 +123,13 @@ same as a freshly started Go validator; serving node 2's synchronisation raised 
 506 MiB and the memory has not been given back since. The per-node target of one half is
 therefore not shown for the validators.
 
+Later readings (12:45 UTC, 3.7 to 4.8 hours of uptime) are unchanged: RSS 230 / 779 / 512 /
+306 / 233 MiB for nodes 1 to 5 (total 2,060, 0.44 of Go), idle validator CPU about 3.3 s per
+hour. Shown these numbers, the owner judged the footprint criterion acceptable as
+"approximately" met (2026-12-04). The cause of the memory kept after serving a synchronisation
+and of the idle CPU was not determined; a local diagnosis was started and stopped on that
+decision. An equal-uptime reading (39 hours) was not yet available when this was written.
+
 What these runs do **not** cover, and what therefore remains a risk of the first real swap:
 
 - A long run on the real Azure Files service (two nodes have run on it since 2026-12-04).
