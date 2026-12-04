@@ -1216,6 +1216,14 @@ def w4(r):
     r.restart_all("all Go nodes restarted once")
     r.stream.stop_ev.set()
     time.sleep(SETTLE_MIN * 60)
+    if os.environ.get("W4_GO_ONLY"):
+        # re-measure the Go control alone (a load spike confounded the first one)
+        cold_starts(r, "go", COLD_REPS)
+        h = min(r.heads())
+        _, bad = agree(r.nodes, h)
+        r.check("w4-go-only-final-agreement", not bad, {"head": h})
+        r.save("w4")
+        return
     go_p = stale_timer_probe(r, "go")
     go_c = cold_starts(r, "go", COLD_REPS)
     for m in r.nodes:
