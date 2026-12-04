@@ -79,9 +79,26 @@ machine: Rust 36.5 to 37.6 s to a full static mesh and 54 to 57 s to the first b
 36.7 s and 55 to 57 s. Nothing in it is specific to Rust; the earlier "Go about 5 s" figure was
 wrong (12.7). One run per stage.
 
+**First production swap (2026-12-04, by the owner's pipeline run; watched read-only by the lead).**
+Validators 1 and 3 were replaced on the production cluster with the image of `0373415`. Both
+opened their data on the real Azure Files shares at the block the Go node had stopped at, with no
+lock or permission error, rejoined their peers and took part in consensus; validator 1 proposed a
+block that the others committed. While the third node (validator 4) was stopped, the chain did
+not commit a block for 3 minutes (one block at round 4): one of the just-swapped validators had
+moved to higher rounds alone through the left-over timer described in 12.20, and with one
+validator down the remaining three had no quorum in any single round until their rounds met.
+The pipeline saw that the chain was not advancing, started validator 4 again unchanged on Go
+and stopped. Nothing was lost and the chain returned to round 0. In this incident only a Rust
+node was seen moving alone; that Go does the same rests on the local probe of 12.20, not on a
+production observation. The pipeline now stops a validator only after three consecutive blocks
+in the normal rhythm. State after the run: validators 1 and 3 on Rust, the other three on Go.
+A memory reading taken minutes later corrects the expectation in section 10.4: a Go node that
+had just restarted used about 100 MiB, the same as the two Rust nodes at the same age, so
+Go's 370 to 1,175 MiB is growth over 41 hours and the comparison must be made at equal uptime.
+
 What these runs do **not** cover, and what therefore remains a risk of the first real swap:
 
-- The real Azure Files service (only a Samba stand-in was used).
+- A long run on the real Azure Files service (two nodes have run on it since 2026-12-04).
 - The deployment pipeline's changing steps: they have only been run as dry runs.
 - For the rolling replacement: more than one run per stage, a validator-set checkpoint (the
   epoch is 30000 blocks and none was crossed), block numbers above 1024, the chart-rendered
