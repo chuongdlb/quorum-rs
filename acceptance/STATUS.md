@@ -50,7 +50,7 @@ Columns 1–5 give the latest evidence. "mac" means run natively on macOS, which
 | Multiple private states | D6 / I-MPS | PASS D6 at f6a92aa | mac PASS both at c9ce3cd | none known | | | feature: Linux row pending |
 | Permissioning | / permission_matrix (v2) | | mac PASS all 4 pairings + Go-Go control at ad23d04 (12/12 each; tx enforcement, operation answers and peers after deactivation identical to the control: AUDIT-5 §I.1) | none known | | | feature PASS (v2, QBFT); not covered: v1, raft, file-only lists, restart with populated contracts |
 | Contract extension | / ext_run (not in repo; copy in scratch/auditor/wire) | | mac PASS go-go, go-rust, rust-go, rust-rust at ad23d04 (8/8 each; AUDIT-5 §I.2) | none known; the committed geth test is registration only | | | feature PASS (create, extend, approve, share, recipient transacts); not covered: cancel, reject, MPS, PSV, PMT |
-| qlight | / I-QLIGHT | | mac at ad23d04: Go server + Rust client PASS 11/11 (private state equal at every height), Go-Go control PASS; Rust server + Go client FAIL | **F-6**: `[Node.QP2P]` of the config file ignored (bin/geth/src/config.rs:1049, no QP2P), the server listens on :30305 on all interfaces (AUDIT-5 §I.3) | | | client PASS; server: F-6 in the config-file form, its function not judged (the flag form binds all interfaces); not covered: TLS, external token management, MPS |
+| qlight | / I-QLIGHT | | mac at 0af2b1e: Rust server + Go client PASS 11/11 (config-file form, listener on the file's 127.0.0.1 port); Go server + Rust client PASS 11/11 (ad23d04); Go-Go control PASS; private state equal at every height | F-6 (config-file QP2P ignored) **fixed in cc02579**, re-judged: precedence as Go, tests not vacuous (mutant), empty table same as Go (AUDIT-5 §I.3) | | | PASS both arrangements; not covered: TLS, external token management, MPS, permissioning prefix |
 | Snap sync (Rust as syncer) | / I-SYNC-SNAP | | mac PASS at ad23d04: Go→Rust syncer, Rust→Go syncer, Go→Go control; Rust syncer runs the snap/1 path (same cycle and account-task counts as Go) and Go `snapshot verify-state` passes on its datadir (AUDIT-5 §I.4) | none known (ff2a4ac refusal is gone) | | | PASS; not covered: resume after stop, several peers, pivot move, large state |
 | Fast sync (Rust as syncer) | / I-SYNC-FAST | | mac PASS at ff2a4ac (96 s; Go/Go control 185 s); the c9ce3cd stall did not recur | none | | | feature: Linux row pending |
 
@@ -268,7 +268,7 @@ Candidate runs (dated; adapter `interop/adapters/rust.py`; results in
 | I-SYNC-SNAP (snap/1 both ways) | yes (`ad23d04`) | both ways plus Go-Go control, AUDIT-5 §I.4 |
 | I-PRIV (private txs Go↔Rust via mock PTM, PE, PMT, non-party) | no (L-1 only) | All state checks pass; the row fails on the PTM start-up probe count (AUDIT-4 L-1). Private tx and PMT propagation both ways: AUDIT-4 B |
 | I-MPS (per-PSI roots across implementations) | yes (`70119e5`; not re-run at `1de35da`) | passes with Go A / Rust B and with Rust A / Go B (AUDIT-4 A.2) |
-| I-QLIGHT (server/client both ways) | partial (`ad23d04`) | Go server → Rust client PASS; Rust server: F-6 (config-file QP2P ignored), function not judged, AUDIT-5 §I.3 |
+| I-QLIGHT (server/client both ways) | yes (`0af2b1e` Rust server, `ad23d04` Rust client) | both arrangements plus Go-Go control; F-6 fixed in cc02579, AUDIT-5 §I.3 |
 
 ## Footprint (CRITERIA §3; decided only from interleaved runs, `bench/compare.py`)
 

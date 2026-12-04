@@ -381,6 +381,29 @@ Binary: Rust `geth` built natively from `git archive ad23d04` (product code as a
   - the server permissioning prefix;
   - a client restart.
 
+#### I.3 re-judged after the F-6 fix (cc02579, built from `git archive 0af2b1e`, sha256 134d9aa26663d696…): F-6 FIXED, Rust qlight server PASS
+- Run: I-QLIGHT with the Rust server and the Go client, config-file form, 127.0.0.1 ports. PASS 11/11, 120 s of load, load1 5.2 at the start.
+  - The Rust server's qlight listener came up on the file's address (`127.0.0.1:48276` in `serverA.toml`, the same port in its "Started P2P networking" line).
+  - The Go client peered only with it and holds the same private state, with an equal `debug_privateStateRoot` at every height.
+  - The Go-Go control from §I.3 is reused as is: same Go binary, same harness and lib.py, 11/11.
+  - With Go server / Rust client passing too, qlight passes in both arrangements.
+- Precedence, by code reading against Go: the fix matches Go.
+  - `SetNodeConfig` applies `SetQP2PConfig` over a QP2P read from the file (flags.go:1544), and `SetQLightConfig` creates the `:30305` default only when there is none (flags.go:1903-1914).
+  - Rust does the same in `set_qlight_config` / `set_qp2p_config` (bin/geth/src/config.rs:458-504): the port flag overrides `ListenAddr`; `MaxPeers` is reset to 10 unless the flag is given; `EnableNodePermission` comes only from its flag; `NAT` is nil; `NoDial`, `NoDiscovery`, `DiscoveryV5` and `MaxPendingPeers` are forced; `NetRestrict` is replaced only by a non-empty flag; other file keys are kept.
+- The worker's tests (bin/geth/tests/cli.rs, 5 `qp2p_*`) are not vacuous. Run: all 5 pass on the fix.
+  - Mutant: the `[Node.QP2P]` parse disabled in a copy of the source. 4 of the 5 fail: file address, flags over file, NAT refused, dumpconfig round trip.
+  - `qp2p_default_is_unchanged` passes on the mutant, correctly: it tests the no-file default.
+- Open point (a), an empty `[Node.QP2P]` table. There is no difference from Go. Run with Go and Rust `dumpconfig` on a file holding only `[Node.QP2P]`, with `--qlight.server`:
+  - Both decode a zero config and both dump `ListenAddr = ""` with `MaxPeers = 10`.
+  - With `--qlight.server.p2p.port 42999` both dump `ListenAddr = ":42999"`.
+  - With an empty address neither server listens. Go p2p/server.go:460, :486 and Rust crates/p2p/src/server.rs:554, :616 both take the "neither dialing nor listening" path.
+- Open point (b), the round-trip test needing `--datadir`. The test is sound, and the lock was real but not a geth node.
+  - Run: Go and Rust `dumpconfig` on a datadir whose `geth/LOCK` is held both exit 1 with "datadir already used by another process". `makeConfigNode` builds the node and takes the instance lock in both implementations.
+  - Code reading: `unknown_toml_keys_are_warned_about` (cli.rs:107) runs `dumpconfig` on the default datadir. cargo runs the tests of one file in parallel, so a round trip on the default datadir would race with it for that lock.
+  - An own `--datadir` does not change what the round trip checks.
+  - Side finding: cli.rs:107 uses the user's real default datadir (`~/Library/Ethereum` on this Mac). It should get its own `--datadir` as well. That is a test-hygiene item for the test's owner.
+- Still not covered: TLS on the qlight link and on the client RPC, external token management, multitenancy, the server permissioning prefix, a client restart.
+
 ### I.4 Snap sync, Rust as syncer: PASS (the STATUS row was stale)
 - (a) Vacuity, by code reading of the row and by a run for the discriminator. Verdict: not vacuous against a full sync; snap versus fast is settled by the run.
   - The I-SYNC-SNAP row's `syncer-used-snap-sync(no-state-at-1000-on-archive-syncer)` rules out a silent full sync: the archive full-syncer has that state, as I-SYNC-FULL checks.
