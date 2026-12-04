@@ -533,6 +533,27 @@ Ratio = Rust / Go on the same workload; below 0.50 would meet the target.
   `geth init` step is worth keeping: it does the replay in a short-lived process.
 - Neither node was ever killed for memory at the production limit (1 CPU / 2 GB) in these runs.
 
+**Go baseline on the production cluster (read-only, 2026-12-04).** Before any swap, the five Go
+pods were sampled for one hour (30 samples, 2 minutes apart) about 39 hours after their last
+start, on a chain that is almost idle (one block per 60 s, nearly all empty):
+
+| Node | CPU, average (cumulative CPU seconds since start) | Working set | Of it anonymous (RSS) |
+|---|---|---|---|
+| validator 1 | 1.0 m (89 s) | 370 MiB | 366 MiB |
+| node 2 (non-validator, restores its data at start) | 5.3 m (1,488 s) | 2,427 MiB | 2,419 MiB |
+| validator 3 | 1.0 m (92 s) | 375 MiB | 365 MiB |
+| validator 4 | 1.5 m (135 s) | 1,175 MiB | 1,144 MiB |
+| validator 5 | 1.1 m (104 s) | 433 MiB | 429 MiB |
+
+Two things follow for the verdict. First, the memory of a long-running Go node in production is
+several times what a freshly started Go node showed in the local containers (53 to 60 MiB), and
+it is anonymous memory, not page cache; the "about 1.0 at rest" row in 10.3 therefore
+understates Go's real footprint, and the Rust node's local peaks (72 to 151 MiB, 30 to 63 MiB
+anonymous) would be under half of every row above. That is an expectation, not a result: the
+Rust node has not run on the cluster. Second, the validators' CPU is 1 to 2 millicores, the
+resolution of `kubectl top`, so the CPU half can only be judged from the containers' cumulative
+CPU seconds over equal uptimes (the node's cAdvisor metrics), not from `kubectl top`.
+
 To reach a verdict: run the footprint harness (`acceptance/bench/`, container method in
 `CRITERIA.md` §3.5) on the cluster with Go and Rust nodes on the same workload. To push the
 idle numbers down, the places to look are the LevelDB cache and write-buffer sizes, the clean
