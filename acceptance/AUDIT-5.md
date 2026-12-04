@@ -262,3 +262,60 @@ Stage 1: load1 was between 1.8 and 10.8 at every check, and every check passed.
 SIGKILL parity (`prof-sk`, 744b1e6): Rust rewinds no further than Go. After the first kill, Go-killed and Rust-killed datadirs, whichever implementation started on them, all reloaded block 63, the last graceful stop. The rule is the same in both: core/blockchain.go:1685-1714, :1164 and :309-330; crates/core/src/blockchain.rs:1835-1867, :1309 and :466-474.
 
 Not tested: rolling stages 2–5 (Rust majority, all-Rust restart, short epoch, Go rejoin), the chart-line variant, W-4 cold-start rows, block numbers above the first 1024 checkpoint in a production-shaped run, Go start on a Rust-killed datadir alone on a quiet machine (79.5 s under load 70), and the node on a CIFS volume in a network (stage 1 ran on local volumes).
+
+## H. Rolling stages 2–5 and W-4 on `quorum-rs:0373415`, 2026-12-04
+
+Runs, all on `quorum-rs:0373415` against `quorumengineering/quorum:24.4`, owner profile, live start line, local volumes. Evidence is under `quorum-rs-toolchain/scratch/auditor/`:
+- `prof-roll`: `rehearse.py rolling`, 06:51–09:14, `rolling.json` and `rolling.out`. load1 was 0.8–4.9 at every check before the W-4 tail.
+- `prof-w4`: `rehearse.py w4`, 10:15–11:17, `w4.json`. It contains the stale-timer probe for Go and Rust and the cold starts. The first attempt at 09:33 died on a docker exec timeout under foreign load (fixed in 0c146c5).
+- `prof-w4go`: `W4_GO_ONLY=1 rehearse.py w4`, 11:17–11:39. It re-measures the Go cold-start control at load1 4.4–12.8, because a foreign load spike (load5 44.7) confounded the Go reps in `prof-w4`.
+
+Load came from another user's container (`rl-forest-cpu`, pytest, about 400 % CPU) that ran on and off; it was not touched. No artificial load was added.
+
+### Rolling (prof-roll): 53/59 raw. Re-judged: PASS for stages 2–5, one harness crash in the W-4 tail (re-run separately)
+Production state: all Go restarted once, and the rotation is in string order after restart-all. Then a Go→Go control swap of validator-1, then validators 1, 2 (follower, `removedb` line), 3, 4 and 5 replaced by Rust one at a time. Every step passed:
+- clean stop and start;
+- catch-up and peers 3-4-4-4-3;
+- quorum margin while the node was down (the chain advanced with 4 of 5);
+- no wedge;
+- agreement after the step.
+
+Own turns at round 0 were all sealed by the node itself for v1, v3 and v5. Node 2 is a follower with no turns; its `removedb` line behaves as Go's, as in stage 1.
+
+On the all-Rust network:
+- The rotation is in string order, with no wedge.
+- validator-3 clean restart passed.
+- validator-4 SIGKILL at 5.0 s rejoined.
+- validator-5 rolled back to Go on Rust-written data, sealed, and was switched back to Rust: passed.
+- The Prometheus scrape passed every 15 s through the whole run.
+- `rolling-final-agreement` passed.
+
+The six raw FAILs, re-judged:
+1. `timestamps:after-v1`: the first empty block after the catch-up is 62 s on Rust. The Go control sample in this run is 60; Go gives 61 in prof-s2 and 62 in lx-late. The rule in Go is max(parent+60, now) (engine.go:333-335, request.go:72-77), so the extra seconds are when the catch-up import finished. This is a check error, and Rust matches Go.
+2. `timestamps:after-v3` and `timestamps:all-rust`: a txs block at 15 s is not in the Go-only set {10, 18, 21, 24, 27}. The exact-set rule is too strict: Go lands a txs block anywhere in [10, 60] when a transaction arrives during the empty wait, and in this same run Go itself produced 25 s in the after-v4 window. This is a check error.
+3. `timestamps:after-v4`: txs-first-after-catch-up 10 s is "unjudged" because there is no Go sample of that kind. 10 is the minimum Go allows. This is a check error.
+4. `own-turns-round0:v4`: turn 206 was lost and sealed at round 1 by another node, 6/7 at round 0. The cause is the stale empty-block timer:
+   - v4 imported 204 late and issued its request for 205 at once, which armed the 50 s `newRoundTimer`.
+   - 205 was committed before that timer fired. The timer then fired in sequence 206, where v4 was the proposer waiting its own empty delay, and v4 changed round alone.
+   - Go has the same code: request.go:58-63 stops the timer only on the next request, and final_committed.go:25 does not stop it. Rust mirrors it in request.rs:52-96 and final_committed.rs:15.
+   - Empirical check (`prof-w4`, `measure.stale_timer`): the node that will propose N+1 was stopped 1 s after N-1 arrived and restarted 13 s later. In 2/2 Go reps and 2/2 Rust reps the turn N+1 was lost, sealed at round 1 by another node, with 2 TIMER round changes in N+1 on the restarted node.
+   - Class (b): Go behaviour reproduced, not a Rust defect.
+5. `w4-cold-start/harness-step`: `docker logs` timed out at 120 s under load 42–52. This was a harness crash, fixed (try/except), and re-measured below.
+
+### W-4 cold starts: Rust = Go
+Method: full stop of all 5 nodes, then start of all 5 on the same implementation, idle network, 3 reps each. Mesh means peers back to 3-4-4-4-3.
+
+| run | load1 at check | mesh s | first block s | blocks at round > 0 in the first 3 |
+|---|---|---|---|---|
+| Go, prof-w4go (quiet) | 4.4–12.8 | 36.4 / 36.7 / 36.3 | 55.4 / 56.7 / 55.5 | rep 3: 1 block at round 1 |
+| Rust, prof-w4 (quiet) | 5.5 | 36.5 / 37.4 / 37.6 | 54.4 / 55.9 / 56.6 | none (rep 1: 2 TIMER lines on v5, no round > 0 block) |
+| Go, prof-w4 (load5 up to 44.7, confounded) | 16.1 at end | 36.5 / 38.8 / 37.3 | 51.4 / 38.9 / 52.6 | rep 1 round 4, rep 3 round 3 |
+| Rust, prof-roll (load 42–52, confounded) | 42+ | 37.9 / 38.7 / 38.6 | 104.7 / 54.0 / 38.6 | rep 1: 1 block at round 1 |
+
+On a quiet machine Rust and Go are equal within about 1 s on both measures:
+- about 37 s to a full static mesh;
+- about 55 s to the first block.
+
+The first block wait is mostly the 60 s empty period counted from the last block. Round changes on a cold start happen in both implementations, and under load the Go control needed rounds 3 and 4. Nothing here is specific to Rust.
+
+Not covered: the chart-line variant; a short-epoch stage (the epoch stays 30000, so no checkpoint was crossed); block numbers above 1024 in a production-shaped run; CIFS volumes in a network; more than one run per stage. The Go cold-start control has 3 reps on a quiet machine, and its first-attempt numbers are kept above only as a confounded record.
