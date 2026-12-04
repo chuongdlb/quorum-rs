@@ -7,6 +7,7 @@ import http.client
 import importlib.util
 import json
 import os
+import random
 import shutil
 import signal
 import socket
@@ -36,11 +37,19 @@ def digest(o):
 
 
 def free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
-    s.close()
-    return p
+    # INTEROP_PORTS=LO-HI: pick from that range (the machine's rule for this audit: 42000-52000)
+    rng = os.environ.get("INTEROP_PORTS")
+    for _ in range(200 if rng else 1):
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", random.randint(*map(int, rng.split("-"))) if rng else 0))
+        except OSError:
+            s.close()
+            continue
+        p = s.getsockname()[1]
+        s.close()
+        return p
+    raise RuntimeError("no free port in INTEROP_PORTS")
 
 
 def log(*a):
@@ -169,7 +178,7 @@ class Node:
         s.qlight_client = None          # dict(server_enode, server_rpc, psi): run as qlight client
         ns = {"clique": "clique", "ibft": "istanbul", "qbft": "istanbul", "raft": "raft"}[engine]
         s.api = "admin,eth,net,web3,txpool,personal,debug," + ns + api_extra
-        s.verbosity = 3
+        s.verbosity = int(os.environ.get("INTEROP_VERBOSITY", "3"))
         self.s = s
         self.proc = None
         self.logfile = os.path.join(workdir, s.name + ".log")

@@ -321,3 +321,80 @@ On a quiet machine Rust and Go are equal within about 1 s on both measures:
 The first block wait is mostly the 60 s empty period counted from the last block. Round changes on a cold start happen in both implementations, and under load the Go control needed rounds 3 and 4. Nothing here is specific to Rust.
 
 Not covered: the short-epoch stage of stages 2–5 and the chart-line variant; a checkpoint crossing (the epoch stays 30000, so no checkpoint was crossed); block numbers above 1024 in a production-shaped run; CIFS volumes in a network; more than one run per stage. The Go cold-start control has 3 reps on a quiet machine, and its first-attempt numbers are kept above only as a confounded record.
+
+## I. Feature wirings never audited (permissioning, contract extension, qlight) and the Rust snap syncer, 2026-12-04
+
+Binary: Rust `geth` built natively from `git archive ad23d04` (product code as at 0373415), release, sha256 38b854653f044de3…. Go: `quorum-rs-toolchain/gobin/geth` (24.4.1). All nodes bind 127.0.0.1 on ports 42000–52000 (`INTEROP_PORTS`, lib.py), except where noted under qlight. load1 was 2.2–9.6 at every start. Evidence: `quorum-rs-toolchain/scratch/auditor/wire/` (driver `drive.sh`, outputs `*.out`, row JSONs and logs; datadirs removed).
+
+### I.1 Permissioning (3aedf42): PASS
+- (a) Vacuity, by code reading of `bin/geth/tests/permission_matrix.py`:
+  - Service start, list agreement and connection enforcement are real checks. A Rust node that ignored `--permissioned` would not log "permission service: is now ready" (`every-node-ready`). As n0 in rust-* pairings it would accept the unlisted n4 (`n4-refused-before-org1`).
+  - Transaction enforcement is vacuous: `row.check("enforcement-answers-recorded", True, …)` always passes. The peer lists after `updateNodeStatus` (deactivation) are recorded but not checked.
+- (b) Re-run, `permission_matrix.sh`, v2 model:
+  - All four pairings pass, 12/12 checks each: go-go (control), rust-rust, go-rust, rust-go.
+  - I closed the vacuous parts by comparing with the Go-Go control. In every pairing, the 7 transaction-enforcement answers, the 13 operation answers (including the two errors, `changeAccountRole` and `removeRole`) and the peer counts after the deactivation (3/3/3/3/0) are identical to the control.
+- (c) Not covered:
+  - the v1 model;
+  - permissioning on raft;
+  - `disallowed-nodes.json` and the file-only `permissioned-nodes.json` without contracts;
+  - a restart of a permissioned network with populated contracts;
+  - the qlight server's permissioning prefix;
+  - the network-boot path with more than one admin account.
+
+### I.2 Contract extension (89c9fac): PASS
+- (a) Vacuity:
+  - The committed geth test `bin/geth/tests/extension.rs` only checks that the `quorumExtension` namespace is registered with a PTM and absent without one. It would pass with a service that does nothing.
+  - The mixed flow the commit message cites is not in the repo. It is the chain agent's `quorum-rs-toolchain/scratch/chain/ext_run.py` (deploy, `extendContract`, approve, state share, recipient transacts).
+  - By code reading that flow is not vacuous. The recipient gets the code only through the creator's service: `on_can_perform_state_share` → `SetSharedStateHash` (crates/extension/src/backend.rs:328-462), registered by bin/geth/src/cmds.rs:496. Without the service, `recipient-has-the-contract-code` fails in the rust-* pairings. In go-rust the Rust recipient's state hook must apply the shared state.
+- (b) Re-run, `ext_run.py` with the multi-node PTM mock: go-go (control), go-rust, rust-go and rust-rust all PASS, 8/8 checks each.
+- (c) Not covered:
+  - cancelling an extension;
+  - a rejected vote;
+  - multitenancy and multiple private states (PSI other than private);
+  - privacy-enhanced (PSV) contracts;
+  - privacy marker transactions;
+  - extension across a node restart;
+  - the flow not being in the repo (it should be committed with the tests if it is to count as the feature's test).
+
+### I.3 qlight (e8278a7): Rust client PASS; Rust server FAIL (F-6), its function otherwise not judged
+- (a) Vacuity:
+  - The committed `bin/geth/tests/qlight_matrix.py` checks sync, follow, proxied `eth_sendTransaction` and `eth_sign`, and the namespace rule.
+  - It has no private transactions. It uses fixed ports with the flag form, which binds all interfaces, so I did not run it under the binding rule.
+  - Instead I ran the auditor's I-QLIGHT row (`acceptance/interop/run.py`): a QBFT server with a mock PTM, a client with PSI `private`, two private contracts plus 120 s of public load. It checks that the client's private state and its `debug_privateStateRoot` at every height equal the server's.
+  - The client has no PTM, so equal private state can only come over qlight. A client that ignored `--qlight.client` would not peer only with the server's qlight port. The row is not vacuous.
+- (b) Re-run:
+  - go-go control: PASS, 11/11.
+  - Go server / Rust client: PASS, 11/11 (sync, private state at every height, proxied load all mined).
+  - Rust server / Go client: FAIL, the client never connected.
+- **F-6 (new):** the Rust binary ignores the `[Node.QP2P]` section of the `--config` TOML.
+  - The Node table is read for `P2P` (bin/geth/src/config.rs:1049) but never for `QP2P`. The key is accepted without error (:1196), so nothing warns.
+  - `set_qlight_config` therefore falls back to `listen_addr ":30305"` (config.rs:494-497). The Rust server announced its qlight listener on 30305, all interfaces, instead of the file's 127.0.0.1:42506. The client, configured for the file's port, found nothing.
+  - Go reads `QP2P *p2p.Config` from the file (node/config.go:84) and applies the flags over it (cmd/utils/flags.go:1544, :1903-1914).
+  - Impact: a qlight server configured by file listens on the wrong port and on every interface. Class (a), owner: geth config (`bin/geth/src/config.rs`).
+  - During that 90 s run the Rust server listened on 0.0.0.0:30305; nothing else was exposed.
+- (c) Not covered:
+  - the Rust server's function through the flag form (`--qlight.server.p2p.port`, binds all interfaces; the porting agent's matrix reports it PASS, not re-run here);
+  - TLS on the qlight P2P link and on the client's RPC to the server (`--qlight.tls*`, `--qlight.client.rpc.tls*`);
+  - token management `external` and the `qlight_*` namespace;
+  - multitenancy;
+  - the server permissioning prefix;
+  - a client restart.
+
+### I.4 Snap sync, Rust as syncer: PASS (the STATUS row was stale)
+- (a) Vacuity:
+  - The I-SYNC-SNAP row's `syncer-used-snap-sync(no-state-at-1000-on-archive-syncer)` rules out a silent full sync: the archive full-syncer has that state, as I-SYNC-FULL checks.
+  - The row cannot tell snap from fast. I added the discriminator with `INTEROP_VERBOSITY=4`. The Rust syncer logs 3 "Starting snapshot sync cycle", 32 "Scheduled account sync task" and 3 "Terminating snapshot sync cycle", the same counts as the Go syncer in the control. It runs the snap/1 path.
+- (b) Re-run:
+  - Go → Go control: PASS 7/7.
+  - Go source → Rust syncer: PASS 6/6, 84 s.
+  - Rust source → Go syncer: PASS 7/7, including Go `snapshot verify-state`.
+  - Go `snapshot verify-state` on a copy of the Rust-synced datadir: "Verified the state" (4017 accounts, 27046 slots).
+- (c) Not covered:
+  - a resumed snap sync after a stop (the `resume` scenario of `bin/geth/tests/smoke_snap_sync.py`, not run);
+  - Rust → Rust;
+  - several peers;
+  - a pivot move during the sync;
+  - state larger than about 4000 accounts;
+  - healing under heavy writes.
+
+Harness changes (acceptance/interop/lib.py): `INTEROP_PORTS=LO-HI` picks ports from that range, and `INTEROP_VERBOSITY` sets node verbosity. Defaults are unchanged.
