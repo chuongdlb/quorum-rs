@@ -822,6 +822,89 @@ fn dur_of(v: &toml::Value) -> Option<Duration> {
     }
 }
 
+/// Go decodes a `p2p.Config` table (`[Node.P2P]`, `[Node.QP2P]`): every key of `p2p.Config` that has a TOML name.
+/// `section` is the table name, for the error of the `NAT` key.
+#[allow(clippy::too_many_arguments)]
+fn apply_p2p_table(file: &str, text: &str, section: &str, p: &toml::value::Table, q: &mut quorum_p2p::server::Config, set_bootstrap: &mut bool, set_bootstrap_v5: &mut bool) -> Result<(), String> {
+    if let Some(v) = table_get(p, "MaxPeers").and_then(as_u64) {
+        q.max_peers = v as usize;
+    }
+    if let Some(v) = table_get(p, "MaxPendingPeers").and_then(as_u64) {
+        q.max_pending_peers = v as usize;
+    }
+    if let Some(v) = table_get(p, "NoDiscovery").and_then(|v| v.as_bool()) {
+        q.no_discovery = v;
+    }
+    if let Some(v) = table_get(p, "DiscoveryV5").and_then(|v| v.as_bool()) {
+        q.discovery_v5 = v;
+    }
+    if let Some(v) = table_get(p, "ListenAddr").and_then(|v| v.as_str()) {
+        q.listen_addr = v.to_string();
+    }
+    // `nat.Interface` has no TOML decoder in Go: any value is an error
+    if let Some(v) = table_get(p, "NAT") {
+        let (kind, need) = match v {
+            toml::Value::String(_) => ("string", ""),
+            toml::Value::Integer(_) => ("integer", ""),
+            toml::Value::Float(_) => ("float", ""),
+            toml::Value::Boolean(_) => ("boolean", ""),
+            toml::Value::Datetime(_) => ("datetime", ""),
+            toml::Value::Array(_) => ("array", " (need slice)"),
+            toml::Value::Table(_) => ("table", ""),
+        };
+        let mut in_p2p = false;
+        let mut line = 0;
+        for (i, l) in text.lines().enumerate() {
+            let t = l.trim();
+            if t.starts_with('[') {
+                in_p2p = t.trim_matches(|c| c == '[' || c == ']').trim().eq_ignore_ascii_case(section);
+            } else if in_p2p && t.split('=').next().map(|k| k.trim().eq_ignore_ascii_case("NAT")).unwrap_or(false) && t.contains('=') {
+                line = i + 1;
+            }
+        }
+        return Err(format!("{file}, line {line}: (p2p.Config.NAT) cannot unmarshal TOML {kind} into nat.Interface{need}"));
+    }
+    if let Some(v) = table_get(p, "NoDial").and_then(|v| v.as_bool()) {
+        q.no_dial = v;
+    }
+    let nodes = |key: &str, v: &toml::Value| -> Result<Vec<quorum_p2p::enode::Node>, String> {
+        as_str_list(v).iter().map(|u| quorum_p2p::enode::Node::parse(quorum_p2p::enode::valid_schemes(), u).map_err(|e| format!("{file}: {key}: {e}"))).collect()
+    };
+    if let Some(v) = table_get(p, "BootstrapNodes") {
+        q.bootstrap_nodes = nodes("BootstrapNodes", v)?;
+        *set_bootstrap = true;
+    }
+    if let Some(v) = table_get(p, "BootstrapNodesV5") {
+        q.bootstrap_nodes_v5 = nodes("BootstrapNodesV5", v)?;
+        *set_bootstrap_v5 = true;
+    }
+    if let Some(v) = table_get(p, "StaticNodes") {
+        q.static_nodes = nodes("StaticNodes", v)?;
+    }
+    if let Some(v) = table_get(p, "TrustedNodes") {
+        q.trusted_nodes = nodes("TrustedNodes", v)?;
+    }
+    if let Some(v) = table_get(p, "DialRatio").and_then(as_u64) {
+        q.dial_ratio = v as usize;
+    }
+    if let Some(v) = table_get(p, "NodeDatabase").and_then(|v| v.as_str()) {
+        q.node_database = v.to_string();
+    }
+    if let Some(v) = table_get(p, "EnableMsgEvents").and_then(|v| v.as_bool()) {
+        q.enable_msg_events = v;
+    }
+    if let Some(v) = table_get(p, "EnableNodePermission").and_then(|v| v.as_bool()) {
+        q.enable_node_permission = v;
+    }
+    if let Some(v) = table_get(p, "DataDir").and_then(|v| v.as_str()) {
+        q.data_dir = v.to_string();
+    }
+    if let Some(v) = table_get(p, "NetRestrict") {
+        q.net_restrict = Some(quorum_p2p::netutil::Netlist::parse(&as_str_list(v).join(",")).map_err(|e| format!("{file}: NetRestrict: {e}"))?);
+    }
+    Ok(())
+}
+
 /// Go `loadConfig`: decodes the TOML file over the defaults. Keys are matched case
 /// insensitively; the fields this node does not use are ignored.
 pub fn load_config(file: &str, cfg: &mut GethConfig) -> Result<(), String> {
@@ -1047,83 +1130,15 @@ pub fn load_config(file: &str, cfg: &mut GethConfig) -> Result<(), String> {
             c.enable_multitenancy = v;
         }
         if let Some(toml::Value::Table(p)) = table_get(n, "P2P") {
-            let q = &mut c.p2p;
-            if let Some(v) = table_get(p, "MaxPeers").and_then(as_u64) {
-                q.max_peers = v as usize;
-            }
-            if let Some(v) = table_get(p, "MaxPendingPeers").and_then(as_u64) {
-                q.max_pending_peers = v as usize;
-            }
-            if let Some(v) = table_get(p, "NoDiscovery").and_then(|v| v.as_bool()) {
-                q.no_discovery = v;
-            }
-            if let Some(v) = table_get(p, "DiscoveryV5").and_then(|v| v.as_bool()) {
-                q.discovery_v5 = v;
-            }
-            if let Some(v) = table_get(p, "ListenAddr").and_then(|v| v.as_str()) {
-                q.listen_addr = v.to_string();
-            }
-            // `nat.Interface` has no TOML decoder in Go: any value is an error
-            if let Some(v) = table_get(p, "NAT") {
-                let (kind, need) = match v {
-                    toml::Value::String(_) => ("string", ""),
-                    toml::Value::Integer(_) => ("integer", ""),
-                    toml::Value::Float(_) => ("float", ""),
-                    toml::Value::Boolean(_) => ("boolean", ""),
-                    toml::Value::Datetime(_) => ("datetime", ""),
-                    toml::Value::Array(_) => ("array", " (need slice)"),
-                    toml::Value::Table(_) => ("table", ""),
-                };
-                let mut in_p2p = false;
-                let mut line = 0;
-                for (i, l) in text.lines().enumerate() {
-                    let t = l.trim();
-                    if t.starts_with('[') {
-                        in_p2p = t.trim_matches(|c| c == '[' || c == ']').trim().eq_ignore_ascii_case("Node.P2P");
-                    } else if in_p2p && t.split('=').next().map(|k| k.trim().eq_ignore_ascii_case("NAT")).unwrap_or(false) && t.contains('=') {
-                        line = i + 1;
-                    }
-                }
-                return Err(format!("{file}, line {line}: (p2p.Config.NAT) cannot unmarshal TOML {kind} into nat.Interface{need}"));
-            }
-            if let Some(v) = table_get(p, "NoDial").and_then(|v| v.as_bool()) {
-                q.no_dial = v;
-            }
-            let nodes = |key: &str, v: &toml::Value| -> Result<Vec<quorum_p2p::enode::Node>, String> {
-                as_str_list(v).iter().map(|u| quorum_p2p::enode::Node::parse(quorum_p2p::enode::valid_schemes(), u).map_err(|e| format!("{file}: {key}: {e}"))).collect()
-            };
-            if let Some(v) = table_get(p, "BootstrapNodes") {
-                q.bootstrap_nodes = nodes("BootstrapNodes", v)?;
-                set_bootstrap = true;
-            }
-            if let Some(v) = table_get(p, "BootstrapNodesV5") {
-                q.bootstrap_nodes_v5 = nodes("BootstrapNodesV5", v)?;
-                set_bootstrap_v5 = true;
-            }
-            if let Some(v) = table_get(p, "StaticNodes") {
-                q.static_nodes = nodes("StaticNodes", v)?;
-            }
-            if let Some(v) = table_get(p, "TrustedNodes") {
-                q.trusted_nodes = nodes("TrustedNodes", v)?;
-            }
-            if let Some(v) = table_get(p, "DialRatio").and_then(as_u64) {
-                q.dial_ratio = v as usize;
-            }
-            if let Some(v) = table_get(p, "NodeDatabase").and_then(|v| v.as_str()) {
-                q.node_database = v.to_string();
-            }
-            if let Some(v) = table_get(p, "EnableMsgEvents").and_then(|v| v.as_bool()) {
-                q.enable_msg_events = v;
-            }
-            if let Some(v) = table_get(p, "EnableNodePermission").and_then(|v| v.as_bool()) {
-                q.enable_node_permission = v;
-            }
-            if let Some(v) = table_get(p, "DataDir").and_then(|v| v.as_str()) {
-                q.data_dir = v.to_string();
-            }
-            if let Some(v) = table_get(p, "NetRestrict") {
-                q.net_restrict = Some(quorum_p2p::netutil::Netlist::parse(&as_str_list(v).join(",")).map_err(|e| format!("{file}: NetRestrict: {e}"))?);
-            }
+            apply_p2p_table(file, &text, "Node.P2P", p, &mut c.p2p, &mut set_bootstrap, &mut set_bootstrap_v5)?;
+        }
+        // Quorum: Go decodes `QP2P *p2p.Config` (a new, zero valued config) when the file has the section;
+        // `set_qlight_config` then applies the qlight flags over it, as `SetNodeConfig` does in Go.
+        if let Some(toml::Value::Table(p)) = table_get(n, "QP2P") {
+            let mut q = quorum_p2p::server::Config::default();
+            let (mut unused, mut unused_v5) = (false, false);
+            apply_p2p_table(file, &text, "Node.QP2P", p, &mut q, &mut unused, &mut unused_v5)?;
+            c.qp2p = Some(q);
         }
     }
     if let Some(toml::Value::Table(m)) = table_get(root, "Metrics") {
@@ -1200,6 +1215,13 @@ const KNOWN_KEYS: &[(&str, &[&str])] = &[
     ),
     (
         "Node.P2P",
+        &[
+            "maxpeers", "maxpendingpeers", "dialratio", "nodiscovery", "discoveryv5", "bootstrapnodes", "bootstrapnodesv5", "staticnodes", "trustednodes", "netrestrict", "nodedatabase",
+            "listenaddr", "nat", "nodial", "enablemsgevents", "enablenodepermission", "datadir", "logger",
+        ],
+    ),
+    (
+        "Node.QP2P",
         &[
             "maxpeers", "maxpendingpeers", "dialratio", "nodiscovery", "discoveryv5", "bootstrapnodes", "bootstrapnodesv5", "staticnodes", "trustednodes", "netrestrict", "nodedatabase",
             "listenaddr", "nat", "nodial", "enablemsgevents", "enablenodepermission", "datadir", "logger",

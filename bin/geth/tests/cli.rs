@@ -1,4 +1,4 @@
-use quorum_geth::config::{dump_config, load_config, parse_duration, set_eth_config, set_node_config, default_node_config, EthConfig, GethConfig};
+use quorum_geth::config::{dump_config, load_config, parse_duration, set_eth_config, set_node_config, set_qlight_config, default_node_config, EthConfig, GethConfig};
 use quorum_geth::flags::{normalize_args, Cli};
 use clap::Parser;
 
@@ -112,6 +112,103 @@ fn unknown_toml_keys_are_warned_about() {
     }
     assert!(!stderr.contains("Ignoring unsupported key Eth.NetworkId"), "{stderr}");
     assert!(stdout.contains("NetworkId = 5") && stdout.contains("GasFloor = 5"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Go `makeConfigNode` for the qlight server settings: defaults, then the file (`loadConfig`), then
+/// `SetNodeConfig` and `SetQLightConfig` with the flags. `file` is the text of the TOML file, if any.
+fn qlight_cfg(tag: &str, file: Option<&str>, args: &[&str]) -> GethConfig {
+    let cli = parse(args);
+    let mut cfg = GethConfig::new();
+    if let Some(text) = file {
+        let dir = std::env::temp_dir().join(format!("geth-qp2p-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("c.toml");
+        std::fs::write(&f, text).unwrap();
+        let r = load_config(f.to_str().unwrap(), &mut cfg);
+        let _ = std::fs::remove_dir_all(&dir);
+        r.unwrap();
+    }
+    set_node_config(&cli.flags, &mut cfg.node).unwrap();
+    set_qlight_config(&cli.flags, &mut cfg.node, &mut cfg.eth).unwrap();
+    cfg
+}
+
+const QP2P_FILE: &str = "[Node.QP2P]\nListenAddr = \"127.0.0.1:42506\"\n";
+
+/// F-6: `[Node.QP2P]` of the config file is the qlight server's p2p config (Go `node.Config.QP2P`).
+#[test]
+fn qp2p_listen_addr_of_the_file_is_used() {
+    let cfg = qlight_cfg("file", Some(QP2P_FILE), &["--qlight.server"]);
+    assert_eq!(cfg.node.qp2p.as_ref().expect("qlight server has a QP2P").listen_addr, "127.0.0.1:42506");
+    // the main p2p server is not touched by it
+    assert_eq!(cfg.node.p2p.listen_addr, ":30303");
+}
+
+/// A flag given on the command line wins over the file (Go `SetQP2PConfig`: `ListenAddr` from
+/// `--qlight.server.p2p.port`, `MaxPeers` 10 unless `--qlight.server.p2p.maxpeers`, permissioning only by flag).
+#[test]
+fn qp2p_flags_win_over_the_file() {
+    let file = format!("{QP2P_FILE}MaxPeers = 3\nEnableNodePermission = true\nNodeDatabase = \"nodes.db\"\nDataDir = \"/qd\"\n");
+    let cfg = qlight_cfg("flags", Some(&file), &["--qlight.server", "--qlight.server.p2p.port", "42507"]);
+    let q = cfg.node.qp2p.as_ref().unwrap();
+    assert_eq!(q.listen_addr, ":42507", "the port flag overrides the file's ListenAddr");
+    assert_eq!(q.max_peers, 10, "SetQP2PConfig resets MaxPeers");
+    assert!(!q.enable_node_permission, "SetQP2PConfig sets EnableNodePermission from the flag only");
+    assert_eq!((q.node_database.as_str(), q.data_dir.as_str()), ("nodes.db", "/qd"), "keys that no flag sets keep the file's value");
+    assert!(q.no_dial && q.no_discovery && !q.discovery_v5 && q.max_pending_peers == 0);
+    // without the port flag the file's address stays; the other flags still apply over the file
+    let cfg = qlight_cfg("flags2", Some(&file), &["--qlight.server", "--qlight.server.p2p.maxpeers", "4", "--qlight.server.p2p.permissioning"]);
+    let q = cfg.node.qp2p.as_ref().unwrap();
+    assert_eq!(q.listen_addr, "127.0.0.1:42506");
+    assert_eq!(q.max_peers, 4);
+    assert!(q.enable_node_permission);
+}
+
+/// Neither file nor flag: the qlight server keeps Go's default `:30305`; without `--qlight.server` there is no QP2P at all,
+/// also when the file has the section (Go `SetQLightConfig`).
+#[test]
+fn qp2p_default_is_unchanged() {
+    let cfg = qlight_cfg("default", None, &["--qlight.server"]);
+    let q = cfg.node.qp2p.as_ref().unwrap();
+    assert_eq!((q.listen_addr.as_str(), q.max_peers), (":30305", 10));
+    assert!(qlight_cfg("noserver", None, &[]).node.qp2p.is_none());
+    assert!(qlight_cfg("noserver2", Some(QP2P_FILE), &[]).node.qp2p.is_none());
+    let q = qlight_cfg("portonly", None, &["--qlight.server", "--qlight.server.p2p.port", "42508"]).node.qp2p.unwrap();
+    assert_eq!(q.listen_addr, ":42508");
+}
+
+/// `NAT` has no decoder in Go, in `[Node.QP2P]` as in `[Node.P2P]`: an error naming the key, not an ignored key.
+#[test]
+fn qp2p_nat_is_refused_like_in_p2p() {
+    let dir = std::env::temp_dir().join(format!("geth-qp2p-nat-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("c.toml");
+    std::fs::write(&f, "[Node.QP2P]\nListenAddr = \"127.0.0.1:1\"\nNAT = \"none\"\n").unwrap();
+    let err = load_config(f.to_str().unwrap(), &mut GethConfig::new()).unwrap_err();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(err.contains("line 3") && err.contains("p2p.Config.NAT"), "{err}");
+}
+
+/// dumpconfig of a qlight server writes `[Node.QP2P]`; reading that dump back with `--config` keeps the values (binary level).
+#[test]
+fn qp2p_dumpconfig_roundtrip() {
+    let dir = std::env::temp_dir().join(format!("geth-qp2p-rt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dump = |file: &std::path::Path| {
+        // an own datadir: the default one may be locked by a node of the user
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_geth")).env("PRIVATE_CONFIG", "ignore").arg("--datadir").arg(dir.join("data")).arg("--config").arg(file).arg("--qlight.server").arg("dumpconfig").output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let f = dir.join("c.toml");
+    std::fs::write(&f, format!("{QP2P_FILE}NodeDatabase = \"nodes.db\"\n")).unwrap();
+    let first = dump(&f);
+    let section = first.split("[Node.QP2P]").nth(1).unwrap_or_else(|| panic!("no [Node.QP2P] in the dump:\n{first}"));
+    assert!(section.contains("ListenAddr = \"127.0.0.1:42506\"") && section.contains("NodeDatabase = \"nodes.db\""), "{section}");
+    let f2 = dir.join("d.toml");
+    std::fs::write(&f2, &first).unwrap();
+    assert_eq!(dump(&f2), first, "the dump read back gives the same dump");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
