@@ -1147,7 +1147,13 @@ def cold_starts(r, impl, reps):
         wait(lambda: min(m.head() or 0 for m in r.nodes) >= h0 + 3, 900, step=1)
         h1 = min(r.heads())
         ref = chain(r.go_reader(), min(h1, h0 + 3), h0 + 1)
-        timers = {m.name: m.logs().count("TIMER CHANGING ROUND") for m in r.nodes if m.i in VALIDATORS}
+        timers = {}
+        for m in r.nodes:
+            if m.i in VALIDATORS:
+                try:
+                    timers[m.name] = m.logs().count("TIMER CHANGING ROUND")
+                except Exception as e:
+                    timers[m.name] = f"log not read: {e!r}"[:80]
         peers_at = [len(m.rpc("admin_peers")) for m in r.nodes]
         rec = {"impl": impl, "rep": k + 1, "head_before": h0, "mesh_s": t_mesh, "first_block_s": t_first,
                "rounds_of_first_blocks": [(x, ref[x][5]) for x in sorted(ref)], "timer_round_changes": timers, "peers_after": peers_at}
@@ -1157,6 +1163,73 @@ def cold_starts(r, impl, reps):
     r.check(f"w4-cold-start-{impl}x{reps}-advances(informational: numbers in measure.cold_starts)",
             all(o["first_block_s"] is not None for o in out), out)
     return out
+
+
+def stale_timer_probe(r, impl, reps=2):
+    """the turn lost at block 206 of prof-roll: a validator whose sync import of block N-1 comes more than
+    a block period after N-1's timestamp issues its request for N at once; its empty-block delay timer
+    (request.go:82 / request.rs:91) then fires 50 s later, after N is committed, and starts a 10 s
+    ROUND-CHANGE timer in sequence N+1 (nothing stops that delay timer at the commit). If it proposes N+1
+    and N+1 is empty, that timer fires inside its own 50 s wait and the turn is lost. Reproduced on an
+    idle network (no transactions): X = proposer of N+1 is stopped 1 s after N-1 arrives and started
+    13 s later, on `impl`."""
+    _, st = val_orders()
+    out = []
+    for k in range(reps):
+        h = max(r.heads())
+        wait(lambda: r.watch.first_seen.get(h + 1), 400, step=0.05)
+        time.sleep(1)
+        ref = chain(r.go_reader(), h + 1, h)
+        m_prev = ref[h + 1][4]
+        p_n = st[(st.index(m_prev) + 1) % len(st)]
+        x_addr = st[(st.index(p_n) + 1) % len(st)]   # proposer of N+1 (round 0)
+        n = [m for m in r.nodes if addr(m.i).lower() == x_addr][0]
+        n.stop()
+        time.sleep(13)
+        n.start(impl)
+        ok = wait(lambda: min(m.head() or 0 for m in r.nodes if m.i in VALIDATORS) >= h + 3, 600, step=1)
+        ref = chain(r.go_reader(n), h + 3, h + 1)
+        lg = n.logs()
+        seq = h + 3
+        timer_lines = [l[:160] for l in lg.splitlines() if "TIMER CHANGING ROUND" in l and f"sequence={seq} " in l + " "]
+        rec = {"impl": impl, "rep": k + 1, "node": n.name, "N-1": h + 1, "N": h + 2, "N+1": seq, "advanced": bool(ok),
+               "proposer_N": p_n[:10], "block_N+1": {"miner": ref[seq][4][:10] if seq in ref else None, "round": ref[seq][5] if seq in ref else None,
+                                                     "txs": ref[seq][3] if seq in ref else None},
+               "turn_lost": seq in ref and not (ref[seq][4] == x_addr and ref[seq][5] == 0), "timer_round_changes_in_N+1": timer_lines[:3]}
+        log("stale-timer", rec)
+        out.append(rec)
+        time.sleep(70)
+    r.res["measure"].setdefault("stale_timer", []).extend(out)
+    return out
+
+
+def w4(r):
+    """W-4 cold starts on a quiet machine, all Go (control) then all Rust, and the stale-timer probe on
+    both; the network idle (no transactions) for the probe"""
+    r.res["stage"] = "w4"
+    r.phase = "w4"
+    r.network_up()
+    time.sleep(HISTORY_MIN * 60)
+    r.restart_all("all Go nodes restarted once")
+    r.stream.stop_ev.set()
+    time.sleep(SETTLE_MIN * 60)
+    go_p = stale_timer_probe(r, "go")
+    go_c = cold_starts(r, "go", COLD_REPS)
+    for m in r.nodes:
+        m.stop()
+    for m in r.nodes:
+        m.start("rust")
+    wait(lambda: [len(m.rpc("admin_peers")) for m in r.nodes] == EXPECTED_PEERS, 600, step=1)
+    r.progress_check("all Rust after switch")
+    time.sleep(SETTLE_MIN * 60)
+    rs_p = stale_timer_probe(r, "rust")
+    rs_c = cold_starts(r, "rust", COLD_REPS)
+    r.check("stale-timer-turn-loss-same-in-go-and-rust", [p["turn_lost"] for p in go_p] == [p["turn_lost"] for p in rs_p],
+            {"go": go_p, "rust": rs_p})
+    h = min(r.heads())
+    _, bad = agree(r.nodes, h)
+    r.check("w4-final-agreement", not bad, {"head": h})
+    r.save("w4")
 
 
 def rolling(r):
@@ -1258,6 +1331,8 @@ def main():
     try:
         if cmd == "rolling":
             rolling(r)
+        elif cmd == "w4":
+            w4(r)
         elif cmd == "sigkill":
             sigkill_parity(r)
             r.save("sigkill")
