@@ -272,11 +272,11 @@ Runs, all on `quorum-rs:0373415` against `quorumengineering/quorum:24.4`, owner 
 
 Load came from another user's container (`rl-forest-cpu`, pytest, about 400 % CPU) that ran on and off; it was not touched. No artificial load was added.
 
-### Rolling (prof-roll): 53/59 raw. Re-judged: PASS for stages 2–5, one harness crash in the W-4 tail (re-run separately)
+### Rolling (prof-roll): 53/59 raw. Re-judged: PASS for the five-node rolling replacement and the all-Rust operations, one harness crash in the W-4 tail (re-run separately). The short-epoch stage was not run
 Production state: all Go restarted once, and the rotation is in string order after restart-all. Then a Go→Go control swap of validator-1, then validators 1, 2 (follower, `removedb` line), 3, 4 and 5 replaced by Rust one at a time. Every step passed:
 - clean stop and start;
 - catch-up and peers 3-4-4-4-3;
-- quorum margin while the node was down (the chain advanced with 4 of 5);
+- quorum margin while the node was down, for validators 1, 3, 4 and 5: the chain committed 4 blocks with 3 of the 4 validators up, at most round 1 (node 2 is the follower, so its outage has no validator margin);
 - no wedge;
 - agreement after the step.
 
@@ -286,7 +286,7 @@ On the all-Rust network:
 - The rotation is in string order, with no wedge.
 - validator-3 clean restart passed.
 - validator-4 SIGKILL at 5.0 s rejoined.
-- validator-5 rolled back to Go on Rust-written data, sealed, and was switched back to Rust: passed.
+- validator-5 rolled back to Go on Rust-written data (it loaded head 303, caught up and showed no wedge) and was switched back to Rust: passed.
 - The Prometheus scrape passed every 15 s through the whole run.
 - `rolling-final-agreement` passed.
 
@@ -299,15 +299,17 @@ The six raw FAILs, re-judged:
    - 205 was committed before that timer fired. The timer then fired in sequence 206, where v4 was the proposer waiting its own empty delay, and v4 changed round alone.
    - Go has the same code: request.go:58-63 stops the timer only on the next request, and final_committed.go:25 does not stop it. Rust mirrors it in request.rs:52-96 and final_committed.rs:15.
    - Empirical check (`prof-w4`, `measure.stale_timer`): the node that will propose N+1 was stopped 1 s after N-1 arrived and restarted 13 s later. In 2/2 Go reps and 2/2 Rust reps the turn N+1 was lost, sealed at round 1 by another node, with 2 TIMER round changes in N+1 on the restarted node.
+   - Timing is the same on both sides: in all four reps the first TIMER line is 53–54 s before the probe's record line and the second follows 20.0 s later.
+   - Load: the Go probes ran at 10:27–10:35, which has no stamp of its own. The stamps around them are 2.9 at 10:24 and 16.1 (load15 41.9) at 10:54, so the Go probes may have run under the foreign load. The identical timing makes a load effect unlikely.
    - Class (b): Go behaviour reproduced, not a Rust defect.
 5. `w4-cold-start/harness-step`: `docker logs` timed out at 120 s under load 42–52. This was a harness crash, fixed (try/except), and re-measured below.
 
 ### W-4 cold starts: Rust = Go
-Method: full stop of all 5 nodes, then start of all 5 on the same implementation, idle network, 3 reps each. Mesh means peers back to 3-4-4-4-3.
+Method: full stop of all 5 nodes, then start of all 5 on the same implementation, idle network, 3 reps each. Mesh means peers back to 3-4-4-4-3. The load figures are stamps taken at the checks, not per rep.
 
 | run | load1 at check | mesh s | first block s | blocks at round > 0 in the first 3 |
 |---|---|---|---|---|
-| Go, prof-w4go (quiet) | 4.4–12.8 | 36.4 / 36.7 / 36.3 | 55.4 / 56.7 / 55.5 | rep 3: 1 block at round 1 |
+| Go, prof-w4go (quiet) | 4.4–12.8 | 36.4 / 36.7 / 36.3 | 55.4 / 56.7 / 55.5 | rep 3: 1 block at round 1 (rep 1: 2 TIMER lines on v5, no round > 0 block) |
 | Rust, prof-w4 (quiet) | 5.5 | 36.5 / 37.4 / 37.6 | 54.4 / 55.9 / 56.6 | none (rep 1: 2 TIMER lines on v5, no round > 0 block) |
 | Go, prof-w4 (load5 up to 44.7, confounded) | 16.1 at end | 36.5 / 38.8 / 37.3 | 51.4 / 38.9 / 52.6 | rep 1 round 4, rep 3 round 3 |
 | Rust, prof-roll (load 42–52, confounded) | 42+ | 37.9 / 38.7 / 38.6 | 104.7 / 54.0 / 38.6 | rep 1: 1 block at round 1 |
@@ -318,4 +320,4 @@ On a quiet machine Rust and Go are equal within about 1 s on both measures:
 
 The first block wait is mostly the 60 s empty period counted from the last block. Round changes on a cold start happen in both implementations, and under load the Go control needed rounds 3 and 4. Nothing here is specific to Rust.
 
-Not covered: the chart-line variant; a short-epoch stage (the epoch stays 30000, so no checkpoint was crossed); block numbers above 1024 in a production-shaped run; CIFS volumes in a network; more than one run per stage. The Go cold-start control has 3 reps on a quiet machine, and its first-attempt numbers are kept above only as a confounded record.
+Not covered: the short-epoch stage of stages 2–5 and the chart-line variant; a checkpoint crossing (the epoch stays 30000, so no checkpoint was crossed); block numbers above 1024 in a production-shaped run; CIFS volumes in a network; more than one run per stage. The Go cold-start control has 3 reps on a quiet machine, and its first-attempt numbers are kept above only as a confounded record.
