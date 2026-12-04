@@ -96,6 +96,33 @@ A memory reading taken minutes later corrects the expectation in section 10.4: a
 had just restarted used about 100 MiB, the same as the two Rust nodes at the same age, so
 Go's 370 to 1,175 MiB is growth over 41 hours and the comparison must be made at equal uptime.
 
+**All five nodes on Rust (2026-12-04, about 09:07 UTC, second pipeline run by the owner).**
+Validators 4 and 5 opened their data at the block the Go node had stopped at and proposed
+blocks at round 0. Node 2 (not a validator) restored its copy at block 934,015 and synchronised
+about 1.14 million blocks from the other Rust nodes in about 5 minutes. During the run one
+block needed round 2; there was no stall. No pod restarted. In the following 75 minutes every
+block was committed at round 0.
+
+First footprint readings on the cluster (cAdvisor; Go after about 39 hours of uptime, Rust
+after 1 to 2 hours, so this is **not** yet a comparison at equal uptime and not a verdict):
+
+| Node | Go RSS MiB | Rust RSS MiB | Go CPU s/h | Rust CPU s/h (idle, 09:18-10:20) |
+|---|---|---|---|---|
+| validator 1 | 366 | 223 | 2.3 | 3.3 |
+| node 2 | 2,419 | 778 | 38.2 (19.9 in a 30-minute window) | 2.5 |
+| validator 3 | 365 | 506 | 2.4 | 3.3 |
+| validator 4 | 1,144 | 300 | 3.5 | 3.3 |
+| validator 5 | 429 | 226 | 2.7 (3.0 in a 30-minute window) | 3.4 |
+| total | 4,723 | 2,033 | 49.0 | 15.8 |
+
+What the readings say, plainly: in total, memory is at 0.43 and CPU at 0.32 of Go, and both
+come almost entirely from node 2. An idle Rust validator does **not** use less CPU than an idle
+Go validator (about 3.3 s per hour against 2.3 to 3.0), and validator 3 uses more memory than
+its Go figure. Before node 2 synchronised, the Rust validators held about 95 to 110 MiB, the
+same as a freshly started Go validator; serving node 2's synchronisation raised them to 223 to
+506 MiB and the memory has not been given back since. The per-node target of one half is
+therefore not shown for the validators.
+
 What these runs do **not** cover, and what therefore remains a risk of the first real swap:
 
 - A long run on the real Azure Files service (two nodes have run on it since 2026-12-04).
