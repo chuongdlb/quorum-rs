@@ -271,7 +271,10 @@ class Node:
 
     def memory(self):
         """cgroup v2 of the container: lifetime peak (memory.peak), anon now, oom kills"""
-        _, out = sh(["docker", "exec", self.ctr, "cat", "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory.events"], check=False, timeout=30)
+        try:
+            _, out = sh(["docker", "exec", self.ctr, "cat", "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory.events"], check=False, timeout=30)
+        except subprocess.TimeoutExpired:
+            return {"impl": self.impl, "raw": "docker exec timed out"}
         lines = out.split()
         rec = {"impl": self.impl}
         try:
