@@ -18,7 +18,8 @@ Related documents:
 ## 1. Where the work stands
 
 **In one sentence:** the port exists, talks the protocol with Go nodes and runs on Go data; one
-node of it has passed the rehearsal for replacing a single validator of a Go QBFT network; it has
+node of it has passed the rehearsal for replacing a single validator of a Go QBFT network, and the
+rehearsal of replacing all five nodes one after another has passed after re-judging; it has
 not been deployed anywhere, the footprint target is not shown, and the overall goal is not yet
 complete.
 
@@ -65,13 +66,26 @@ id `sha256:146cc2bd…c722`, 183 MB; no product code changed between `0373415` a
    peak memory was 151 MiB then 83 MiB (43 and 38 MiB of it anonymous), and both stops were clean
    in 0.4 s.
 
+**Replacing the nodes one after another (rehearsed 2026-12-04, `acceptance/AUDIT-5.md` §H).** On
+the same image, in the production state (every Go node restarted once), after a Go→Go control:
+validators 1, 3, 4, 5 and the follower node 2 were replaced by Rust one at a time. Every step
+passed clean stop and start, catch-up, peer counts, no wedge and agreement; while a validator was
+down the chain kept committing with 3 of 4. On the all-Rust network a clean restart, a hard kill
+and a rollback of one node to Go on Rust-written data passed. Raw score 53 of 59; the auditor
+re-judged the 6 failures: 4 timestamp checks were too strict (Go itself gives the same spread),
+1 was a script crash under machine load, and 1 lost proposer turn is a Go behaviour that Go
+reproduced 2 of 2 times in a direct probe (12.20). Cold start of all five nodes on a quiet
+machine: Rust 36.5 to 37.6 s to a full static mesh and 54 to 57 s to the first block; Go 36.3 to
+36.7 s and 55 to 57 s. Nothing in it is specific to Rust; the earlier "Go about 5 s" figure was
+wrong (12.7). One run per stage.
+
 What these runs do **not** cover, and what therefore remains a risk of the first real swap:
 
 - The real Azure Files service (only a Samba stand-in was used).
 - The deployment pipeline's changing steps: they have only been run as dry runs.
-- Replacing the remaining nodes one after another, and a cold start of a network where Rust
-  nodes are the majority (finding W-4 is still open for that case; it cannot occur with one
-  Rust node among Go nodes).
+- For the rolling replacement: more than one run per stage, a validator-set checkpoint (the
+  epoch is 30000 blocks and none was crossed), block numbers above 1024, the chart-rendered
+  start line, and SMB volumes inside a network.
 - A long run: the rehearsals lasted hours, not days.
 
 ## 2. What was asked
@@ -332,14 +346,16 @@ Not done or not verified when the agents were stopped (the owner cut the team to
 
 - CPU and memory at half of Go: **not shown**. Indicative numbers only: about equal when idle;
   about 0.4 of Go's memory while importing or catching up (`STATUS.md`, `acceptance/cifs/README.md`).
-- A cold start of an all-Rust network on Linux takes up to about 40 s to connect all static
-  peers (Go: about 5 s). It does not affect a mixed network.
+- A cold start of all five nodes takes about 37 s to connect all static peers and about 55 s
+  to the first block. An all-Go network takes the same (measured 2026-12-04, 12.7); the earlier
+  statement here that Go needs about 5 s was wrong.
 - A long `eth_getLogs` scan is not cancelled when the client disconnects.
 - Dashboard metrics: 53 of 76 names were checked, plus the database and trie meters; the full
   76-name comparison on Linux was not done.
 - qlight with private transactions and TLS was tested at crate level, not through the node.
 - `bootnode` was not compared with Go's on a live network.
-- The rolling replacement of the remaining nodes (stages 2–5) was not rehearsed.
+- The rolling replacement (stages 2–5) was rehearsed once (section 1); its short-epoch stage
+  and the chart-line variant were not run.
 - Snap sync as a client is ported and has a smoke test (`bin/geth/tests/smoke_snap_sync.py`),
   but its row in `STATUS.md` was not re-judged by the auditor; full and fast sync were.
 - Not ported: everything listed as out of scope in section 2.
@@ -578,7 +594,8 @@ How to read it:
   `BTreeMap` is a map that iterates in sorted key order, `HashMap` a map whose order is random
   (like a Go `map`); `unsafe` marks code the compiler cannot check (used for C calls).
 - The work ran from 2026-12-02 to 2026-12-03. A later commit (`2f6c726`, 2026-12-04) added a
-  rolling mode to the rehearsal script; no result of running it is recorded in the repository.
+  rolling mode to the rehearsal script; its result (2026-12-04) is in AUDIT-5 §H, section 1 and
+  12.20, and it corrects the cold-start part of 12.7.
 
 Where section 7 gives the short version, this table points to the reasoning:
 
@@ -1013,6 +1030,15 @@ Open:
   and `coldstart.py` by default samples every node's peers at 5, 40 and 80 s after the start, so
   we cannot tell from the repository whether 40 s and 5 s are measured values or sample instants.
 - The cause of the slow meshing beyond the two fixed problems in 12.8: reasoning not recorded.
+
+**Update, 2026-12-04 (AUDIT-5 §H).** The cold start was measured again on image `0373415` in the
+production-shaped network, three repetitions each on a quiet machine. Rust: 36.5, 37.4, 37.6 s to a
+full static mesh and 54.4, 55.9, 56.6 s to the first block, no block above round 0. Go: 36.4, 36.7,
+36.3 s and 55.4, 56.7, 55.5 s, one block at round 1. So in this topology both implementations mesh
+only after the 35 s redial of 12.8, and the "about 5 s for Go" in earlier texts was not a
+measurement. Under heavy machine load both got worse (Go needed rounds 3 and 4, Rust round 1);
+those runs are kept only as a confounded record. Nothing remains that is specific to Rust, so no
+fix was made.
 
 ### 12.8 Two nodes dialling each other at the same instant
 
@@ -1604,3 +1630,29 @@ Go-only control. Confound: a hang is declared when one `raft_leader` RPC gets no
 the first 5 s, which a healthy Go member can miss under load, so a hang should be confirmed by the
 goroutine dump. The measured hang rate, Go-only against mixed, was pending. Conflicting record: the
 commit message states the lock cycle as fact; AUDIT-5 §B could not reproduce it from the source.
+
+### 12.20 A proposer that loses its turn to a timer left over from the previous block
+
+**Symptom / question.** In the rolling rehearsal one Rust validator did not seal one of its own
+turns: block 206 was sealed at round 1 by the next validator (AUDIT-5 §H). Is that a defect of the
+port?
+
+**Analysis.** When the next block would be empty, QBFT delays the proposal by the empty-block
+period minus the block period (50 s here) with a timer. Go does not stop that timer when the block
+is committed: `consensus/istanbul/qbft/core/request.go:58-63` starts it and
+`consensus/istanbul/qbft/core/final_committed.go:25` leaves it running. If it fires after the
+commit, it starts a round-change timer in the new sequence on a node that is waiting to propose,
+and that node changes round alone and loses its turn. The Rust code has the same two sites
+(`crates/istanbul/src/qbft_core/request.rs`, `crates/istanbul/src/qbft_core/final_committed.rs`).
+
+**Options considered.** Stopping the timer at commit would remove the lost turn, but it would make
+a Rust validator time out at different moments than a Go validator in the same network, which is
+consensus timing and therefore strict (`PORTING.md`, Scope). Rejected.
+
+**Decision.** No change. The behaviour is Go's and is kept.
+
+**How it was verified, and what remains open.** A direct probe built the situation on purpose
+(run `prof-w4`, `measure.stale_timer`): the turn was lost in 2 of 2 Go repetitions and 2 of 2 Rust
+repetitions, with the second timer line 20.0 s after the first in all four. The lead read the four
+records in the result file. Open: the Go probes have no load reading of their own; an operator
+will see an occasional round-1 block after an empty period on either implementation.
