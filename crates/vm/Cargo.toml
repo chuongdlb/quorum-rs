@@ -1,0 +1,28 @@
+[package]
+name = "quorum-vm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-params = { path = "../params" }
+quorum-types = { path = "../types" }
+quorum-crypto = { path = "../crypto" }
+libc = "0.2"
+log = "0.4"
+num-bigint = "0.4"
+num-traits = "0.2"
+num-integer = "0.1"
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+sha2 = "0.10"
+ripemd = "0.1"
+# Footprint: assembly Keccak-f for the SHA3 opcode (about 1.5x faster than tiny-keccak); the
+# other Keccak users still go through quorum-common (see the hand-back)
+keccak-asm = "=0.1.9"
+
+[dev-dependencies]
+flate2 = "1"

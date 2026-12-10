@@ -1,0 +1,14 @@
+[package]
+name = "quorum-multitenancy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Port of GoQuorum multitenancy/: security context authorization helpers"
+
+[dependencies]
+quorum-common = { workspace = true }
+quorum-rpc = { path = "../rpc" }
+quorum-types = { path = "../types" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = "0.4"

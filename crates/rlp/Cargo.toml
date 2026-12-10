@@ -1,0 +1,19 @@
+[package]
+name = "quorum-rlp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["derive"]
+derive = ["dep:quorum-rlp-derive"]
+
+[dependencies]
+quorum-common.workspace = true
+thiserror.workspace = true
+num-bigint = "0.4"
+quorum-rlp-derive = { path = "../rlp-derive", optional = true }
+
+[dev-dependencies]
+hex.workspace = true
+serde_json.workspace = true

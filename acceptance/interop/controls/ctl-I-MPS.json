@@ -1,0 +1,129 @@
+{
+ "checks": {
+  "every-node-has-other-side-peer": {
+   "detail": {
+    "n0A": [
+     "n1B",
+     "n2A-nonparty"
+    ],
+    "n1B": [
+     "n0A",
+     "n2A-nonparty"
+    ],
+    "n2A-nonparty": [
+     "n0A",
+     "n1B"
+    ]
+   },
+   "pass": true
+  },
+  "genesis-hash-equal": {
+   "detail": "0x7e9c1bb0ad087c5c0519d5be0bb7e106a886980024da28035e0c4be124d74d31",
+   "pass": true
+  },
+  "header-hash-rebuilt-from-json(go-oracle-code)": {
+   "detail": {
+    "hash_mismatch": [],
+    "headers": 61,
+    "seal_errors": []
+   },
+   "pass": true
+  },
+  "private-state-equal-on-parties,absent-elsewhere": {
+   "detail": [
+    {
+     "addr": "0xf149e1282c175467a02b109cc206b0af9f4ff3d2",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000000000000000000000000000000"
+     ]
+    },
+    {
+     "addr": "0x273c3bb362e3493b82004aeea4c4ae163d05b8ff",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "0x0000000000000000000000000000000000000000000000000000000000000001"
+     ]
+    },
+    {
+     "addr": "0x1cc6d9c6446675266748888c6fdd760dd3ac89af",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000000000000000000000000000000"
+     ]
+    },
+    {
+     "addr": "0x47348572b47a4bcd5822cab44cc9fbbddbb6fff0",
+     "ok": true,
+     "reads": [
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "0x0000000000000000000000000000000000000000000000000000000000000000"
+     ]
+    }
+   ],
+   "pass": true
+  },
+  "private-state-root-equal-at-every-height(party pairs)": {
+   "detail": {
+    "heights": 61,
+    "pairs": 2
+   },
+   "pass": true
+  },
+  "same-blocks-at-every-height": {
+   "detail": {
+    "heights_compared": 61
+   },
+   "pass": true
+  },
+  "sealed-blocks-per-side>=20": {
+   "detail": {
+    "per_side": {
+     "A": 30,
+     "B": 30
+    },
+    "unattributed": 0
+   },
+   "pass": true
+  }
+ },
+ "control": null,
+ "date": "2026-12-02 16:51:03",
+ "duration_param": 600.0,
+ "events": [],
+ "extra": {
+  "contracts": [
+   "0xf149e1282c175467a02b109cc206b0af9f4ff3d2",
+   "0x273c3bb362e3493b82004aeea4c4ae163d05b8ff",
+   "0x1cc6d9c6446675266748888c6fdd760dd3ac89af",
+   "0x47348572b47a4bcd5822cab44cc9fbbddbb6fff0"
+  ],
+  "heights": 61,
+  "private_txs": 8
+ },
+ "harness_sha256": "a77d6db779702db3781eb764dfaf452585be8e31b4a495e39f68f38fcea51f1c",
+ "impls": {
+  "A": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "label": "A",
+   "name": "go",
+   "sha256": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  },
+  "B": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "label": "B",
+   "name": "go2",
+   "sha256": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  }
+ },
+ "min_sealed": 100,
+ "row": "I-MPS",
+ "runtime_s": 61.9,
+ "verdict": "PASS",
+ "workdir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/interop-runs/ctl-I-MPS"
+}

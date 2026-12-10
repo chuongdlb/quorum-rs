@@ -1,0 +1,650 @@
+{
+ "binary": "devp2p",
+ "commands": {
+  "<root>": {
+   "commands": [
+    [
+     "discv4"
+    ],
+    [
+     "discv5"
+    ],
+    [
+     "dns"
+    ],
+    [
+     "enrdump"
+    ],
+    [
+     "help",
+     "h"
+    ],
+    [
+     "key"
+    ],
+    [
+     "nodeset"
+    ],
+    [
+     "rlpx"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    },
+    "log.backtrace": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "log.debug": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "log.json": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "pprof": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "pprof.addr": {
+     "aliases": [],
+     "default": "\"127.0.0.1\"",
+     "takes_value": true
+    },
+    "pprof.blockprofilerate": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "pprof.cpuprofile": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "pprof.memprofilerate": {
+     "aliases": [],
+     "default": "524288",
+     "takes_value": true
+    },
+    "pprof.port": {
+     "aliases": [],
+     "default": "6060",
+     "takes_value": true
+    },
+    "trace": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "verbosity": {
+     "aliases": [],
+     "default": "3",
+     "takes_value": true
+    },
+    "vmodule": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 30,
+   "help_sha256": "5e2b711d6f0c1df7a6ec434f5a4b094f34fc362afc8309b9ac87326b1843c346"
+  },
+  "discv4": {
+   "commands": [
+    [
+     "crawl"
+    ],
+    [
+     "ping"
+    ],
+    [
+     "requestenr"
+    ],
+    [
+     "resolve"
+    ],
+    [
+     "resolve-json"
+    ],
+    [
+     "test"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 17,
+   "help_sha256": "57a896caf2d9ad94552ead86d0b0afb44e1915786dc2cc2066de991c254ac0c8"
+  },
+  "discv4 crawl": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "timeout": {
+     "aliases": [],
+     "default": "30m0s",
+     "takes_value": true
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "8e6e8381e8ed1d4ed688f6e4566e13115eead808d17d882ebefa0565e3892164"
+  },
+  "discv4 ping": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "9c8f686fea8785934edd67fbd408848d2060c87dc3aa3c8df86f651c860d7539"
+  },
+  "discv4 requestenr": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "0c7c00273a6dfc402b8e2ced1eefdd7d9b73f2baad438c03760161eec4f4f186"
+  },
+  "discv4 resolve": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "92950cc3e33caa8aa71821548767de60dda7cfb840bd712a282c595a13f3fc7d"
+  },
+  "discv4 resolve-json": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "61dc8974e79162037e8cdd3cf5456236492f73b322ce6e374d0951ebf21e0845"
+  },
+  "discv4 test": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "listen1": {
+     "aliases": [],
+     "default": "\"127.0.0.1\"",
+     "takes_value": true
+    },
+    "listen2": {
+     "aliases": [],
+     "default": "\"127.0.0.2\"",
+     "takes_value": true
+    },
+    "remote": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "run": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "tap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 13,
+   "help_sha256": "4461828eca20eb0e9e313c4ea6e02fbcf74235ff615d30b879719575c2f0f05c"
+  },
+  "discv5": {
+   "commands": [
+    [
+     "crawl"
+    ],
+    [
+     "listen"
+    ],
+    [
+     "ping"
+    ],
+    [
+     "resolve"
+    ],
+    [
+     "test"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 16,
+   "help_sha256": "b9f0ee3f3c29b7999ed277876636ec6b2f16f24d6469fd6736661cf43ccc3b08"
+  },
+  "discv5 crawl": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "timeout": {
+     "aliases": [],
+     "default": "30m0s",
+     "takes_value": true
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "ef2314ca9747274ef1e6713fdde432248981c2a7d3d2994e542ecb9aa4193e58"
+  },
+  "discv5 listen": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "addr": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodedb": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "nodekey": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 12,
+   "help_sha256": "432b050afce550dcaff00538c279401231d52963095847582209a5f7a937d74d"
+  },
+  "discv5 ping": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "ac0601a63659234b62f47da6ddb415892c3cf40a7d413e42ba7d7258c894350e"
+  },
+  "discv5 resolve": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "5be0da569607850b5710b78a5e9c330f63ef3863c6f379292de74f0870d8d168"
+  },
+  "discv5 test": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "listen1": {
+     "aliases": [],
+     "default": "\"127.0.0.1\"",
+     "takes_value": true
+    },
+    "listen2": {
+     "aliases": [],
+     "default": "\"127.0.0.2\"",
+     "takes_value": true
+    },
+    "run": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "tap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 12,
+   "help_sha256": "de87d957850383d5b0a264bac4d06ef101cb81058c9f83b494df3a2acbeaea0b"
+  },
+  "dns": {
+   "commands": [
+    [
+     "nuke-route53"
+    ],
+    [
+     "sign"
+    ],
+    [
+     "sync"
+    ],
+    [
+     "to-cloudflare"
+    ],
+    [
+     "to-route53"
+    ],
+    [
+     "to-txt"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 17,
+   "help_sha256": "11ed0ae447b2249831a1f497bfeb59e5695829ed49d36ebc3e0d02f39ed3555a"
+  },
+  "dns nuke-route53": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "access-key-id": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "access-key-secret": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "aws-region": {
+     "aliases": [],
+     "default": "\"eu-central-1\"",
+     "takes_value": true
+    },
+    "zone-id": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 12,
+   "help_sha256": "655c09736ca0190e339aba3cca701384c7cfc269bbf1726c79d8e0fc3b6b8951"
+  },
+  "dns sign": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "domain": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "seq": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "6ddebcfe19ca06171d463855418860a616eb0bd33779f451d4e05788ae1de874"
+  },
+  "dns sync": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "timeout": {
+     "aliases": [],
+     "default": "0s",
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "4e7192f1d820bfd27de3be0e46bf88e8a610aff07f06f2fe3c59964b1e850cb8"
+  },
+  "dns to-cloudflare": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "token": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "zoneid": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "7f9d5e7e72b823bc2a0298237f6006bc875da7dfa6e849db86fd5cf78b46ab11"
+  },
+  "dns to-route53": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "access-key-id": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "access-key-secret": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "aws-region": {
+     "aliases": [],
+     "default": "\"eu-central-1\"",
+     "takes_value": true
+    },
+    "zone-id": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 12,
+   "help_sha256": "9ddb272ef70745e1397aea9fd623e6c67289e3622a5dfdbf430b7933a3d9c46b"
+  },
+  "dns to-txt": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "c22e1a430591909eb7df0051683a68090c28fd1c0cba65482e68af33cde4f907"
+  },
+  "enrdump": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "file": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "7f0a0366005f96c9798bcd2494464fdde8ddecc1af71355b8948fb6520decb21"
+  },
+  "key": {
+   "commands": [
+    [
+     "generate"
+    ],
+    [
+     "to-enode"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 13,
+   "help_sha256": "a35c1fa367d1cef0a0e239fe2550e2e011cd28e350e9bc703717cf81d027f381"
+  },
+  "key generate": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "33731ffc0a164f754f11f58cafd0f99ce220f78dbb4b0734f759e26a0d844dfd"
+  },
+  "key to-enode": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "ip": {
+     "aliases": [],
+     "default": "\"127.0.0.1\"",
+     "takes_value": true
+    },
+    "tcp": {
+     "aliases": [],
+     "default": "30303",
+     "takes_value": true
+    },
+    "udp": {
+     "aliases": [],
+     "default": "30303",
+     "takes_value": true
+    }
+   },
+   "help_lines": 11,
+   "help_sha256": "a3eedb68c6ff2e2e1ee9d4a7086822db4a88678de3f69138307ebc63d065f82a"
+  },
+  "nodeset": {
+   "commands": [
+    [
+     "filter"
+    ],
+    [
+     "info"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 13,
+   "help_sha256": "bad4f0e75c059a2d547f0294837c46d9ac3aa22b1b8236701fcc61ebb2908b65"
+  },
+  "nodeset filter": {
+   "commands": [],
+   "exit_code": 1,
+   "flags": {},
+   "help_lines": 1,
+   "help_sha256": "cd8533d5f6cdf09db6276781f73cd9eee44ec0dcc42c46650eaffd64764ead9c"
+  },
+  "nodeset info": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "0ed2249e0681a4a2cb532428d5494d50b63c8f31877bac70fd5b0e097a535781"
+  },
+  "rlpx": {
+   "commands": [
+    [
+     "eth-test"
+    ],
+    [
+     "ping"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 13,
+   "help_sha256": "1b969ab851aca82c190654c1ce13004b887407a00b663a64b44cea83e7ef76a0"
+  },
+  "rlpx eth-test": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "run": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "tap": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "7115d03e0ab3ce6dee9335bd4a669d92aa9a5e6f3cdf3d1d4bdb9abdf5bf9b68"
+  },
+  "rlpx ping": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {},
+   "help_lines": 5,
+   "help_sha256": "fda6fe6b690b4c0055cc89838f26c1c2e38480406345c36b35e8f089461b3afd"
+  }
+ }
+}

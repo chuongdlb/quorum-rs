@@ -1,0 +1,17 @@
+package raft
+
+// SeededTimeoutSeed, when non-zero, makes the randomized election timeout a deterministic
+// function of (seed, id, term, last index). Appended to raft.go by the oracle build (-overlay).
+var SeededTimeoutSeed uint64
+
+func seededTimeout(r *raft) int {
+	if SeededTimeoutSeed == 0 {
+		return globalRand.Intn(r.electionTimeout)
+	}
+	x := SeededTimeoutSeed ^ (r.id * 0x9e3779b97f4a7c15) ^ (r.Term * 0xbf58476d1ce4e5b9) ^ (r.raftLog.lastIndex() * 0x94d049bb133111eb)
+	z := x + 0x9e3779b97f4a7c15
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	z ^= z >> 31
+	return int(z % uint64(r.electionTimeout))
+}

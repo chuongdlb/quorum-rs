@@ -1,0 +1,17 @@
+== phase0: restart all five (v1 Go)
+v1 stop exit=0 oom=false
+synced head=1110 net=1110 after 10.2s
+[phase0-restart-all] blocks 1121..1211 (91), v1 sealed 18 (cycles ~18.2), rotation=string order: True, +>2s blocks: [], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+== phase1: Go -> Go control
+v1 stop exit=0 oom=false
+synced head=1216 net=1216 after 11.1s
+[phase1-go-go] blocks 1212..1317 (106), v1 sealed 20 (cycles ~21.2), rotation=string order: False, +>2s blocks: [(1216, 10, 'v2')], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+== phase2: Go -> Rust
+v1 stop exit=0 oom=false
+synced head=1320 net=1320 after 1.0s
+[phase2-go-rust] blocks 1318..1420 (103), v1 sealed 21 (cycles ~20.6), rotation=string order: True, +>2s blocks: [], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+== phase3: Rust -> Go rollback
+v1 stop exit=0 oom=false
+synced head=1422 net=1423 after 1.0s
+[phase3-rust-go] blocks 1422..1516 (95), v1 sealed 18 (cycles ~19.0), rotation=string order: False, +>2s blocks: [(1425, 10, 'v2')], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}
+done

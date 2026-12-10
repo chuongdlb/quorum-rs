@@ -1,0 +1,49 @@
+{
+ "cand": "go",
+ "geth": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+ "valcontract": {
+  "c1-node0-out": {
+   "sealer_head": [
+    56,
+    "0xb801d9a8e671179d56cbca111c466147f63050c5896212b51e7b96d3d014406e"
+   ],
+   "cand_head": [
+    25,
+    "0xf8b0f276983eed0b18e6dd6526ca2be56adf34ba13bf19c4dcac37c980a50ce2"
+   ],
+   "referee_head": [
+    25,
+    "0xf8b0f276983eed0b18e6dd6526ca2be56adf34ba13bf19c4dcac37c980a50ce2"
+   ],
+   "cand_bad_blocks": 1,
+   "referee_bad_blocks": 1,
+   "referee_stopped_below_sealer": true,
+   "expected_referee_stop": true,
+   "same_as_referee": true,
+   "pass": true
+  },
+  "c2-node0-stays": {
+   "control_height": 26,
+   "control_hashes_equal": true,
+   "sealer_head": [
+    26,
+    "0x24479e58381790a4732018eb8cdb01895740abdbdbbbec67767ede865402f03f"
+   ],
+   "cand_head": [
+    26,
+    "0x24479e58381790a4732018eb8cdb01895740abdbdbbbec67767ede865402f03f"
+   ],
+   "referee_head": [
+    26,
+    "0x24479e58381790a4732018eb8cdb01895740abdbdbbbec67767ede865402f03f"
+   ],
+   "cand_bad_blocks": 0,
+   "referee_bad_blocks": 0,
+   "referee_stopped_below_sealer": false,
+   "expected_referee_stop": false,
+   "same_as_referee": true,
+   "pass": true
+  },
+  "pass": true
+ }
+}

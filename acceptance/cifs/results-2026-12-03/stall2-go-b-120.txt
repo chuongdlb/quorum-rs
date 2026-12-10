@@ -1,0 +1,5 @@
+synced head=11927 net=11927 after 11.1s
+geth started while the share was paused; share back after 120s
+synced head=11983 net=11983 after 11.1s
+(v1 synced ready 131 s after the pause began)
+[stall2-go-b-120s] blocks 11949..12044 (96), v1 sealed 13 (cycles ~19.2), rotation=string order: False, +>2s blocks: [(11953, 10, 'v2'), (11957, 10, 'v2'), (11961, 10, 'v2'), (11965, 10, 'v2'), (11969, 10, 'v2'), (11973, 10, 'v2'), (11977, 10, 'v2'), (11981, 30, 'v3'), (11983, 8, 'v1')], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5': 0}

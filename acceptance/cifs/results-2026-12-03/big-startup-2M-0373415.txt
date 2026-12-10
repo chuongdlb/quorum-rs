@@ -1,0 +1,25 @@
+big/bigrun.sh fin0373415-rs-cifs rs cifs evmbig-gold2 g,g with RS_PRE="--user 0" RS_IMG=quorum-rs:0373415 (image id sha256:146cc2bdf006..., node image as it is, 1 CPU / 2 GB, CIFS volume with the production mount options, golden 2,000,000-block Go datadir with Go's bloombits index), 2026-12-03, host load1 about 7
+== step 1g
+init 1.2s (max cur 95 anon 15 file 76 MiB); cp steps 0.0s; geth run (max cur 149 anon 43 file 111 MiB)
+cgroup memory.peak 151 MiB; max anon 43 MiB; max file(page cache) 111 MiB; final anon 37 MiB
+oom_kill 0 oom 0 high 0 max 0
+  +   1.1s INFO [12-03|02:59:32.886] Successfully wrote genesis state database=chaindata hash=0xcb116d2d80db1f2b43e787364454e5a0783ae03e27d1a00059f5df90199173de
+  +   1.3s INFO [12-03|02:59:33.101] Initialising Ethereum protocol network=1337 dbversion=8
+  +   1.4s INFO [12-03|02:59:33.128] Loaded most recent local header number=2000000 hash=d6bef7f3bcea20c7e95bae3df50c6ac2bff9998ddcef51a010c59519047b5105 td=Some
+  +   1.4s INFO [12-03|02:59:33.159] Regenerated local transaction journal transactions=0 accounts=0
+  +   1.4s INFO [12-03|02:59:33.180] Starting peer-to-peer node instance=Geth/v1.10.3-stable(quorum-v24.4.1)/linux-amd64/rust
+  +   1.5s INFO [12-03|02:59:33.229] Started P2P networking                   self="enode://bf6969319fa5183cbcd9aa98f527a0bda8e20d0f7cc09e56e718627a9a3485206f56c
+  +   1.5s INFO [12-03|02:59:33.236] HTTP server started endpoint=0.0.0.0:8545 prefix= cors=* vhosts=* isTls=false
+  +   1.5s INFO [12-03|02:59:33.238] Commit new mining work number=2000001 sealhash=470287..99797d uncles=0 txs=0 gas=0 fees=0.000000000000000000 elapsed=202.06µ
+== step 2g
+init 0.2s (max cur 55 anon 12 file 39 MiB); cp steps 0.0s; geth run (max cur 83 anon 38 file 40 MiB)
+cgroup memory.peak 83 MiB; max anon 38 MiB; max file(page cache) 40 MiB; final anon 33 MiB
+oom_kill 0 oom 0 high 0 max 0
+  +   0.1s INFO [12-03|03:00:36.113] Successfully wrote genesis state database=chaindata hash=0xcb116d2d80db1f2b43e787364454e5a0783ae03e27d1a00059f5df90199173de
+  +   0.3s INFO [12-03|03:00:36.289] Initialising Ethereum protocol network=1337 dbversion=8
+  +   0.3s INFO [12-03|03:00:36.305] Loaded most recent local header number=2000000 hash=d6bef7f3bcea20c7e95bae3df50c6ac2bff9998ddcef51a010c59519047b5105 td=Some
+  +   0.3s INFO [12-03|03:00:36.330] Regenerated local transaction journal transactions=0 accounts=0
+  +   0.3s INFO [12-03|03:00:36.334] Starting peer-to-peer node instance=Geth/v1.10.3-stable(quorum-v24.4.1)/linux-amd64/rust
+  +   0.4s INFO [12-03|03:00:36.367] HTTP server started endpoint=0.0.0.0:8545 prefix= cors=* vhosts=* isTls=false
+  +   0.4s INFO [12-03|03:00:36.368] Started P2P networking                   self="enode://bf6969319fa5183cbcd9aa98f527a0bda8e20d0f7cc09e56e718627a9a3485206f56c
+  +   0.4s INFO [12-03|03:00:36.369] Commit new mining work number=2000001 sealhash=513530..a736f9 uncles=0 txs=0 gas=0 fees=0.000000000000000000 elapsed=181.051

@@ -1,0 +1,37 @@
+[package]
+name = "quorum-raft"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Port of GoQuorum raft (and the etcd raft, wal, snap and rafthttp packages it uses)"
+
+[dependencies]
+log = "0.4"
+libc = "0.2"
+quorum-rlp.workspace = true
+quorum-ethdb = { path = "../ethdb" }
+quorum-common.workspace = true
+quorum-types = { path = "../types" }
+quorum-params = { path = "../params" }
+quorum-state = { path = "../state" }
+quorum-core = { path = "../core" }
+quorum-consensus = { path = "../consensus" }
+quorum-trie = { path = "../trie" }
+quorum-crypto = { path = "../crypto" }
+quorum-p2p = { path = "../p2p" }
+quorum-eth = { path = "../eth" }
+quorum-node = { path = "../node" }
+quorum-rpc = { path = "../rpc" }
+quorum-log = { path = "../log" }
+quorum-vm = { path = "../vm" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time"] }
+
+# A minimal Quorum node with the raft service (p2p server, eth handler in raft mode, `raft_*` and
+# a few `tst_*` RPC methods): the Rust member of the mixed Go/Rust cluster tests, run as a process
+# of its own like `geth --raft`.
+[[bin]]
+name = "raft-member"
+path = "tests/bin/raft_member.rs"
+test = false

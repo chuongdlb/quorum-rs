@@ -1,0 +1,84 @@
+{
+ "cand": "rust",
+ "geth": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-1de35da/geth",
+ "valcontract": {
+  "c1-node0-out": {
+   "sealer_head": [
+    116,
+    "0x7f32eaa687c5b81690495bf843b8bebcee14696eefd52196f28031b27639e344"
+   ],
+   "cand_head": [
+    25,
+    "0x0129527bfb6f1f290d920a7594759886c7f1a8d09903e64a33759121722e15b8"
+   ],
+   "referee_head": [
+    25,
+    "0x0129527bfb6f1f290d920a7594759886c7f1a8d09903e64a33759121722e15b8"
+   ],
+   "cand_hash_on_sealer_chain": true,
+   "cand_bad_blocks": 2,
+   "referee_bad_blocks": 2,
+   "cand_log_bad_block_reports": 2,
+   "cand_log_no_contract_caller": 0,
+   "referee_stopped_below_sealer": true,
+   "expected_referee_stop": true,
+   "same_as_referee": true,
+   "pass": true
+  },
+  "c2-node0-stays": {
+   "control_heads_after_sync": [
+    25,
+    25,
+    25
+   ],
+   "control_followed_blocks": 45,
+   "control_height": 70,
+   "control_hashes_equal": true,
+   "restart": {
+    "head_at_restart": 70,
+    "head_after_45s": 116,
+    "followed": 46,
+    "hash_equal": true
+   },
+   "start_at_transition": {
+    "head_at_start": 5,
+    "head_after_45s": 161,
+    "hash_equal": true,
+    "bad_blocks": 0
+   },
+   "cli_import_full": {
+    "go": {
+     "import_rc": 0,
+     "export_sha": "a646e4f0a410fe22"
+    },
+    "cand": {
+     "import_rc": 0,
+     "export_sha": "a646e4f0a410fe22"
+    },
+    "equal": true
+   },
+   "sealer_head": [
+    162,
+    "0x1179b75cb2fd29c9cad8cc030f2513877ea6f42f5700e05ad3b28fdc642f7d68"
+   ],
+   "cand_head": [
+    162,
+    "0x1179b75cb2fd29c9cad8cc030f2513877ea6f42f5700e05ad3b28fdc642f7d68"
+   ],
+   "referee_head": [
+    161,
+    "0x8cdd613910924fc2267bc650a0780f2a7b66b0e09417d399be74f609b28def78"
+   ],
+   "cand_hash_on_sealer_chain": true,
+   "cand_bad_blocks": 0,
+   "referee_bad_blocks": 0,
+   "cand_log_bad_block_reports": 0,
+   "cand_log_no_contract_caller": 0,
+   "referee_stopped_below_sealer": false,
+   "expected_referee_stop": false,
+   "same_as_referee": true,
+   "pass": true
+  },
+  "pass": true
+ }
+}

@@ -1,0 +1,33 @@
+[package]
+name = "quorum-p2p"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-crypto = { path = "../crypto" }
+quorum-ethdb = { path = "../ethdb" }
+quorum-log = { path = "../log" }
+quorum-metrics = { path = "../metrics" }
+thiserror.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+snap = "1"
+aes = "0.8"
+ctr = "0.9"
+hmac = "0.12"
+sha2 = "0.10"
+subtle = "2"
+secp256k1 = { version = "0.33", features = ["std"] }
+getrandom = "0.3"
+tiny-keccak.workspace = true
+libc = "0.2"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "sync", "io-util", "macros", "fs", "signal"] }
+
+[dev-dependencies]
+rustls-pemfile = "2"

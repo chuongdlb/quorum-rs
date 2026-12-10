@@ -1,0 +1,153 @@
+{
+ "checks": {
+  "all-load-txs-mined-status-1": {
+   "detail": {
+    "examples": [],
+    "missing": 0,
+    "status_not_1": 0,
+    "txs": 6000
+   },
+   "pass": true
+  },
+  "blocks-with-txs>=50%-in-load-window": {
+   "detail": {
+    "fraction": 0.993,
+    "window": [
+     1,
+     561
+    ]
+   },
+   "pass": true
+  },
+  "every-node-has-other-side-peer": {
+   "detail": {
+    "n0A": [
+     "n1A",
+     "n2B",
+     "n3B"
+    ],
+    "n1A": [
+     "n0A",
+     "n2B",
+     "n3B"
+    ],
+    "n2B": [
+     "n0A",
+     "n1A",
+     "n3B"
+    ],
+    "n3B": [
+     "n0A",
+     "n1A",
+     "n2B"
+    ]
+   },
+   "pass": true
+  },
+  "genesis-hash-equal": {
+   "detail": "0x8cffdce40e80b1c077fa53eedaeabfc8d0ed7cda2c1a8f3058e1253a5f77f864",
+   "pass": true
+  },
+  "header-hash-rebuilt-from-json(go-oracle-code)": {
+   "detail": {
+    "hash_mismatch": [],
+    "headers": 565,
+    "seal_errors": []
+   },
+   "pass": true
+  },
+  "joiner-A-peers-only-other-side": {
+   "detail": {
+    "peers": [
+     "n3B",
+     "n2B"
+    ]
+   },
+   "pass": true
+  },
+  "joiner-B-peers-only-other-side": {
+   "detail": {
+    "peers": [
+     "n1A",
+     "n0A"
+    ]
+   },
+   "pass": true
+  },
+  "load-sent-without-errors": {
+   "detail": [],
+   "pass": true
+  },
+  "round-change-completes-with-proposer-stopped(>=4 blocks in 30s)": {
+   "detail": {
+    "after": 300,
+    "before": 292
+   },
+   "pass": true
+  },
+  "same-hash-root-receipts-at-every-height": {
+   "detail": {
+    "heights_compared": 565
+   },
+   "pass": true
+  },
+  "sealed-blocks-per-side>=100": {
+   "detail": {
+    "per_side": {
+     "A": 281,
+     "B": 283
+    },
+    "unattributed": 0
+   },
+   "pass": true
+  }
+ },
+ "control": null,
+ "date": "2026-12-02 18:24:11",
+ "duration_param": 600.0,
+ "events": [
+  {
+   "head": 292,
+   "node": "n0A",
+   "t": 302.2,
+   "what": "stopped"
+  },
+  {
+   "node": "n0A",
+   "t": 333.4,
+   "what": "restarted"
+  },
+  {
+   "errors": 0,
+   "sent": 6000,
+   "t": 601.9,
+   "what": "load-sent"
+  }
+ ],
+ "extra": {
+  "genesis": "0x8cffdce40e80b1c077fa53eedaeabfc8d0ed7cda2c1a8f3058e1253a5f77f864",
+  "heights": 565
+ },
+ "harness_sha256": "a77d6db779702db3781eb764dfaf452585be8e31b4a495e39f68f38fcea51f1c",
+ "impls": {
+  "A": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "label": "A",
+   "name": "go",
+   "sha256": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  },
+  "B": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/rust.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+   "label": "B",
+   "name": "rust",
+   "sha256": "131419f29db3c85a9409666c9cc2838f50beb47d76d7bfd9628d967f2b6e1742"
+  }
+ },
+ "min_sealed": 100,
+ "row": "I-IBFT",
+ "runtime_s": 646.6,
+ "verdict": "PASS",
+ "workdir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/r4-interop/I-IBFT-goA-rustB"
+}

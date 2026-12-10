@@ -1,0 +1,75 @@
+{
+ "candidate": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5",
+ "id": "D8-qbft-nosnap",
+ "oracle": "/Users/henry/source/quorum-rs-toolchain/gobin",
+ "pass": true,
+ "phases": {
+  "A": {
+   "answers": 195,
+   "equals_committed_expected": true,
+   "error_tally": {
+    "eth_call": 1,
+    "eth_getBalance": 7,
+    "eth_getCode": 1,
+    "eth_getProof": 2,
+    "eth_getStorageAt": 2,
+    "eth_getTransactionCount": 7
+   },
+   "head": 163,
+   "stop_exit": 0
+  },
+  "B": {
+   "answers_equal": true,
+   "dbversion_unchanged": true,
+   "diff": [],
+   "head": 163,
+   "same_head": true,
+   "stop_exit": 0
+  },
+  "B2_no_triecache": {
+   "answers_equal": true,
+   "diff": [],
+   "same_head": true
+  },
+  "C": {
+   "all_txs_mined_status1": true,
+   "extended_10": true,
+   "from": 164,
+   "journal_txs_mined": true,
+   "stop_exit": 0,
+   "to": 178,
+   "txs": 3
+  },
+  "D": {
+   "answers_equal_candidate": true,
+   "diff": [],
+   "head": 178,
+   "reexec": {
+    "candidate_block": {
+     "hash": "0x1f0b92c4f6af03ea0f016454d0140019a65ef47a2380b1cf65bb45fae2a80f99",
+     "stateRoot": "0x84d45841c7ccedf202b7b47b60aa3697d8238be1f79fc17bb11db0e19a70aeab"
+    },
+    "export_exit": 0,
+    "export_tail": "napshot generation       root=84d458..70aeab accounts=0 slots=0 storage=0.00B elapsed=1.999ms\nINFO [12-02|17:52:19.854] Exported blockchain to                   file=/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs/check/D8-qbft-nosnap-1796208718/reexec.rlp\nExport done in 3.156388ms\n",
+    "from": 164,
+    "import_exit": 0,
+    "import_tail": " Time(sec)  |    Read(MB)   |   Write(MB)\n-------+------------+---------------+---------------+---------------+---------------\n   0   |          0 |       0.00000 |       0.00434 |       0.00000 |       0.01026\n   1   |          1 |       0.65660 |       0.02305 |       0.67793 |       0.65660\n-------+------------+---------------+---------------+---------------+---------------\n Total |          1 |       0.65660 |       0.02739 |       0.67793 |       0.66685\n\nRead(MB):1.54915 Write(MB):1.35605\n",
+    "reimported_block": {
+     "hash": "0x1f0b92c4f6af03ea0f016454d0140019a65ef47a2380b1cf65bb45fae2a80f99",
+     "stateRoot": "0x84d45841c7ccedf202b7b47b60aa3697d8238be1f79fc17bb11db0e19a70aeab"
+    },
+    "same_hash": true,
+    "to": 178
+   },
+   "same_head_as_candidate": true,
+   "traverse_state_exit": 0,
+   "traverse_state_tail": "tart traversing the state               root=84d458..70aeab number=178\nINFO [12-02|17:52:18.612] Traversing state                         accounts=1 slots=0 codes=0 elapsed=\"90.856\u00b5s\"\nINFO [12-02|17:52:18.652] State is complete                        accounts=216 slots=2010 codes=2 elapsed=40.938ms\n"
+  },
+  "E": {
+   "all_txs_mined_status1": true,
+   "extended_5": true,
+   "from": 179,
+   "to": 185
+  }
+ }
+}

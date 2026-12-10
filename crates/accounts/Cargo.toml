@@ -1,0 +1,44 @@
+[package]
+name = "quorum-accounts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# karalabe/usb replacement: enumerate and open HID devices through hidapi
+hid = ["dep:hidapi"]
+# go-libpcsclite replacement: talk to the smartcard daemon through the pcsc crate
+pcsc = ["dep:pcsc"]
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-crypto = { path = "../crypto" }
+quorum-types = { path = "../types" }
+quorum-params = { path = "../params" }
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror.workspace = true
+hex.workspace = true
+num-bigint = "0.4.6"
+num-traits = "0.2.19"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha2 = "0.10"
+hmac = "0.12"
+aes = "0.8"
+ctr = "0.9"
+getrandom = "0.3"
+subtle = "2"
+log = "0.4"
+notify = { version = "6", default-features = false, features = ["macos_fsevent"] }
+quorum-rpc = { path = "../rpc" }
+quorum-core = { path = "../core" }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "io-util", "sync"] }
+hidapi = { version = "2", optional = true }
+pcsc = { version = "2", optional = true }
+prost = "0.13"
+unicode-normalization = "0.1"
+secp256k1 = { version = "0.33", features = ["recovery", "std"] }
+
+[dev-dependencies]
+scrypt = { version = "0.11", default-features = false }

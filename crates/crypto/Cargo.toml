@@ -1,0 +1,25 @@
+[package]
+name = "quorum-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+secp256k1 = { version = "0.33", features = ["recovery", "std"] }
+getrandom = "0.3"
+tiny-keccak.workspace = true
+hex.workspace = true
+aes = "0.8"
+ctr = "0.9"
+hmac = "0.12"
+sha2 = "0.10"
+subtle = "2"
+blst = "0.3"
+substrate-bn = "0.6"
+ed25519-dalek = "2"
+thiserror.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true

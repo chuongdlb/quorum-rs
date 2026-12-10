@@ -1,0 +1,33 @@
+##### rs 160m /Users/henry/source/quorum-rs-toolchain/scratch/evm-cifs/big/node-noinit.sh
+before:
+  journal 143375083  bytes; tables 527; manifest MANIFEST-002376 
+start 1: http_up=no after 1 s; running=false exit=137 oom=true; peak 160 MiB  memory.peak
+  journal 0  bytes; tables 531; manifest MANIFEST-002397 
+start 2: http_up=yes after 1 s; running=true exit=0 oom=false; peak 69 MiB  memory.peak
+ERROR[12-02|21:14:59.037] Unavailable modules in HTTP API list unavailable=["db", "shh", "quorum"] available=["admin", "debug", "web3", "eth", "txpool", "person
+ERROR[12-02|21:14:59.037] Unavailable modules in HTTP API list unavailable=["db", "shh", "quorum"] available=["admin", "debug", "web3", "eth", "txpool", "person
+  journal 11880  bytes; tables 531; manifest MANIFEST-002405 
+Go open of the same datadir:
+##### go 160m /Users/henry/source/quorum-rs-toolchain/scratch/evm-cifs/big/node-noinit.sh
+before:
+  journal 143375083  bytes; tables 527; manifest MANIFEST-002376 
+start 1: http_up=yes after 1 s; running=true exit=0 oom=false; peak 160 MiB  memory.peak
+ERROR[12-02|21:15:08.210] Unavailable modules in HTTP API list     unavailable="[db shh quorum]" available="[admin debug web3 eth txpool personal istanbul miner
+  journal 11815  bytes; tables 527; manifest MANIFEST-002399 
+Go open of the same datadir:
+##### rs 160m /Users/henry/source/quorum-rs-toolchain/scratch/evm-cifs/big/node-bench.sh
+before:
+  journal 143375083  bytes; tables 527; manifest MANIFEST-002376 
+start 1: http_up=yes after 1 s; running=true exit=0 oom=false; peak 104 MiB  memory.peak
+ERROR[12-02|21:15:18.362] Unavailable modules in HTTP API list unavailable=["db", "shh", "quorum"] available=["admin", "debug", "web3", "eth", "txpool", "person
+ERROR[12-02|21:15:18.362] Unavailable modules in HTTP API list unavailable=["db", "shh", "quorum"] available=["admin", "debug", "web3", "eth", "txpool", "person
+  journal 11880  bytes; tables 576; manifest MANIFEST-002434 
+Go open of the same datadir:
+##### go 160m /Users/henry/source/quorum-rs-toolchain/scratch/evm-cifs/big/node-bench.sh
+before:
+  journal 143375083  bytes; tables 527; manifest MANIFEST-002376 
+start 1: http_up=yes after 1 s; running=true exit=0 oom=false; peak 104 MiB  memory.peak
+ERROR[12-02|21:15:29.431] Unavailable modules in HTTP API list     unavailable="[db shh quorum]" available="[admin debug web3 eth txpool personal istanbul miner
+  journal 11815  bytes; tables 562; manifest MANIFEST-002436 
+Go open of the same datadir:
+finished

@@ -1,0 +1,65 @@
+{
+ "checks": {
+  "candidate-stops-where-go-stops": {
+   "detail": {
+    "broken_head": 63,
+    "candidate": [
+     3,
+     "0x1c68d278775e8ca1160d94fadab7fb70419a1adf8ecab78b61fdcb4e036ca674"
+    ],
+    "referee": [
+     3,
+     "0x1c68d278775e8ca1160d94fadab7fb70419a1adf8ecab78b61fdcb4e036ca674"
+    ]
+   },
+   "pass": true
+  },
+  "referee-rejects-broken-peer(guard is live)": {
+   "detail": {
+    "broken_head": 63,
+    "referee_head": 3
+   },
+   "pass": true
+  }
+ },
+ "control": null,
+ "date": "2026-12-02 15:28:25",
+ "duration_param": 60.0,
+ "events": [
+  {
+   "head": 63,
+   "t": 62.5,
+   "what": "broken-peer-sealed"
+  }
+ ],
+ "extra": null,
+ "harness_sha256": "a77d6db779702db3781eb764dfaf452585be8e31b4a495e39f68f38fcea51f1c",
+ "impls": {
+  "A": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/gobin-extra/geth-mutant-addgas",
+   "label": "A",
+   "name": "mutant",
+   "sha256": "64acbcebfc481e90ffff6b8a51c90c427f20f9438689a78a6f84415d409a1b14"
+  },
+  "B": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "label": "B",
+   "name": "go",
+   "sha256": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  },
+  "R": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "label": "R",
+   "name": "go-referee",
+   "sha256": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  }
+ },
+ "min_sealed": 10,
+ "row": "I-GUARD",
+ "runtime_s": 134.0,
+ "verdict": "PASS",
+ "workdir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/interop-runs/ctl-I-GUARD-go"
+}

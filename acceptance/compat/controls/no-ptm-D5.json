@@ -1,0 +1,24 @@
+{
+ "candidate": "/Users/henry/source/quorum-rs/acceptance/compat/mutants/no-ptm",
+ "error": "Traceback (most recent call last):\n  File \"/Users/henry/source/quorum-rs/acceptance/compat/check.py\", line 389, in main\n    HB, outB, rcB = static_script(cgeth, rootB, dataB, \"B\")\n  File \"/Users/henry/source/quorum-rs/acceptance/compat/check.py\", line 354, in static_script\n    n = start(geth, spec, data, os.path.join(work, tag), \"static\", ptm, tag)\n  File \"/Users/henry/source/quorum-rs/acceptance/compat/check.py\", line 234, in start\n    raise RuntimeError(f\"{name}: node did not become ready (log {n.log})\")\nRuntimeError: B: node did not become ready (log /Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs/check/D5-private-pe-1796185883/B/B.log)\n",
+ "id": "D5-private-pe",
+ "oracle": "/Users/henry/source/quorum-rs-toolchain/gobin",
+ "pass": false,
+ "phases": {
+  "A": {
+   "answers": 262,
+   "equals_committed_expected": true,
+   "error_tally": {
+    "eth_call": 1,
+    "eth_getBalance": 7,
+    "eth_getCode": 1,
+    "eth_getContractPrivacyMetadata": 1,
+    "eth_getProof": 2,
+    "eth_getStorageAt": 2,
+    "eth_getTransactionCount": 7
+   },
+   "head": 201,
+   "stop_exit": 0
+  }
+ }
+}

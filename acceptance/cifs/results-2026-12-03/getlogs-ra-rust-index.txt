@@ -1,0 +1,16 @@
+binary: Geth/v1.10.3-stable(quorum-v24.4.1)/linux-amd64/rust head 2026000
+cgroup memory.peak before queries: 80 MiB (anon now 45 MiB)
+whole_E1                          1.34 s   1344 logs  3b2eeb94ef26989d
+whole_E2                          0.43 s   1344 logs  ed66cea9ed96554f
+whole_topic3                      0.37 s    384 logs  cf1523536fdd667c
+whole_topics_1or5_E1              0.40 s    384 logs  1eb4c229809026f8
+narrow_2000001_2000200            0.07 s     18 logs  fc5ef5f0e2ee452d
+narrow_E1_2002000_2003000         0.01 s     52 logs  b61eda7f680d66b0
+cross_E2_2008000_2012500          0.03 s    234 logs  8e4fb56dc93b5643
+cross_topic2_2010000_latest       0.07 s    236 logs  b744ae6a971402a8
+cross_E1_2020000_latest           0.07 s    311 logs  3b09dc4f59126b7e
+cross_topic5_2012000_2026000      0.05 s    207 logs  fb9d9b9032fcb502
+empty_range_1000_5000             0.01 s      0 logs  4f53cda18c2baa0c
+none_whole_unknown_topic          0.26 s      0 logs  4f53cda18c2baa0c
+  whole_E1                     window max anon  101 MiB, cur  180 MiB
+final memory.peak 249 MiB; oom: oom_kill 0

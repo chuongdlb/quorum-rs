@@ -1,0 +1,2 @@
+run <code>
+The run command runs arbitrary EVM code.

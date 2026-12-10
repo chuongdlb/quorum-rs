@@ -1,0 +1,364 @@
+{
+ "names": [
+  "evm.test"
+ ],
+ "hidden": false,
+ "flags": [
+  {
+   "names": [
+    "bench"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "create"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "debug"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "verbosity"
+   ],
+   "type": "cli.IntFlag",
+   "default": "0",
+   "hidden": false
+  },
+  {
+   "names": [
+    "code"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "codefile"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "gas"
+   ],
+   "type": "cli.Uint64Flag",
+   "default": "10000000000",
+   "hidden": false
+  },
+  {
+   "names": [
+    "price"
+   ],
+   "type": "utils.BigFlag",
+   "default": "0",
+   "hidden": false
+  },
+  {
+   "names": [
+    "value"
+   ],
+   "type": "utils.BigFlag",
+   "default": "0",
+   "hidden": false
+  },
+  {
+   "names": [
+    "dump"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "input"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "inputfile"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "memprofile"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "cpuprofile"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "statdump"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "prestate"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "json"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "sender"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "receiver"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "nomemory"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "nostack"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "nostorage"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "noreturndata"
+   ],
+   "type": "cli.BoolFlag",
+   "default": "",
+   "hidden": false
+  },
+  {
+   "names": [
+    "vm.evm"
+   ],
+   "type": "cli.StringFlag",
+   "default": "",
+   "hidden": false
+  }
+ ],
+ "subcommands": [
+  {
+   "names": [
+    "compile"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": null
+  },
+  {
+   "names": [
+    "disasm"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": null
+  },
+  {
+   "names": [
+    "run"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": null
+  },
+  {
+   "names": [
+    "statetest"
+   ],
+   "hidden": false,
+   "flags": null,
+   "subcommands": null
+  },
+  {
+   "names": [
+    "transition",
+    "t8n"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "trace"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "trace.nomemory"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "trace.nostack"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "trace.noreturndata"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "output.basedir"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "output.alloc"
+     ],
+     "type": "cli.StringFlag",
+     "default": "alloc.json",
+     "hidden": false
+    },
+    {
+     "names": [
+      "output.result"
+     ],
+     "type": "cli.StringFlag",
+     "default": "result.json",
+     "hidden": false
+    },
+    {
+     "names": [
+      "output.body"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "input.alloc"
+     ],
+     "type": "cli.StringFlag",
+     "default": "alloc.json",
+     "hidden": false
+    },
+    {
+     "names": [
+      "input.env"
+     ],
+     "type": "cli.StringFlag",
+     "default": "env.json",
+     "hidden": false
+    },
+    {
+     "names": [
+      "input.txs"
+     ],
+     "type": "cli.StringFlag",
+     "default": "txs.json",
+     "hidden": false
+    },
+    {
+     "names": [
+      "state.fork"
+     ],
+     "type": "cli.StringFlag",
+     "default": "Istanbul",
+     "hidden": false
+    },
+    {
+     "names": [
+      "state.chainid"
+     ],
+     "type": "cli.Int64Flag",
+     "default": "1",
+     "hidden": false
+    },
+    {
+     "names": [
+      "state.reward"
+     ],
+     "type": "cli.Int64Flag",
+     "default": "0",
+     "hidden": false
+    },
+    {
+     "names": [
+      "verbosity"
+     ],
+     "type": "cli.IntFlag",
+     "default": "3",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  }
+ ]
+}

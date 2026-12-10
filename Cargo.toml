@@ -1,0 +1,67 @@
+[workspace]
+resolver = "2"
+# Explicit list on purpose: the working tree is shared by several agents, and a half-created
+# crate directory must not break `cargo` for everyone. Add your crate here once it has a
+# manifest and a `src/lib.rs` or `src/main.rs`.
+members = [
+    "crates/accounts",
+    "crates/clique",
+    "crates/common",
+    "crates/consensus",
+    "crates/core",
+    "crates/crypto",
+    "crates/ethdb",
+    "crates/istanbul",
+    "crates/log",
+    "crates/metrics",
+    "crates/multitenancy",
+    "crates/node",
+    "crates/eth",
+    "crates/ethapi",
+    "crates/extension",
+    "crates/miner",
+    "crates/p2p",
+    "crates/params",
+    "crates/permission",
+    "crates/private",
+    "crates/qlight",
+    "crates/raft",
+    "crates/rlp",
+    "crates/rlp-derive",
+    "crates/rpc",
+    "crates/snapshot",
+    "crates/state",
+    "crates/tests",
+    "crates/trie",
+    "crates/types",
+    "crates/vm",
+    "bin/bootnode",
+    "bin/evm",
+    "bin/geth",
+    "bin/rlpdump",
+]
+
+[workspace.package]
+version = "24.4.1"
+edition = "2021"
+license = "LGPL-3.0-or-later"
+repository = "https://github.com/chuongdlb/quorum-rs"
+
+[workspace.dependencies]
+quorum-common = { path = "crates/common" }
+quorum-rlp = { path = "crates/rlp" }
+ruint = { version = "1", features = ["serde"] }
+tiny-keccak = { version = "2", features = ["keccak"] }
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+debug = 1
+
+[profile.dev]
+opt-level = 1

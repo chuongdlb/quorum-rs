@@ -1,0 +1,636 @@
+package main
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"math/rand"
+	"os"
+	"sort"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/params"
+	"github.com/ethereum/go-ethereum/rlp"
+	"github.com/ethereum/go-ethereum/trie"
+)
+
+type M = map[string]interface{}
+
+func hx(b []byte) string { return hexutil.Encode(b) }
+
+func rbytes(r *rand.Rand, n int) []byte {
+	b := make([]byte, n)
+	r.Read(b)
+	return b
+}
+
+// data with plenty of zero bytes
+func rdata(r *rand.Rand, max int) []byte {
+	n := r.Intn(max + 1)
+	b := make([]byte, n)
+	for i := range b {
+		if r.Intn(3) != 0 {
+			b[i] = byte(r.Intn(256))
+		}
+	}
+	return b
+}
+
+func rhash(r *rand.Rand) common.Hash {
+	if r.Intn(10) == 0 {
+		return common.Hash{}
+	}
+	return common.BytesToHash(rbytes(r, 32))
+}
+func raddr(r *rand.Rand) common.Address { return common.BytesToAddress(rbytes(r, 20)) }
+
+func rbig(r *rand.Rand, bits int) *big.Int {
+	switch r.Intn(5) {
+	case 0:
+		return new(big.Int)
+	case 1:
+		return big.NewInt(int64(r.Intn(100)))
+	}
+	nb := 1 + r.Intn(bits)
+	v := new(big.Int).SetBytes(rbytes(r, (nb+7)/8))
+	return v.Rsh(v, uint((nb+7)/8*8-nb))
+}
+
+func ru64(r *rand.Rand) uint64 {
+	switch r.Intn(4) {
+	case 0:
+		return uint64(r.Intn(1000))
+	case 1:
+		return r.Uint64()
+	}
+	return uint64(r.Int63n(1 << 40))
+}
+
+func rkey(r *rand.Rand) *ecdsa.PrivateKey {
+	for {
+		k, err := crypto.ToECDSA(rbytes(r, 32))
+		if err == nil {
+			return k
+		}
+	}
+}
+
+func dec(b *big.Int) string { return b.String() }
+
+func senderStr(s types.Signer, tx *types.Transaction) (res string) {
+	defer func() {
+		if e := recover(); e != nil {
+			res = fmt.Sprintf("PANIC:%v", e)
+		}
+	}()
+	a, err := types.Sender(s, tx)
+	if err != nil {
+		return "ERR:" + err.Error()
+	}
+	return hx(a[:])
+}
+
+var chainIDs = []int64{2, 3, 10, 18, 56, 1337, 1 << 40, 1 << 50}
+
+func genTx(r *rand.Rand) (*types.Transaction, M) {
+	kind := []string{"legacy_homestead", "legacy_eip155", "legacy_eip2930", "legacy_private", "legacy_homestead_setprivate", "acl", "acl"}[r.Intn(7)]
+	chain := big.NewInt(chainIDs[r.Intn(len(chainIDs))])
+	key := rkey(r)
+	var to *common.Address
+	if r.Intn(4) != 0 {
+		a := raddr(r)
+		to = &a
+	}
+	nonce, gas := ru64(r), ru64(r)
+	price, value := rbig(r, 64), rbig(r, 128)
+	data := rdata(r, 150)
+	var inner types.TxData
+	var al types.AccessList
+	if kind == "acl" {
+		for i, n := 0, r.Intn(4); i < n; i++ {
+			t := types.AccessTuple{Address: raddr(r), StorageKeys: []common.Hash{}}
+			for j, m := 0, r.Intn(3); j < m; j++ {
+				t.StorageKeys = append(t.StorageKeys, rhash(r))
+			}
+			al = append(al, t)
+		}
+		inner = &types.AccessListTx{ChainID: chain, Nonce: nonce, GasPrice: price, Gas: gas, To: to, Value: value, Data: data, AccessList: al}
+	} else {
+		inner = &types.LegacyTx{Nonce: nonce, GasPrice: price, Gas: gas, To: to, Value: value, Data: data}
+	}
+	tx := types.NewTx(inner)
+	var signer types.Signer
+	switch kind {
+	case "legacy_homestead", "legacy_homestead_setprivate":
+		signer = types.HomesteadSigner{}
+	case "legacy_eip155":
+		signer = types.NewEIP155Signer(chain)
+	case "legacy_eip2930", "acl":
+		signer = types.NewEIP2930Signer(chain)
+	case "legacy_private":
+		signer = types.QuorumPrivateTxSigner{HomesteadSigner: types.HomesteadSigner{}}
+	}
+	signed, err := types.SignTx(tx, signer, key)
+	if err != nil {
+		panic(err)
+	}
+	if kind == "legacy_homestead_setprivate" {
+		signed.SetPrivate()
+	}
+	sizeLocal := signed.Size()
+	bin, _ := signed.MarshalBinary()
+	rl, _ := rlp.EncodeToBytes(signed)
+	js, err := json.Marshal(signed)
+	if err != nil {
+		panic(err)
+	}
+	var dtx types.Transaction
+	if err := dtx.UnmarshalBinary(bin); err != nil {
+		panic(err)
+	}
+	v, rr, ss := signed.RawSignatureValues()
+	senders := M{}
+	hashes := M{}
+	for _, c := range []struct {
+		n string
+		s types.Signer
+	}{
+		{"frontier", types.FrontierSigner{}},
+		{"homestead", types.HomesteadSigner{}},
+		{"eip155", types.NewEIP155Signer(chain)},
+		{"eip155_other", types.NewEIP155Signer(new(big.Int).Add(chain, big.NewInt(1)))},
+		{"eip2930", types.NewEIP2930Signer(chain)},
+		{"eip2930_other", types.NewEIP2930Signer(new(big.Int).Add(chain, big.NewInt(1)))},
+		{"private", types.QuorumPrivateTxSigner{HomesteadSigner: types.HomesteadSigner{}}},
+	} {
+		senders[c.n] = senderStr(c.s, signed)
+		h := c.s.Hash(signed)
+		hashes[c.n] = hx(h[:])
+	}
+	toStr := ""
+	if to != nil {
+		toStr = hx(to[:])
+	}
+	alOut := []M{}
+	for _, t := range al {
+		ks := []string{}
+		for _, k := range t.StorageKeys {
+			ks = append(ks, hx(k[:]))
+		}
+		alOut = append(alOut, M{"address": hx(t.Address[:]), "keys": ks})
+	}
+	h := signed.Hash()
+	c := M{
+		"kind": kind, "key": hx(crypto.FromECDSA(key)), "chain": dec(chain),
+		"nonce": nonce, "gasPrice": dec(price), "gas": gas, "to": toStr, "value": dec(value), "data": hx(data), "accessList": alOut,
+		"binary": hx(bin), "rlp": hx(rl), "hash": hx(h[:]), "json": string(js),
+		"sizeLocal": float64(sizeLocal), "sizeDecoded": float64(dtx.Size()),
+		"v": dec(v), "r": dec(rr), "s": dec(ss),
+		"senders": senders, "sighashes": hashes,
+		"isPrivate": signed.IsPrivate(), "protected": signed.Protected(), "chainIdOut": dec(signed.ChainId()), "cost": dec(signed.Cost()),
+		"isMarker": signed.IsPrivacyMarker(),
+	}
+	return signed, c
+}
+
+func genLog(r *rand.Rand) *types.Log {
+	l := &types.Log{Address: raddr(r), Topics: []common.Hash{}, Data: rdata(r, 40)}
+	for i, n := 0, r.Intn(5); i < n; i++ {
+		l.Topics = append(l.Topics, rhash(r))
+	}
+	if r.Intn(2) == 0 {
+		l.BlockNumber, l.TxHash, l.TxIndex, l.BlockHash, l.Index, l.Removed = ru64(r), rhash(r), uint(r.Intn(1000)), rhash(r), uint(r.Intn(1000)), r.Intn(2) == 0
+	}
+	return l
+}
+
+func logJSON(l *types.Log) M {
+	tp := []string{}
+	for _, t := range l.Topics {
+		tp = append(tp, hx(t[:]))
+	}
+	return M{"address": hx(l.Address[:]), "topics": tp, "data": hx(l.Data), "blockNumber": l.BlockNumber, "txHash": hx(l.TxHash[:]), "txIndex": l.TxIndex, "blockHash": hx(l.BlockHash[:]), "index": l.Index, "removed": l.Removed}
+}
+
+func genReceipt(r *rand.Rand, withPS bool) *types.Receipt {
+	rc := &types.Receipt{Type: uint8(r.Intn(2)), CumulativeGasUsed: ru64(r), Logs: []*types.Log{}}
+	if r.Intn(3) == 0 {
+		rc.PostState = rbytes(r, 32)
+	} else {
+		rc.Status = uint64(r.Intn(2))
+	}
+	for i, n := 0, r.Intn(4); i < n; i++ {
+		rc.Logs = append(rc.Logs, genLog(r))
+	}
+	rc.Bloom = types.CreateBloom(types.Receipts{rc})
+	if r.Intn(5) == 0 {
+		copy(rc.Bloom[:], rbytes(r, 256))
+	}
+	rc.TxHash, rc.ContractAddress, rc.GasUsed = rhash(r), raddr(r), ru64(r)
+	if r.Intn(2) == 0 {
+		rc.BlockHash, rc.BlockNumber, rc.TransactionIndex = rhash(r), new(big.Int).SetUint64(ru64(r)), uint(r.Intn(500))
+	}
+	if r.Intn(3) == 0 {
+		rc.RevertReason = rdata(r, 40)
+	}
+	if withPS && r.Intn(2) == 0 {
+		psr := genReceipt(r, false)
+		psr.Type = 0
+		rc.PSReceipts = map[types.PrivateStateIdentifier]*types.Receipt{types.PrivateStateIdentifier(fmt.Sprintf("psi%d", r.Intn(3))): psr}
+	}
+	return rc
+}
+
+func receiptIn(rc *types.Receipt) M {
+	logs := []M{}
+	for _, l := range rc.Logs {
+		logs = append(logs, logJSON(l))
+	}
+	m := M{
+		"type": rc.Type, "postState": hx(rc.PostState), "status": rc.Status, "cum": rc.CumulativeGasUsed, "bloom": hx(rc.Bloom[:]), "logs": logs,
+		"txHash": hx(rc.TxHash[:]), "contract": hx(rc.ContractAddress[:]), "gasUsed": rc.GasUsed, "blockHash": hx(rc.BlockHash[:]), "txIndex": rc.TransactionIndex,
+	}
+	if rc.BlockNumber != nil {
+		m["blockNumber"] = dec(rc.BlockNumber)
+	}
+	if rc.RevertReason != nil {
+		m["revertReason"] = hx(rc.RevertReason)
+	}
+	if rc.PSReceipts != nil {
+		ps := M{}
+		for k, v := range rc.PSReceipts {
+			ps[string(k)] = receiptIn(v)
+		}
+		m["ps"] = ps
+	}
+	return m
+}
+
+func rjson(rc *types.Receipt) string {
+	b, err := json.Marshal(rc)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+func psJSON(rc *types.Receipt) M {
+	out := M{}
+	for k, v := range rc.PSReceipts {
+		out[string(k)] = rjson(v)
+	}
+	return out
+}
+
+func receiptCase(r *rand.Rand) M {
+	rc := genReceipt(r, true)
+	c := M{"in": receiptIn(rc), "json": rjson(rc), "size": float64(rc.Size())}
+	enc, err := rlp.EncodeToBytes(rc)
+	if err != nil {
+		panic(err)
+	}
+	c["consensus"] = hx(enc)
+	var back types.Receipt
+	if err := rlp.DecodeBytes(enc, &back); err != nil {
+		panic(err)
+	}
+	c["consensusDecodedJSON"] = rjson(&back)
+	st, _ := rlp.EncodeToBytes((*types.ReceiptForStorage)(rc))
+	c["storage"] = hx(st)
+	var rfs types.ReceiptForStorage
+	if err := rlp.DecodeBytes(st, &rfs); err != nil {
+		panic(err)
+	}
+	c["storageDecodedJSON"] = rjson((*types.Receipt)(&rfs))
+	// MPSV1 encoding and decoding (single ps entry keeps the encoding deterministic)
+	mps, _ := rlp.EncodeToBytes((*types.ReceiptForStorageMPSV1)(rc))
+	c["mpsv1"] = hx(mps)
+	var rfs2 types.ReceiptForStorage
+	if err := rlp.DecodeBytes(mps, &rfs2); err != nil {
+		panic(err)
+	}
+	c["mpsv1DecodedJSON"] = rjson((*types.Receipt)(&rfs2))
+	c["mpsv1DecodedPS"] = psJSON((*types.Receipt)(&rfs2))
+	// extra data
+	extra := &types.QuorumReceiptExtraData{PSReceipts: rc.PSReceipts, RevertReason: rc.RevertReason}
+	c["extraEmpty"] = extra.IsEmpty()
+	ee, _ := rlp.EncodeToBytes(extra)
+	c["extra"] = hx(ee)
+	var ex types.QuorumReceiptExtraData
+	if err := rlp.DecodeBytes(ee, &ex); err != nil {
+		panic(err)
+	}
+	if ex.RevertReason != nil {
+		c["extraDecodedRevert"] = hx(ex.RevertReason)
+	}
+	eps := M{}
+	for k, v := range ex.PSReceipts {
+		eps[string(k)] = rjson(v)
+	}
+	c["extraDecodedPS"] = eps
+	return c
+}
+
+func randIstanbulExtra(r *rand.Rand) []byte {
+	vals := []common.Address{}
+	for i, n := 0, r.Intn(5); i < n; i++ {
+		vals = append(vals, raddr(r))
+	}
+	seal := rbytes(r, r.Intn(70))
+	cs := [][]byte{}
+	for i, n := 0, r.Intn(4); i < n; i++ {
+		cs = append(cs, rbytes(r, 65))
+	}
+	enc, _ := rlp.EncodeToBytes(&types.IstanbulExtra{Validators: vals, Seal: seal, CommittedSeal: cs})
+	return append(rbytes(r, 32), enc...)
+}
+
+func randQBFTExtra(r *rand.Rand) []byte {
+	vals := []common.Address{}
+	for i, n := 0, r.Intn(5); i < n; i++ {
+		vals = append(vals, raddr(r))
+	}
+	cs := [][]byte{}
+	for i, n := 0, r.Intn(4); i < n; i++ {
+		cs = append(cs, rbytes(r, 65))
+	}
+	var vote *types.ValidatorVote
+	if r.Intn(2) == 0 {
+		vote = &types.ValidatorVote{RecipientAddress: raddr(r), VoteType: []byte{0, 0xff}[r.Intn(2)]}
+	}
+	enc, _ := rlp.EncodeToBytes(&types.QBFTExtra{VanityData: rbytes(r, r.Intn(40)), Validators: vals, Vote: vote, Round: uint32(r.Intn(1000)), CommittedSeal: cs})
+	return enc
+}
+
+func genHeader(r *rand.Rand) *types.Header {
+	h := &types.Header{
+		ParentHash: rhash(r), UncleHash: rhash(r), Coinbase: raddr(r), Root: rhash(r), TxHash: rhash(r), ReceiptHash: rhash(r),
+		Difficulty: rbig(r, 80), Number: rbig(r, 64), GasLimit: ru64(r), GasUsed: ru64(r), Time: ru64(r), MixDigest: rhash(r),
+		Nonce: types.EncodeNonce(ru64(r)),
+	}
+	copy(h.Bloom[:], rbytes(r, 256))
+	if r.Intn(2) == 0 {
+		h.Bloom = types.Bloom{}
+	}
+	switch r.Intn(6) {
+	case 0:
+		h.Extra = rdata(r, 100)
+	case 1, 2:
+		h.Extra = randIstanbulExtra(r)
+		h.MixDigest = types.IstanbulDigest
+	case 3, 4:
+		h.Extra = randQBFTExtra(r)
+		h.MixDigest = types.IstanbulDigest
+	case 5:
+		h.Extra = append(randIstanbulExtra(r), rbytes(r, 1+r.Intn(3))...)
+		h.MixDigest = types.IstanbulDigest
+	}
+	return h
+}
+
+func extraOrNil(h *types.Header) interface{} {
+	if h == nil {
+		return nil
+	}
+	return hx(h.Extra)
+}
+
+func headerIn(h *types.Header) M {
+	return M{"rlp": hx(mustRLP(h))}
+}
+
+func mustRLP(x interface{}) []byte {
+	b, err := rlp.EncodeToBytes(x)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func headerCase(r *rand.Rand) M {
+	h := genHeader(r)
+	js, _ := json.Marshal(h)
+	hh := h.Hash()
+	c := M{"rlp": hx(mustRLP(h)), "hash": hx(hh[:]), "json": string(js), "size": float64(h.Size()), "emptyBody": h.EmptyBody(), "emptyReceipts": h.EmptyReceipts()}
+	if err := h.SanityCheck(); err != nil {
+		c["sanity"] = err.Error()
+	} else {
+		c["sanity"] = ""
+	}
+	c["ibftKeep"] = extraOrNil(types.IstanbulFilteredHeader(h, true))
+	c["ibftDrop"] = extraOrNil(types.IstanbulFilteredHeader(h, false))
+	c["qbft0"] = extraOrNil(types.QBFTFilteredHeaderWithRound(h, 0))
+	round := uint32(r.Intn(100000))
+	c["round"] = round
+	c["qbftRound"] = extraOrNil(types.QBFTFilteredHeaderWithRound(h, round))
+	qh := h.QBFTHashWithRoundNumber(round)
+	c["qbftHashRound"] = hx(qh[:])
+	c["filtered"] = extraOrNil(types.FilteredHeader(h))
+	if e, err := types.ExtractIstanbulExtra(h); err != nil {
+		c["extractIst"] = "ERR:" + err.Error()
+	} else {
+		c["extractIst"] = hx(mustRLP(e))
+	}
+	if e, err := types.ExtractQBFTExtra(h); err != nil {
+		c["extractQbft"] = "ERR:" + err.Error()
+	} else {
+		c["extractQbft"] = hx(mustRLP(e))
+	}
+	return c
+}
+
+func blockCase(r *rand.Rand) M {
+	h := genHeader(r)
+	var txs []*types.Transaction
+	var txBins []string
+	for i, n := 0, r.Intn(6); i < n; i++ {
+		tx, _ := genTx(r)
+		txs = append(txs, tx)
+		b, _ := tx.MarshalBinary()
+		txBins = append(txBins, hx(b))
+	}
+	var uncles []*types.Header
+	var uncleRLP []string
+	for i, n := 0, r.Intn(3); i < n; i++ {
+		u := genHeader(r)
+		uncles = append(uncles, u)
+		uncleRLP = append(uncleRLP, hx(mustRLP(u)))
+	}
+	var receipts []*types.Receipt
+	var recRLP []string
+	if len(txs) > 0 && r.Intn(4) != 0 {
+		for range txs {
+			rc := genReceipt(r, false)
+			receipts = append(receipts, rc)
+			recRLP = append(recRLP, hx(mustRLP(rc)))
+		}
+	}
+	b := types.NewBlock(h, txs, uncles, receipts, trie.NewStackTrie(nil))
+	enc := mustRLP(b)
+	bh := b.Hash()
+	hjs, _ := json.Marshal(b.Header())
+	body := mustRLP(b.Body())
+	ws := b.WithSeal(h)
+	wsh := ws.Hash()
+	return M{
+		"header": hx(mustRLP(h)), "txs": txBins, "uncles": uncleRLP, "receipts": recRLP,
+		"block": hx(enc), "hash": hx(bh[:]), "size": float64(b.Size()), "headerJSON": string(hjs), "body": hx(body),
+		"txRoot": hx(b.TxHash().Bytes()), "receiptRoot": hx(b.ReceiptHash().Bytes()), "uncleHash": hx(b.UncleHash().Bytes()), "bloom": hx(b.Bloom().Bytes()),
+		"withSealHash": hx(wsh[:]),
+	}
+}
+
+func deriveCase(r *rand.Rand) M {
+	mps := r.Intn(2) == 0
+	cfg := params.TestChainConfig
+	cfgName := "test"
+	if mps {
+		cfg = params.QuorumMPSTestChainConfig
+		cfgName = "mps"
+	}
+	n := r.Intn(6)
+	number := uint64(r.Intn(1000))
+	hash := rhash(r)
+	signer := types.NewEIP2930Signer(cfg.ChainID)
+	var txs types.Transactions
+	var txBins []string
+	var receipts types.Receipts
+	cum := uint64(0)
+	for i := 0; i < n; i++ {
+		private := mps && r.Intn(2) == 0
+		var to *common.Address
+		if r.Intn(3) != 0 {
+			a := raddr(r)
+			to = &a
+		}
+		var tx *types.Transaction
+		if r.Intn(3) == 0 && !private {
+			tx = types.NewTx(&types.AccessListTx{ChainID: cfg.ChainID, Nonce: uint64(i), GasPrice: big.NewInt(1), Gas: 21000, To: to, Value: big.NewInt(1)})
+		} else {
+			tx = types.NewTx(&types.LegacyTx{Nonce: uint64(i), GasPrice: big.NewInt(1), Gas: 21000, To: to, Value: big.NewInt(int64(i))})
+		}
+		var err error
+		if private {
+			tx, err = types.SignTx(tx, types.QuorumPrivateTxSigner{HomesteadSigner: types.HomesteadSigner{}}, rkey(r))
+		} else {
+			tx, err = types.SignTx(tx, signer, rkey(r))
+		}
+		if err != nil {
+			panic(err)
+		}
+		txs = append(txs, tx)
+		bb, _ := tx.MarshalBinary()
+		txBins = append(txBins, hx(bb))
+		rc := genReceipt(r, false)
+		rc.Type = tx.Type()
+		rc.PSReceipts = nil
+		rc.RevertReason = nil
+		cum += uint64(r.Intn(100000))
+		rc.CumulativeGasUsed = cum
+		if private {
+			// receipts for both the empty and a named PSI (distinct objects, deterministic in Go)
+			p1, p2 := genReceipt(r, false), genReceipt(r, false)
+			for _, p := range []*types.Receipt{p1, p2} {
+				p.PSReceipts, p.RevertReason, p.Type = nil, nil, tx.Type()
+				cum2 := rc.CumulativeGasUsed
+				p.CumulativeGasUsed = cum2
+			}
+			rc.PSReceipts = map[types.PrivateStateIdentifier]*types.Receipt{types.EmptyPrivateStateIdentifier: p1, "psi1": p2}
+		}
+		receipts = append(receipts, rc)
+	}
+	ins := []M{}
+	for _, rc := range receipts {
+		ins = append(ins, receiptIn(rc))
+	}
+	err := receipts.DeriveFields(cfg, hash, number, txs)
+	c := M{"config": cfgName, "number": number, "hash": hx(hash[:]), "txs": txBins, "receipts": ins}
+	if err != nil {
+		c["err"] = err.Error()
+		return c
+	}
+	out := []string{}
+	pss := []M{}
+	for _, rc := range receipts {
+		out = append(out, rjson(rc))
+		pss = append(pss, psJSON(rc))
+	}
+	c["out"] = out
+	c["outPS"] = pss
+	return c
+}
+
+func listCase(r *rand.Rand) M {
+	n := r.Intn(150)
+	if r.Intn(4) == 0 {
+		n = r.Intn(5)
+	}
+	items := make([]string, n)
+	bl := make(testList, n)
+	for i := range items {
+		b := rbytes(r, 1+r.Intn(60))
+		items[i] = hx(b)
+		bl[i] = b
+	}
+	a := types.DeriveSha(bl, trie.NewStackTrie(nil))
+	b := types.DeriveSha(bl, new(trie.Trie))
+	if a != b {
+		panic("stack trie != trie")
+	}
+	return M{"items": items, "root": hx(a[:])}
+}
+
+type testList [][]byte
+
+func (l testList) Len() int { return len(l) }
+func (l testList) EncodeIndex(i int, w *bytes.Buffer) {
+	w.Write(l[i])
+}
+
+func main() {
+	r := rand.New(rand.NewSource(20240401))
+	out := M{}
+	var txs []M
+	for i := 0; i < 300; i++ {
+		_, c := genTx(r)
+		txs = append(txs, c)
+	}
+	out["txs"] = txs
+	var rcs []M
+	for i := 0; i < 150; i++ {
+		rcs = append(rcs, receiptCase(r))
+	}
+	out["receipts"] = rcs
+	var hs []M
+	for i := 0; i < 300; i++ {
+		hs = append(hs, headerCase(r))
+	}
+	out["headers"] = hs
+	var bs []M
+	for i := 0; i < 100; i++ {
+		bs = append(bs, blockCase(r))
+	}
+	out["blocks"] = bs
+	var ds []M
+	for i := 0; i < 60; i++ {
+		ds = append(ds, deriveCase(r))
+	}
+	out["derive"] = ds
+	var ls []M
+	for i := 0; i < 40; i++ {
+		ls = append(ls, listCase(r))
+	}
+	out["lists"] = ls
+	_ = sort.Strings
+	f, _ := os.Create(os.Args[1])
+	enc := json.NewEncoder(f)
+	if err := enc.Encode(out); err != nil {
+		panic(err)
+	}
+	f.Close()
+}

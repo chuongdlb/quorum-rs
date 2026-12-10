@@ -1,0 +1,19 @@
+[package]
+name = "quorum-state"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-ethdb = { path = "../ethdb" }
+quorum-trie = { path = "../trie" }
+quorum-types = { path = "../types" }
+quorum-vm = { path = "../vm" }
+foldhash = "0.2"
+quorum-snapshot = { path = "../snapshot" }
+log = "0.4"
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true

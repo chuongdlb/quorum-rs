@@ -1,0 +1,282 @@
+{
+ "binaries": {
+  "go": {
+   "evm": "b26dddf6902c94bd5cf3d99a7f1b7655ba95fb7c11f1915aa1bed67a5ca406d6",
+   "geth": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  },
+  "rust": {
+   "evm": "0ffa5b23d78cf5b4a8863795bd215d9d36c5e665e542cbd358863f450349931e",
+   "geth": "131419f29db3c85a9409666c9cc2838f50beb47d76d7bfd9628d967f2b6e1742"
+  }
+ },
+ "host": {
+  "machine": "x86_64",
+  "ncpu": 12,
+  "platform": "macOS-15.8-x86_64-i386-64bit"
+ },
+ "oracle": "/Users/henry/source/quorum-rs-toolchain/gobin",
+ "params": {
+  "duration": null,
+  "file_limit": null,
+  "tx_limit": null
+ },
+ "runs": [
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/gobin",
+   "detail": {
+    "blocks_in_expected_range": true,
+    "candidate_export_exit": 0,
+    "genesis_hash": "0x5d7704a07733ddf1d818dee81a9b847ed702958d02535a16da5ee54d6a2785e9",
+    "go_head": "0x6661ff1ec54ad1555e92b8f0d8d12304359d0c6a0fb32f1c3711f4c75e93c2aa",
+    "go_import_exit": 0,
+    "go_import_ok": true,
+    "go_import_tail": "",
+    "head_hash": "0x6661ff1ec54ad1555e92b8f0d8d12304359d0c6a0fb32f1c3711f4c75e93c2aa",
+    "head_number": 121,
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 26583040,
+     "sys_s": 0.02,
+     "user_s": 0.05,
+     "wall_s": 0.07
+    },
+    "rpc_ready": true
+   },
+   "digest": "d106c40048f7edea49d2ee7dd09001c002dcb497567ecfbc17679ec94fa161e5",
+   "elapsed_s": 120.892,
+   "error": null,
+   "functional": {
+    "blocks_in_expected_range": true,
+    "genesis_hash": "0x5d7704a07733ddf1d818dee81a9b847ed702958d02535a16da5ee54d6a2785e9",
+    "go_import_ok": true,
+    "rpc_ready": true
+   },
+   "label": "go",
+   "loadavg_after": [
+    15.08,
+    25.8,
+    39.68
+   ],
+   "loadavg_before": [
+    15.32,
+    30.1,
+    43.07
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W3-ibft-go-1796211931-0/node0-data",
+      "--config",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W3-ibft-go-1796211931-0/node0.toml",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "--ipcdisable",
+      "--networkid",
+      "2026",
+      "--http",
+      "--http.addr",
+      "127.0.0.1",
+      "--http.port",
+      "58030",
+      "--http.api",
+      "admin,eth,net,web3,txpool,debug,istanbul",
+      "--verbosity",
+      "3",
+      "--syncmode",
+      "full",
+      "--nodekey",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W3-ibft-go-1796211931-0/node0-data/geth/nodekey",
+      "--mine",
+      "--miner.threads",
+      "1"
+     ],
+     "exit_code": 0,
+     "instructions": 2008106401,
+     "killed": false,
+     "max_rss_bytes": 73273344,
+     "name": "node0",
+     "peak_footprint_bytes": 53968896,
+     "sys_s": 0.23,
+     "timed_out": false,
+     "user_s": 0.63,
+     "wall_s": 120.09
+    }
+   ],
+   "run": 0,
+   "started": "2026-12-02T18:45:31+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 0.86,
+    "instructions": 2008106401,
+    "rss_max_bytes": 73273344,
+    "rss_sum_bytes": 73273344,
+    "wall_s": 120.09
+   },
+   "top_before": [
+    {
+     "comm": "Frameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd",
+     "pcpu": 92.0,
+     "pid": 34588,
+     "rss_kb": 257804
+    },
+    {
+     "comm": "Services.framework/Frameworks/Metadata.framework/Support/mds",
+     "pcpu": 32.1,
+     "pid": 122,
+     "rss_kb": 53760
+    },
+    {
+     "comm": "/Frameworks/Metadata.framework/Versions/A/Support/mds_stores",
+     "pcpu": 28.4,
+     "pid": 285,
+     "rss_kb": 7508400
+    },
+    {
+     "comm": "eworks/Metadata.framework/Versions/A/Support/mdworker_shared",
+     "pcpu": 24.7,
+     "pid": 40849,
+     "rss_kb": 32532
+    },
+    {
+     "comm": "eworks/Metadata.framework/Versions/A/Support/mdworker_shared",
+     "pcpu": 24.3,
+     "pid": 39953,
+     "rss_kb": 33112
+    }
+   ],
+   "workload": "W3-ibft"
+  },
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5",
+   "detail": {
+    "blocks_in_expected_range": true,
+    "candidate_export_exit": 0,
+    "genesis_hash": "0x5d7704a07733ddf1d818dee81a9b847ed702958d02535a16da5ee54d6a2785e9",
+    "go_head": "0x1c64bb2ad0a1660c010166d528df40153bf046945bbb4bc0583bfada5c955b61",
+    "go_import_exit": 0,
+    "go_import_ok": true,
+    "go_import_tail": "",
+    "head_hash": "0x1c64bb2ad0a1660c010166d528df40153bf046945bbb4bc0583bfada5c955b61",
+    "head_number": 121,
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 7561216,
+     "sys_s": 0.02,
+     "user_s": 0.01,
+     "wall_s": 0.07
+    },
+    "rpc_ready": true
+   },
+   "digest": "d106c40048f7edea49d2ee7dd09001c002dcb497567ecfbc17679ec94fa161e5",
+   "elapsed_s": 121.172,
+   "error": null,
+   "functional": {
+    "blocks_in_expected_range": true,
+    "genesis_hash": "0x5d7704a07733ddf1d818dee81a9b847ed702958d02535a16da5ee54d6a2785e9",
+    "go_import_ok": true,
+    "rpc_ready": true
+   },
+   "label": "rust",
+   "loadavg_after": [
+    55.11,
+    32.99,
+    40.41
+   ],
+   "loadavg_before": [
+    15.08,
+    25.8,
+    39.68
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W3-ibft-rust-1796212052-0/node0-data",
+      "--config",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W3-ibft-rust-1796212052-0/node0.toml",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "--ipcdisable",
+      "--networkid",
+      "2026",
+      "--http",
+      "--http.addr",
+      "127.0.0.1",
+      "--http.port",
+      "62608",
+      "--http.api",
+      "admin,eth,net,web3,txpool,debug,istanbul",
+      "--verbosity",
+      "3",
+      "--syncmode",
+      "full",
+      "--nodekey",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W3-ibft-rust-1796212052-0/node0-data/geth/nodekey",
+      "--mine",
+      "--miner.threads",
+      "1"
+     ],
+     "exit_code": 0,
+     "instructions": 1306052498,
+     "killed": false,
+     "max_rss_bytes": 20422656,
+     "name": "node0",
+     "peak_footprint_bytes": 11014144,
+     "sys_s": 0.31,
+     "timed_out": false,
+     "user_s": 0.59,
+     "wall_s": 120.11
+    }
+   ],
+   "run": 0,
+   "started": "2026-12-02T18:47:32+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 0.9,
+    "instructions": 1306052498,
+    "rss_max_bytes": 20422656,
+    "rss_sum_bytes": 20422656,
+    "wall_s": 120.11
+   },
+   "top_before": [
+    {
+     "comm": "9c2ed75-20e0-4839-a53b-cef601d29572/scratchpad/bin/geth-net5",
+     "pcpu": 98.6,
+     "pid": 38669,
+     "rss_kb": 546080
+    },
+    {
+     "comm": "pdflatex",
+     "pcpu": 95.2,
+     "pid": 47760,
+     "rss_kb": 49312
+    },
+    {
+     "comm": "/Users/henry/.opencode/bin/opencode",
+     "pcpu": 56.0,
+     "pid": 52672,
+     "rss_kb": 1036160
+    },
+    {
+     "comm": "/usr/bin/osascript",
+     "pcpu": 25.4,
+     "pid": 47959,
+     "rss_kb": 10936
+    },
+    {
+     "comm": "/Applications/iTerm.app/Contents/MacOS/iTerm2",
+     "pcpu": 20.0,
+     "pid": 872,
+     "rss_kb": 1061180
+    }
+   ],
+   "workload": "W3-ibft"
+  }
+ ],
+ "workload": "W3-ibft"
+}

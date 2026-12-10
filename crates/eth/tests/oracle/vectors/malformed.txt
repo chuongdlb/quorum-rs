@@ -1,0 +1,9 @@
+GetBlockHeaders/65 ERR rlp: non-canonical integer (leading zero bytes) for uint64, decoding into (eth.GetBlockHeadersPacket).Skip
+GetBlockHeaders/65 ERR rlp: value size exceeds available input length
+GetBlockHeaders/65 ERR rlp: too few elements for eth.GetBlockHeadersPacket
+GetBlockBodies/65 ERR rlp: expected input list for eth.GetBlockBodiesPacket
+Status ERR rlp: too few elements for eth.StatusPacket
+BlockHeaders/65 ERR rlp: value size exceeds available input length
+GetBlockBodies/65 ERR rlp: value size exceeds available input length
+GetBlockBodies/66 ERR rlp: expected input list for eth.GetBlockBodiesPacket, decoding into (eth.GetBlockBodiesPacket66).GetBlockBodiesPacket
+Receipts/65 ERR invalid receipt status aabbcc

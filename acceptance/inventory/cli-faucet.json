@@ -1,0 +1,113 @@
+{
+ "binary": "faucet",
+ "commands": {
+  "<root>": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "account.json": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "account.pass": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "apiport": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "bootnodes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "captcha.secret": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "captcha.token": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ethport": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "ethstats": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "faucet.amount": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "faucet.minutes": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "faucet.name": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "faucet.tiers": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "genesis": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "goerli": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "loglevel": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "network": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "noauth": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "rinkeby": {
+     "aliases": [],
+     "default": null,
+     "takes_value": false
+    },
+    "twitter.token": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "twitter.token.v1": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 41,
+   "help_sha256": "edfed4531477b7826fcee562e7917069643214586eb202ae451ce227f9e24936"
+  }
+ }
+}

@@ -1,0 +1,182 @@
+package core
+
+// Oracle hooks, see the QBFT file.
+
+import (
+	"bytes"
+	"strings"
+	"math/big"
+	"runtime"
+	"sort"
+	"time"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/consensus/istanbul"
+	istanbulcommon "github.com/ethereum/go-ethereum/consensus/istanbul/common"
+	"github.com/ethereum/go-ethereum/event"
+)
+
+type Oracle struct {
+	c        *core
+	sub      *event.TypeMuxSubscription
+	baseline int
+}
+
+func NewOracle(ic istanbul.Core) *Oracle {
+	return &Oracle{c: ic.(*core)}
+}
+
+func (o *Oracle) Start() {
+	c := o.c
+	o.sub = c.backend.EventMux().Subscribe(istanbul.RequestEvent{}, backlogEvent{})
+	o.baseline = runtime.NumGoroutine()
+	c.startNewRound(common.Big0)
+	o.Pump()
+}
+
+func (o *Oracle) Message(code uint64, payload []byte) {
+	c := o.c
+	if err := c.handleMsg(payload); err == nil {
+		c.backend.Gossip(c.valSet, code, payload)
+	}
+	o.Pump()
+}
+
+func (o *Oracle) Request(p istanbul.Proposal) {
+	c := o.c
+	r := &istanbul.Request{Proposal: p}
+	if err := c.handleRequest(r); err == istanbulcommon.ErrFutureMessage {
+		c.storeRequestMsg(r)
+	}
+	o.Pump()
+}
+
+func (o *Oracle) Timeout() {
+	o.c.handleTimeoutMsg()
+	o.Pump()
+}
+
+func (o *Oracle) FinalCommitted() {
+	o.c.handleFinalCommitted()
+	o.Pump()
+}
+
+type pending struct {
+	key []byte
+	ev  interface{}
+}
+
+func keyOf(e interface{}) (pending, bool) {
+	switch ev := e.(type) {
+	case backlogEvent:
+		p, err := ev.msg.Payload()
+		if err != nil {
+			panic(err)
+		}
+		return pending{append([]byte{1}, p...), ev}, true
+	case istanbul.RequestEvent:
+		return pending{append([]byte{0}, ev.Proposal.Hash().Bytes()...), ev}, true
+	}
+	return pending{}, false
+}
+
+func (o *Oracle) collect() []pending {
+	var out []pending
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		select {
+		case e := <-o.sub.Chan():
+			if p, ok := keyOf(e.Data); ok {
+				out = append(out, p)
+			}
+			continue
+		default:
+		}
+		if runtime.NumGoroutine() > o.baseline {
+			if time.Now().After(deadline) {
+				panic("oracle: internal event goroutines do not finish")
+			}
+			time.Sleep(50 * time.Microsecond)
+			continue
+		}
+		select {
+		case e := <-o.sub.Chan():
+			if p, ok := keyOf(e.Data); ok {
+				out = append(out, p)
+			}
+			continue
+		default:
+		}
+		return out
+	}
+}
+
+func (o *Oracle) Pump() {
+	c := o.c
+	for {
+		batch := o.collect()
+		if len(batch) == 0 {
+			return
+		}
+		sort.SliceStable(batch, func(i, j int) bool { return bytes.Compare(batch[i].key, batch[j].key) < 0 })
+		for _, p := range batch {
+			switch ev := p.ev.(type) {
+			case istanbul.RequestEvent:
+				r := &istanbul.Request{Proposal: ev.Proposal}
+				if err := c.handleRequest(r); err == istanbulcommon.ErrFutureMessage {
+					c.storeRequestMsg(r)
+				}
+			case backlogEvent:
+				if err := c.handleCheckedMsg(ev.msg, ev.src); err == nil {
+					pl, err := ev.msg.Payload()
+					if err != nil {
+						continue
+					}
+					c.backend.Gossip(c.valSet, ev.msg.Code, pl)
+				}
+			}
+		}
+	}
+}
+
+func (o *Oracle) State() map[string]interface{} {
+	c := o.c
+	m := map[string]interface{}{"state": uint64(c.state), "waiting": c.waitingForRoundChange}
+	if c.current == nil {
+		m["current"] = false
+		return m
+	}
+	cur := c.current
+	m["current"] = true
+	m["seq"] = cur.sequence.String()
+	m["round"] = cur.round.String()
+	if cur.Preprepare != nil {
+		m["proposal"] = cur.Preprepare.Proposal.Hash().Hex()
+	}
+	if cur.pendingRequest != nil {
+		m["pending_request"] = cur.pendingRequest.Proposal.Hash().Hex()
+	}
+	m["locked"] = cur.lockedHash.Hex()
+	m["prepares"] = len(cur.Prepares.messages)
+	m["commits"] = len(cur.Commits.messages)
+	rc := map[string]interface{}{}
+	if c.roundChangeSet != nil {
+		for r, s := range c.roundChangeSet.roundChanges {
+			rc[new(big.Int).SetUint64(r).String()] = len(s.messages)
+		}
+	}
+	m["rc"] = rc
+	bl := 0
+	for _, q := range c.backlogs {
+		if q != nil {
+			bl += q.Size()
+		}
+	}
+	m["backlog"] = bl
+	m["pending_requests"] = c.pendingRequests.Size()
+	if c.valSet != nil {
+		m["proposer"] = strings.ToLower(c.valSet.GetProposer().Address().Hex())
+		m["valset"] = c.valSet.Size()
+	}
+	return m
+}

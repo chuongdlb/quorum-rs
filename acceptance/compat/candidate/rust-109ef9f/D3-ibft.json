@@ -1,0 +1,158 @@
+{
+ "candidate": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-109ef9f",
+ "id": "D3-ibft",
+ "oracle": "/Users/henry/source/quorum-rs-toolchain/gobin",
+ "pass": false,
+ "phases": {
+  "A": {
+   "answers": 195,
+   "equals_committed_expected": true,
+   "error_tally": {
+    "eth_call": 1,
+    "eth_getBalance": 7,
+    "eth_getCode": 1,
+    "eth_getProof": 2,
+    "eth_getStorageAt": 2,
+    "eth_getTransactionCount": 7
+   },
+   "head": 163,
+   "stop_exit": 0
+  },
+  "B": {
+   "answers_equal": false,
+   "dbversion_unchanged": true,
+   "diff": [
+    {
+     "expected": {
+      "result": {
+       "enode_pubkey": "bf6969319fa5183cbcd9aa98f527a0bda8e20d0f7cc09e56e718627a9a3485206f56cc0936ce7b170e1fcd1083bcfc153f9bc7b545d4accf6870bc3e42b3920c",
+       "id": "e8f7b676e139f5b723d19963cbad4513dd85131c804fc2b0d494b29aa0073ac4",
+       "protocols": [
+        "eth",
+        "istanbul",
+        "snap"
+       ]
+      }
+     },
+     "got": {
+      "result": {
+       "enode_pubkey": "bf6969319fa5183cbcd9aa98f527a0bda8e20d0f7cc09e56e718627a9a3485206f56cc0936ce7b170e1fcd1083bcfc153f9bc7b545d4accf6870bc3e42b3920c",
+       "id": "e8f7b676e139f5b723d19963cbad4513dd85131c804fc2b0d494b29aa0073ac4",
+       "protocols": []
+      }
+     },
+     "i": 194,
+     "request": [
+      "admin_nodeInfo",
+      [],
+      "/"
+     ]
+    }
+   ],
+   "head": 163,
+   "same_head": true,
+   "stop_exit": 0
+  },
+  "B2_no_triecache": {
+   "answers_equal": false,
+   "diff": [
+    {
+     "expected": {
+      "result": {
+       "enode_pubkey": "bf6969319fa5183cbcd9aa98f527a0bda8e20d0f7cc09e56e718627a9a3485206f56cc0936ce7b170e1fcd1083bcfc153f9bc7b545d4accf6870bc3e42b3920c",
+       "id": "e8f7b676e139f5b723d19963cbad4513dd85131c804fc2b0d494b29aa0073ac4",
+       "protocols": [
+        "eth",
+        "istanbul",
+        "snap"
+       ]
+      }
+     },
+     "got": {
+      "result": {
+       "enode_pubkey": "bf6969319fa5183cbcd9aa98f527a0bda8e20d0f7cc09e56e718627a9a3485206f56cc0936ce7b170e1fcd1083bcfc153f9bc7b545d4accf6870bc3e42b3920c",
+       "id": "e8f7b676e139f5b723d19963cbad4513dd85131c804fc2b0d494b29aa0073ac4",
+       "protocols": []
+      }
+     },
+     "i": 194,
+     "request": [
+      "admin_nodeInfo",
+      [],
+      "/"
+     ]
+    }
+   ],
+   "same_head": true
+  },
+  "C": {
+   "all_txs_mined_status1": true,
+   "extended_10": true,
+   "from": 164,
+   "journal_txs_mined": true,
+   "stop_exit": 0,
+   "to": 175,
+   "txs": 3
+  },
+  "D": {
+   "answers_equal_candidate": false,
+   "diff": [
+    {
+     "expected": {
+      "result": {
+       "enode_pubkey": "bf6969319fa5183cbcd9aa98f527a0bda8e20d0f7cc09e56e718627a9a3485206f56cc0936ce7b170e1fcd1083bcfc153f9bc7b545d4accf6870bc3e42b3920c",
+       "id": "e8f7b676e139f5b723d19963cbad4513dd85131c804fc2b0d494b29aa0073ac4",
+       "protocols": []
+      }
+     },
+     "got": {
+      "result": {
+       "enode_pubkey": "bf6969319fa5183cbcd9aa98f527a0bda8e20d0f7cc09e56e718627a9a3485206f56cc0936ce7b170e1fcd1083bcfc153f9bc7b545d4accf6870bc3e42b3920c",
+       "id": "e8f7b676e139f5b723d19963cbad4513dd85131c804fc2b0d494b29aa0073ac4",
+       "protocols": [
+        "eth",
+        "istanbul",
+        "snap"
+       ]
+      }
+     },
+     "i": 190,
+     "request": [
+      "admin_nodeInfo",
+      [],
+      "/"
+     ]
+    }
+   ],
+   "head": 175,
+   "reexec": {
+    "candidate_block": {
+     "hash": "0xe2d4fa214e89da4bd26d118ccc01d8e0aaf94709c33f019b285bacfb81959828",
+     "stateRoot": "0x84d45841c7ccedf202b7b47b60aa3697d8238be1f79fc17bb11db0e19a70aeab"
+    },
+    "export_exit": 0,
+    "export_tail": "ft-1796206231/reexec.rlp\nINFO [12-02|17:10:53.861] Exporting batch of blocks                count=12\nINFO [12-02|17:10:53.863] Exported blockchain to                   file=/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs/check/D3-ibft-1796206231/reexec.rlp\nExport done in 2.544731ms\n",
+    "from": 164,
+    "import_exit": 0,
+    "import_tail": " Time(sec)  |    Read(MB)   |   Write(MB)\n-------+------------+---------------+---------------+---------------+---------------\n   0   |          0 |       0.00000 |       0.00635 |       0.00000 |       0.11135\n   1   |          1 |       0.76580 |       0.02651 |       0.89599 |       0.76580\n-------+------------+---------------+---------------+---------------+---------------\n Total |          1 |       0.76580 |       0.03286 |       0.89599 |       0.87715\n\nRead(MB):1.94331 Write(MB):1.84432\n",
+    "reimported_block": {
+     "hash": "0xe2d4fa214e89da4bd26d118ccc01d8e0aaf94709c33f019b285bacfb81959828",
+     "stateRoot": "0x84d45841c7ccedf202b7b47b60aa3697d8238be1f79fc17bb11db0e19a70aeab"
+    },
+    "same_hash": true,
+    "to": 175
+   },
+   "same_head_as_candidate": true,
+   "traverse_state_exit": 0,
+   "traverse_state_tail": "tart traversing the state               root=84d458..70aeab number=175\nINFO [12-02|17:10:50.734] Traversing state                         accounts=1 slots=0 codes=0 elapsed=\"86.765\u00b5s\"\nINFO [12-02|17:10:50.756] State is complete                        accounts=216 slots=2010 codes=2 elapsed=22.031ms\n",
+   "verify_state_exit": 0,
+   "verify_state_tail": "INFO [12-02|17:10:50.477] Iterating state snapshot                 accounts=0 slots=0 elapsed=\"89.979\u00b5s\"\nINFO [12-02|17:10:50.497] Iterated snapshot                        accounts=216 slots=2010 elapsed=20.203ms\nINFO [12-02|17:10:50.497] Verified the state                       root=84d458..70aeab\n"
+  },
+  "E": {
+   "all_txs_mined_status1": true,
+   "extended_5": true,
+   "from": 176,
+   "to": 184
+  }
+ }
+}

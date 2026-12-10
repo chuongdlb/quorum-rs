@@ -1,0 +1,166 @@
+{
+ "names": [
+  "ethkey.test"
+ ],
+ "hidden": false,
+ "flags": null,
+ "subcommands": [
+  {
+   "names": [
+    "generate"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "passwordfile"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "json"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "privatekey"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "lightkdf"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "inspect"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "passwordfile"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "json"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "private"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "changepassword"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "passwordfile"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "newpasswordfile"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "signmessage"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "passwordfile"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "json"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "msgfile"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  },
+  {
+   "names": [
+    "verifymessage"
+   ],
+   "hidden": false,
+   "flags": [
+    {
+     "names": [
+      "json"
+     ],
+     "type": "cli.BoolFlag",
+     "default": "",
+     "hidden": false
+    },
+    {
+     "names": [
+      "msgfile"
+     ],
+     "type": "cli.StringFlag",
+     "default": "",
+     "hidden": false
+    }
+   ],
+   "subcommands": null
+  }
+ ]
+}

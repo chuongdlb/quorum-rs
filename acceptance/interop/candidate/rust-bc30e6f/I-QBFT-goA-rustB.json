@@ -1,0 +1,39 @@
+{
+ "checks": {
+  "genesis-hash-equal": {
+   "detail": "0x8cffdce40e80b1c077fa53eedaeabfc8d0ed7cda2c1a8f3058e1253a5f77f864",
+   "pass": true
+  },
+  "harness-step": {
+   "detail": "peering: some node has no peer of the other side after 90s: {'n0A': ['n1A'], 'n1A': ['n0A'], 'n2B': ['n3B'], 'n3B': ['n2B']}",
+   "pass": false
+  }
+ },
+ "control": null,
+ "date": "2026-12-02 16:15:21",
+ "duration_param": 120.0,
+ "events": [],
+ "extra": null,
+ "harness_sha256": "a77d6db779702db3781eb764dfaf452585be8e31b4a495e39f68f38fcea51f1c",
+ "impls": {
+  "A": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/go.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+   "label": "A",
+   "name": "go",
+   "sha256": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  },
+  "B": {
+   "adapter": "/Users/henry/source/quorum-rs/acceptance/interop/adapters/rust.py",
+   "bin": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f/geth",
+   "label": "B",
+   "name": "rust",
+   "sha256": "2dbe75efca50e7001a2a2eadff71ea27168460727fc1fe428314deae5eca0034"
+  }
+ },
+ "min_sealed": 20,
+ "row": "I-QBFT",
+ "runtime_s": 92.1,
+ "verdict": "FAIL",
+ "workdir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/r3-interop/I-QBFT-goA-rustB"
+}

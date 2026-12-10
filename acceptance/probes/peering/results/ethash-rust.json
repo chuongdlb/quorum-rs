@@ -1,0 +1,59 @@
+{
+ "cand": "rust",
+ "chain_sha": "666465c87c70f776",
+ "n_blocks": 20,
+ "go": {
+  "rc": 0,
+  "export_rc": 0,
+  "n_blocks": 21,
+  "head": {
+   "number": 20,
+   "root": "0x2b14e7d949ef928080d868eea85f8598fd73eed2304b5a822715fc51fdde97cb",
+   "header_rlp_sha": "862cd279ee9c0419"
+  },
+  "export_sha": "49558c7d7bea7cee",
+  "errors": []
+ },
+ "cand_import": {
+  "rc": 0,
+  "export_rc": 0,
+  "n_blocks": 21,
+  "head": {
+   "number": 20,
+   "root": "0x2b14e7d949ef928080d868eea85f8598fd73eed2304b5a822715fc51fdde97cb",
+   "header_rlp_sha": "862cd279ee9c0419"
+  },
+  "export_sha": "49558c7d7bea7cee",
+  "errors": []
+ },
+ "import_equal": true,
+ "negative_block": 20,
+ "neg_go": {
+  "rc": 0,
+  "export_rc": 0,
+  "n_blocks": 21,
+  "head": {
+   "number": 20,
+   "root": "0x2b14e7d949ef928080d868eea85f8598fd73eed2304b5a822715fc51fdde97cb",
+   "header_rlp_sha": "9a37e19886653d78"
+  },
+  "export_sha": "a0a02f0896990496",
+  "errors": []
+ },
+ "neg_cand": {
+  "rc": 0,
+  "export_rc": 0,
+  "n_blocks": 21,
+  "head": {
+   "number": 20,
+   "root": "0x2b14e7d949ef928080d868eea85f8598fd73eed2304b5a822715fc51fdde97cb",
+   "header_rlp_sha": "9a37e19886653d78"
+  },
+  "export_sha": "a0a02f0896990496",
+  "errors": []
+ },
+ "neg_go_blocks": 21,
+ "neg_cand_blocks": 21,
+ "neg_equal_stop": true,
+ "pass": true
+}

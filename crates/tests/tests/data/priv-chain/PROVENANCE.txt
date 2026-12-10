@@ -1,0 +1,14 @@
+Fixture of crates/tests/tests/priv_chain_replay.rs (audit 2, R-6).
+
+A Go (GoQuorum 24.4.1 geth) QBFT network of three nodes with privacy marker transactions, made by
+acceptance/interop/run.py --row I-PRIV (--keep): 60 blocks, private deploys and calls with privacy
+flags 0, 1 and 3 in both directions, then 2 PMT deploys and 2 PMT calls.
+
+chain.rlp       `geth export` of node n0A (blocks 1..60), the same file replay_priv_chain.py makes
+genesis.json    acceptance interop input genesis-qbft2-private.json
+ptm-store.json  the multi-node mock PTM store (ptm_multi.py --dump) of the run
+go-n0, go-n1, go-n2
+                the chaindata of the live Go nodes n0A, n1B (parties to the private transactions in
+                both directions) and n2A-nonparty (party to none), copied after the run, without
+                the LOCK/LOG files. They are the reference: the test imports chain.rlp as each node
+                and requires the Rust database to equal the Go one key by key.

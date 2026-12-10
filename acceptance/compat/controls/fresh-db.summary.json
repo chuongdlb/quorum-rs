@@ -1,0 +1,74 @@
+{
+ "D1-clique-freezer": {
+  "A_equals_committed": true,
+  "B2_answers_equal": false,
+  "B_answers_equal": false,
+  "C_extended": true,
+  "D_answers_equal": true,
+  "D_reexec_same": false,
+  "E_extended": true,
+  "error": "",
+  "head": 100150,
+  "pass": false
+ },
+ "D10-keystore-txjournal": {
+  "A_equals_committed": true,
+  "B2_answers_equal": false,
+  "B_answers_equal": false,
+  "C_extended": true,
+  "D_answers_equal": true,
+  "D_reexec_same": false,
+  "E_extended": true,
+  "error": "",
+  "head": 3000,
+  "pass": false
+ },
+ "D5-private-pe": {
+  "A_equals_committed": true,
+  "B2_answers_equal": false,
+  "B_answers_equal": false,
+  "C_extended": true,
+  "D_answers_equal": true,
+  "D_reexec_same": false,
+  "E_extended": true,
+  "error": "",
+  "head": 201,
+  "pass": false
+ },
+ "D6-mps": {
+  "A_equals_committed": true,
+  "B2_answers_equal": false,
+  "B_answers_equal": false,
+  "C_extended": true,
+  "D_answers_equal": true,
+  "D_reexec_same": false,
+  "E_extended": true,
+  "error": "",
+  "head": 213,
+  "pass": false
+ },
+ "D7-qbft-archive": {
+  "A_equals_committed": true,
+  "B2_answers_equal": false,
+  "B_answers_equal": false,
+  "C_extended": true,
+  "D_answers_equal": true,
+  "D_reexec_same": false,
+  "E_extended": true,
+  "error": "",
+  "head": 163,
+  "pass": false
+ },
+ "D9-qbft-unclean": {
+  "A_equals_committed": true,
+  "B2_answers_equal": false,
+  "B_answers_equal": false,
+  "C_extended": true,
+  "D_answers_equal": true,
+  "D_reexec_same": false,
+  "E_extended": true,
+  "error": "",
+  "head": 154,
+  "pass": false
+ }
+}

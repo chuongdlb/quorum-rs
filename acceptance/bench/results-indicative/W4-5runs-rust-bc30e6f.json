@@ -1,0 +1,1056 @@
+{
+ "binaries": {
+  "go": {
+   "evm": "b26dddf6902c94bd5cf3d99a7f1b7655ba95fb7c11f1915aa1bed67a5ca406d6",
+   "geth": "a3ab06b77f10df015b26793134c5da6e4e51fbd0b111edd5f8fc73b1f2c55339"
+  },
+  "rust": {
+   "evm": "4026d7376f04c4cce8ed5e6d2e6b6a03925b120e77f63c11585f57a2d00f410e",
+   "geth": "2dbe75efca50e7001a2a2eadff71ea27168460727fc1fe428314deae5eca0034"
+  }
+ },
+ "host": {
+  "machine": "x86_64",
+  "ncpu": 12,
+  "platform": "macOS-15.8-x86_64-i386-64bit"
+ },
+ "oracle": "/Users/henry/source/quorum-rs-toolchain/gobin",
+ "params": {
+  "duration": null,
+  "file_limit": null,
+  "tx_limit": null
+ },
+ "runs": [
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/gobin",
+   "detail": {
+    "candidate_export_exit": 0,
+    "export_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b",
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96",
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 25858048,
+     "sys_s": 0.04,
+     "user_s": 0.08,
+     "wall_s": 0.14
+    },
+    "input_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b"
+   },
+   "digest": "8819b0af0f3c93f6fa8b75cb599c1a578102a6c5d4ff9787d977fd3d0a69d5fd",
+   "elapsed_s": 11.07,
+   "error": null,
+   "functional": {
+    "export_equals_input": true,
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96"
+   },
+   "label": "go",
+   "loadavg_after": [
+    39.83,
+    53.27,
+    52.93
+   ],
+   "loadavg_before": [
+    38.98,
+    53.53,
+    53.02
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W4-go-1796203623-0/node0-data",
+      "--ipcdisable",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "import",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/chain-w4.gen.rlp"
+     ],
+     "exit_code": 0,
+     "instructions": 37343226777,
+     "killed": false,
+     "max_rss_bytes": 360927232,
+     "name": "import",
+     "peak_footprint_bytes": 344772608,
+     "sys_s": 1.4,
+     "timed_out": false,
+     "user_s": 12.18,
+     "wall_s": 9.12
+    }
+   ],
+   "run": 0,
+   "started": "2026-12-02T16:27:03+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 13.58,
+    "rss_max_bytes": 360927232,
+    "rss_sum_bytes": 360927232,
+    "wall_s": 9.12
+   },
+   "top_before": [
+    {
+     "comm": "/Frameworks/Metadata.framework/Versions/A/Support/mds_stores",
+     "pcpu": 130.7,
+     "pid": 285,
+     "rss_kb": 857228
+    },
+    {
+     "comm": "pdftotext",
+     "pcpu": 96.8,
+     "pid": 11237,
+     "rss_kb": 32944
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 95.9,
+     "pid": 12595,
+     "rss_kb": 182304
+    },
+    {
+     "comm": "/4d/f1clnhb91pn078myl884gh000000gn/T/istanbul-go-oracle-6454",
+     "pcpu": 88.7,
+     "pid": 11628,
+     "rss_kb": 24228
+    },
+    {
+     "comm": "tanbul/316e4f5b4526218a/out/quorum_istanbul-316e4f5b4526218a",
+     "pcpu": 71.6,
+     "pid": 6454,
+     "rss_kb": 608768
+    }
+   ],
+   "workload": "W4"
+  },
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f",
+   "detail": {
+    "candidate_export_exit": 0,
+    "export_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b",
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96",
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 6909952,
+     "sys_s": 0.01,
+     "user_s": 0.01,
+     "wall_s": 0.06
+    },
+    "input_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b"
+   },
+   "digest": "8819b0af0f3c93f6fa8b75cb599c1a578102a6c5d4ff9787d977fd3d0a69d5fd",
+   "elapsed_s": 7.096,
+   "error": null,
+   "functional": {
+    "export_equals_input": true,
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96"
+   },
+   "label": "rust",
+   "loadavg_after": [
+    37.02,
+    52.22,
+    52.57
+   ],
+   "loadavg_before": [
+    39.83,
+    53.27,
+    52.93
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W4-rust-1796203634-0/node0-data",
+      "--ipcdisable",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "import",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/chain-w4.gen.rlp"
+     ],
+     "exit_code": 0,
+     "instructions": 21944913734,
+     "killed": false,
+     "max_rss_bytes": 185532416,
+     "name": "import",
+     "peak_footprint_bytes": 126177280,
+     "sys_s": 0.81,
+     "timed_out": false,
+     "user_s": 6.6,
+     "wall_s": 4.89
+    }
+   ],
+   "run": 0,
+   "started": "2026-12-02T16:27:14+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 7.41,
+    "rss_max_bytes": 185532416,
+    "rss_sum_bytes": 185532416,
+    "wall_s": 4.89
+   },
+   "top_before": [
+    {
+     "comm": "/Frameworks/Metadata.framework/Versions/A/Support/mds_stores",
+     "pcpu": 185.9,
+     "pid": 285,
+     "rss_kb": 859876
+    },
+    {
+     "comm": "pdftotext",
+     "pcpu": 99.7,
+     "pid": 11237,
+     "rss_kb": 37860
+    },
+    {
+     "comm": "(clang)",
+     "pcpu": 95.4,
+     "pid": 13546,
+     "rss_kb": 73648
+    },
+    {
+     "comm": "/4d/f1clnhb91pn078myl884gh000000gn/T/istanbul-go-oracle-6454",
+     "pcpu": 92.5,
+     "pid": 13017,
+     "rss_kb": 24692
+    },
+    {
+     "comm": "tanbul/316e4f5b4526218a/out/quorum_istanbul-316e4f5b4526218a",
+     "pcpu": 45.4,
+     "pid": 6454,
+     "rss_kb": 610832
+    }
+   ],
+   "workload": "W4"
+  },
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/gobin",
+   "detail": {
+    "candidate_export_exit": 0,
+    "export_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b",
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96",
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 32178176,
+     "sys_s": 0.04,
+     "user_s": 0.08,
+     "wall_s": 0.14
+    },
+    "input_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b"
+   },
+   "digest": "8819b0af0f3c93f6fa8b75cb599c1a578102a6c5d4ff9787d977fd3d0a69d5fd",
+   "elapsed_s": 19.698,
+   "error": null,
+   "functional": {
+    "export_equals_input": true,
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96"
+   },
+   "label": "go",
+   "loadavg_after": [
+    42.56,
+    52.52,
+    52.66
+   ],
+   "loadavg_before": [
+    37.02,
+    52.22,
+    52.57
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W4-go-1796203641-1/node0-data",
+      "--ipcdisable",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "import",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/chain-w4.gen.rlp"
+     ],
+     "exit_code": 0,
+     "instructions": 36761540463,
+     "killed": false,
+     "max_rss_bytes": 361353216,
+     "name": "import",
+     "peak_footprint_bytes": 345116672,
+     "sys_s": 2.3,
+     "timed_out": false,
+     "user_s": 19.84,
+     "wall_s": 16.87
+    }
+   ],
+   "run": 1,
+   "started": "2026-12-02T16:27:21+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 22.14,
+    "rss_max_bytes": 361353216,
+    "rss_sum_bytes": 361353216,
+    "wall_s": 16.87
+   },
+   "top_before": [
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 227.2,
+     "pid": 14076,
+     "rss_kb": 211780
+    },
+    {
+     "comm": "/4d/f1clnhb91pn078myl884gh000000gn/T/istanbul-go-oracle-6454",
+     "pcpu": 74.8,
+     "pid": 14094,
+     "rss_kb": 22568
+    },
+    {
+     "comm": "pdftotext",
+     "pcpu": 74.1,
+     "pid": 11237,
+     "rss_kb": 42380
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 68.4,
+     "pid": 14106,
+     "rss_kb": 91272
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 67.1,
+     "pid": 14107,
+     "rss_kb": 82164
+    }
+   ],
+   "workload": "W4"
+  },
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f",
+   "detail": {
+    "candidate_export_exit": 0,
+    "export_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b",
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96",
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 6705152,
+     "sys_s": 0.02,
+     "user_s": 0.01,
+     "wall_s": 0.09
+    },
+    "input_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b"
+   },
+   "digest": "8819b0af0f3c93f6fa8b75cb599c1a578102a6c5d4ff9787d977fd3d0a69d5fd",
+   "elapsed_s": 9.197,
+   "error": null,
+   "functional": {
+    "export_equals_input": true,
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96"
+   },
+   "label": "rust",
+   "loadavg_after": [
+    41.64,
+    52.16,
+    52.54
+   ],
+   "loadavg_before": [
+    42.56,
+    52.52,
+    52.66
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W4-rust-1796203661-1/node0-data",
+      "--ipcdisable",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "import",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/chain-w4.gen.rlp"
+     ],
+     "exit_code": 0,
+     "instructions": 22093151196,
+     "killed": false,
+     "max_rss_bytes": 191729664,
+     "name": "import",
+     "peak_footprint_bytes": 133054464,
+     "sys_s": 0.87,
+     "timed_out": false,
+     "user_s": 7.05,
+     "wall_s": 6.52
+    }
+   ],
+   "run": 1,
+   "started": "2026-12-02T16:27:41+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 7.92,
+    "rss_max_bytes": 191729664,
+    "rss_sum_bytes": 191729664,
+    "wall_s": 6.52
+   },
+   "top_before": [
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 250.1,
+     "pid": 15332,
+     "rss_kb": 196368
+    },
+    {
+     "comm": "/Users/henry/.opencode/bin/opencode",
+     "pcpu": 67.2,
+     "pid": 52672,
+     "rss_kb": 1068224
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 63.9,
+     "pid": 14107,
+     "rss_kb": 295108
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 62.5,
+     "pid": 14831,
+     "rss_kb": 224396
+    },
+    {
+     "comm": "pdftotext",
+     "pcpu": 62.1,
+     "pid": 11237,
+     "rss_kb": 46332
+    }
+   ],
+   "workload": "W4"
+  },
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/gobin",
+   "detail": {
+    "candidate_export_exit": 0,
+    "export_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b",
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96",
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 28000256,
+     "sys_s": 0.04,
+     "user_s": 0.08,
+     "wall_s": 0.32
+    },
+    "input_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b"
+   },
+   "digest": "8819b0af0f3c93f6fa8b75cb599c1a578102a6c5d4ff9787d977fd3d0a69d5fd",
+   "elapsed_s": 18.889,
+   "error": null,
+   "functional": {
+    "export_equals_input": true,
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96"
+   },
+   "label": "go",
+   "loadavg_after": [
+    55.11,
+    54.64,
+    53.42
+   ],
+   "loadavg_before": [
+    41.64,
+    52.16,
+    52.54
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W4-go-1796203671-2/node0-data",
+      "--ipcdisable",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "import",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/chain-w4.gen.rlp"
+     ],
+     "exit_code": 0,
+     "instructions": 36431823754,
+     "killed": false,
+     "max_rss_bytes": 362909696,
+     "name": "import",
+     "peak_footprint_bytes": 344920064,
+     "sys_s": 2.06,
+     "timed_out": false,
+     "user_s": 19.67,
+     "wall_s": 16.28
+    }
+   ],
+   "run": 2,
+   "started": "2026-12-02T16:27:51+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 21.73,
+    "rss_max_bytes": 362909696,
+    "rss_sum_bytes": 362909696,
+    "wall_s": 16.28
+   },
+   "top_before": [
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 353.1,
+     "pid": 14107,
+     "rss_kb": 586972
+    },
+    {
+     "comm": "stem/Library/Frameworks/Contacts.framework/Support/contactsd",
+     "pcpu": 111.6,
+     "pid": 1314,
+     "rss_kb": 27152
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 85.9,
+     "pid": 16088,
+     "rss_kb": 169216
+    },
+    {
+     "comm": "pdftotext",
+     "pcpu": 76.9,
+     "pid": 16118,
+     "rss_kb": 18036
+    },
+    {
+     "comm": "Frameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd",
+     "pcpu": 65.1,
+     "pid": 62114,
+     "rss_kb": 261576
+    }
+   ],
+   "workload": "W4"
+  },
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f",
+   "detail": {
+    "candidate_export_exit": 0,
+    "export_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b",
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96",
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 6561792,
+     "sys_s": 0.02,
+     "user_s": 0.01,
+     "wall_s": 0.07
+    },
+    "input_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b"
+   },
+   "digest": "8819b0af0f3c93f6fa8b75cb599c1a578102a6c5d4ff9787d977fd3d0a69d5fd",
+   "elapsed_s": 23.068,
+   "error": null,
+   "functional": {
+    "export_equals_input": true,
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96"
+   },
+   "label": "rust",
+   "loadavg_after": [
+    54.68,
+    54.49,
+    53.4
+   ],
+   "loadavg_before": [
+    55.11,
+    54.64,
+    53.42
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W4-rust-1796203690-2/node0-data",
+      "--ipcdisable",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "import",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/chain-w4.gen.rlp"
+     ],
+     "exit_code": 0,
+     "instructions": 22270129747,
+     "killed": false,
+     "max_rss_bytes": 176971776,
+     "name": "import",
+     "peak_footprint_bytes": 124669952,
+     "sys_s": 0.93,
+     "timed_out": false,
+     "user_s": 7.35,
+     "wall_s": 9.89
+    }
+   ],
+   "run": 2,
+   "started": "2026-12-02T16:28:10+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 8.28,
+    "rss_max_bytes": 176971776,
+    "rss_sum_bytes": 176971776,
+    "wall_s": 9.89
+   },
+   "top_before": [
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 456.6,
+     "pid": 16125,
+     "rss_kb": 405348
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 93.7,
+     "pid": 14107,
+     "rss_kb": 563116
+    },
+    {
+     "comm": "apshot/88283a4b71f35dda/out/quorum_snapshot-88283a4b71f35dda",
+     "pcpu": 82.2,
+     "pid": 16553,
+     "rss_kb": 362280
+    },
+    {
+     "comm": "/Applications/Docker.app/Contents/MacOS/com.docker.backend",
+     "pcpu": 16.6,
+     "pid": 50189,
+     "rss_kb": 101544
+    },
+    {
+     "comm": "/Frameworks/Metadata.framework/Versions/A/Support/mds_stores",
+     "pcpu": 12.5,
+     "pid": 285,
+     "rss_kb": 887796
+    }
+   ],
+   "workload": "W4"
+  },
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/gobin",
+   "detail": {
+    "candidate_export_exit": 0,
+    "export_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b",
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96",
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 28258304,
+     "sys_s": 0.04,
+     "user_s": 0.08,
+     "wall_s": 0.14
+    },
+    "input_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b"
+   },
+   "digest": "8819b0af0f3c93f6fa8b75cb599c1a578102a6c5d4ff9787d977fd3d0a69d5fd",
+   "elapsed_s": 25.873,
+   "error": null,
+   "functional": {
+    "export_equals_input": true,
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96"
+   },
+   "label": "go",
+   "loadavg_after": [
+    80.05,
+    60.64,
+    55.66
+   ],
+   "loadavg_before": [
+    54.68,
+    54.49,
+    53.4
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W4-go-1796203713-3/node0-data",
+      "--ipcdisable",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "import",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/chain-w4.gen.rlp"
+     ],
+     "exit_code": 0,
+     "instructions": 36128927736,
+     "killed": false,
+     "max_rss_bytes": 360316928,
+     "name": "import",
+     "peak_footprint_bytes": 344100864,
+     "sys_s": 1.23,
+     "timed_out": false,
+     "user_s": 12.26,
+     "wall_s": 14.19
+    }
+   ],
+   "run": 3,
+   "started": "2026-12-02T16:28:33+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 13.49,
+    "rss_max_bytes": 360316928,
+    "rss_sum_bytes": 360316928,
+    "wall_s": 14.19
+   },
+   "top_before": [
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 351.1,
+     "pid": 14107,
+     "rss_kb": 675744
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 138.6,
+     "pid": 18528,
+     "rss_kb": 305636
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 121.4,
+     "pid": 18529,
+     "rss_kb": 236856
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 34.5,
+     "pid": 18521,
+     "rss_kb": 178204
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 34.1,
+     "pid": 18531,
+     "rss_kb": 210456
+    }
+   ],
+   "workload": "W4"
+  },
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f",
+   "detail": {
+    "candidate_export_exit": 0,
+    "export_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b",
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96",
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 7172096,
+     "sys_s": 0.07,
+     "user_s": 0.04,
+     "wall_s": 0.2
+    },
+    "input_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b"
+   },
+   "digest": "8819b0af0f3c93f6fa8b75cb599c1a578102a6c5d4ff9787d977fd3d0a69d5fd",
+   "elapsed_s": 15.573,
+   "error": null,
+   "functional": {
+    "export_equals_input": true,
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96"
+   },
+   "label": "rust",
+   "loadavg_after": [
+    76.54,
+    61.17,
+    55.96
+   ],
+   "loadavg_before": [
+    80.05,
+    60.64,
+    55.66
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W4-rust-1796203739-3/node0-data",
+      "--ipcdisable",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "import",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/chain-w4.gen.rlp"
+     ],
+     "exit_code": 0,
+     "instructions": 22130373861,
+     "killed": false,
+     "max_rss_bytes": 183861248,
+     "name": "import",
+     "peak_footprint_bytes": 124112896,
+     "sys_s": 0.98,
+     "timed_out": false,
+     "user_s": 7.32,
+     "wall_s": 11.4
+    }
+   ],
+   "run": 3,
+   "started": "2026-12-02T16:28:59+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 8.3,
+    "rss_max_bytes": 183861248,
+    "rss_sum_bytes": 183861248,
+    "wall_s": 11.4
+   },
+   "top_before": [
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 422.6,
+     "pid": 18583,
+     "rss_kb": 722116
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 103.8,
+     "pid": 18530,
+     "rss_kb": 290068
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 69.6,
+     "pid": 18531,
+     "rss_kb": 315820
+    },
+    {
+     "comm": "CServices/XprotectService.xpc/Contents/MacOS/XprotectService",
+     "pcpu": 42.7,
+     "pid": 1292,
+     "rss_kb": 94364
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 37.0,
+     "pid": 20879,
+     "rss_kb": 39852
+    }
+   ],
+   "workload": "W4"
+  },
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/gobin",
+   "detail": {
+    "candidate_export_exit": 0,
+    "export_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b",
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96",
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 25968640,
+     "sys_s": 0.04,
+     "user_s": 0.08,
+     "wall_s": 0.13
+    },
+    "input_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b"
+   },
+   "digest": "8819b0af0f3c93f6fa8b75cb599c1a578102a6c5d4ff9787d977fd3d0a69d5fd",
+   "elapsed_s": 20.477,
+   "error": null,
+   "functional": {
+    "export_equals_input": true,
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96"
+   },
+   "label": "go",
+   "loadavg_after": [
+    67.94,
+    60.2,
+    55.74
+   ],
+   "loadavg_before": [
+    76.54,
+    61.17,
+    55.96
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/gobin/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W4-go-1796203757-4/node0-data",
+      "--ipcdisable",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "import",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/chain-w4.gen.rlp"
+     ],
+     "exit_code": 0,
+     "instructions": 36798372464,
+     "killed": false,
+     "max_rss_bytes": 359505920,
+     "name": "import",
+     "peak_footprint_bytes": 343203840,
+     "sys_s": 2.21,
+     "timed_out": false,
+     "user_s": 20.56,
+     "wall_s": 16.93
+    }
+   ],
+   "run": 4,
+   "started": "2026-12-02T16:29:17+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 22.77,
+    "rss_max_bytes": 359505920,
+    "rss_sum_bytes": 359505920,
+    "wall_s": 16.93
+   },
+   "top_before": [
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 661.5,
+     "pid": 18521,
+     "rss_kb": 581436
+    },
+    {
+     "comm": "nts/PlugIns/WeatherWidget.appex/Contents/MacOS/WeatherWidget",
+     "pcpu": 80.4,
+     "pid": 93786,
+     "rss_kb": 37668
+    },
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 78.0,
+     "pid": 19792,
+     "rss_kb": 383304
+    },
+    {
+     "comm": "CServices/XprotectService.xpc/Contents/MacOS/XprotectService",
+     "pcpu": 24.2,
+     "pid": 1292,
+     "rss_kb": 93480
+    },
+    {
+     "comm": "/Users/henry/.opencode/bin/opencode",
+     "pcpu": 15.7,
+     "pid": 52672,
+     "rss_kb": 1068956
+    }
+   ],
+   "workload": "W4"
+  },
+  {
+   "bindir": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f",
+   "detail": {
+    "candidate_export_exit": 0,
+    "export_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b",
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96",
+    "init": {
+     "exit_code": 0,
+     "max_rss_bytes": 6717440,
+     "sys_s": 0.02,
+     "user_s": 0.01,
+     "wall_s": 0.06
+    },
+    "input_sha256": "9f3c6253812642679cfdd817111da26c54fcad16fbd934f2ce473f286f308c5b"
+   },
+   "digest": "8819b0af0f3c93f6fa8b75cb599c1a578102a6c5d4ff9787d977fd3d0a69d5fd",
+   "elapsed_s": 18.499,
+   "error": null,
+   "functional": {
+    "export_equals_input": true,
+    "go_dump_exit": 0,
+    "go_dump_sha256": "18c56180b96c8ce79155dd58941d8f2f74a2208ed49f1c8cfbbaa785c4e7de96"
+   },
+   "label": "rust",
+   "loadavg_after": [
+    63.24,
+    59.63,
+    55.62
+   ],
+   "loadavg_before": [
+    67.94,
+    60.2,
+    55.74
+   ],
+   "procs": [
+    {
+     "cmd": [
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-bc30e6f/geth",
+      "--datadir",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/runs/W4-rust-1796203777-4/node0-data",
+      "--ipcdisable",
+      "--nodiscover",
+      "--nat",
+      "none",
+      "import",
+      "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/chain-w4.gen.rlp"
+     ],
+     "exit_code": 0,
+     "instructions": 22188915967,
+     "killed": false,
+     "max_rss_bytes": 178163712,
+     "name": "import",
+     "peak_footprint_bytes": 128671744,
+     "sys_s": 0.93,
+     "timed_out": false,
+     "user_s": 7.1,
+     "wall_s": 10.95
+    }
+   ],
+   "run": 4,
+   "started": "2026-12-02T16:29:37+0700",
+   "summary": {
+    "all_exit_zero": true,
+    "cpu_s": 8.03,
+    "rss_max_bytes": 178163712,
+    "rss_sum_bytes": 178163712,
+    "wall_s": 10.95
+   },
+   "top_before": [
+    {
+     "comm": "enry/.rustup/toolchains/stable-x86_64-apple-darwin/bin/rustc",
+     "pcpu": 640.7,
+     "pid": 19792,
+     "rss_kb": 737000
+    },
+    {
+     "comm": "uorum-trie/91f578feadc0aa84/out/quorum_trie-91f578feadc0aa84",
+     "pcpu": 167.4,
+     "pid": 23275,
+     "rss_kb": 60624
+    },
+    {
+     "comm": "CServices/XprotectService.xpc/Contents/MacOS/XprotectService",
+     "pcpu": 81.9,
+     "pid": 1292,
+     "rss_kb": 93600
+    },
+    {
+     "comm": "eworks/Metadata.framework/Versions/A/Support/mdworker_shared",
+     "pcpu": 26.1,
+     "pid": 23851,
+     "rss_kb": 6732
+    },
+    {
+     "comm": "/usr/libexec/syspolicyd",
+     "pcpu": 12.7,
+     "pid": 229,
+     "rss_kb": 36176
+    }
+   ],
+   "workload": "W4"
+  }
+ ],
+ "workload": "W4"
+}

@@ -1,0 +1,210 @@
+package core
+
+// Oracle hooks (compiled into the oracle through `go build -overlay`, the GoQuorum checkout is
+// not modified). They drive the unmodified core synchronously, one event at a time, running
+// the same code as the branches of handleEvents, and make the internally posted events
+// (backlog and pending request events, which the core sends from goroutines) deterministic:
+// they are collected, ordered by their encoding and handled in that order.
+
+import (
+	"bytes"
+	"strings"
+	"math/big"
+	"runtime"
+	"sort"
+	"time"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/consensus/istanbul"
+	"github.com/ethereum/go-ethereum/event"
+	"github.com/ethereum/go-ethereum/rlp"
+)
+
+type Oracle struct {
+	c        *core
+	sub      *event.TypeMuxSubscription
+	baseline int
+}
+
+func NewOracle(ic istanbul.Core) *Oracle {
+	return &Oracle{c: ic.(*core)}
+}
+
+func (o *Oracle) Start() {
+	c := o.c
+	o.sub = c.backend.EventMux().Subscribe(istanbul.RequestEvent{}, backlogEvent{})
+	o.baseline = runtime.NumGoroutine()
+	c.startNewRound(common.Big0)
+	o.Pump()
+}
+
+func (o *Oracle) Message(code uint64, payload []byte) {
+	c := o.c
+	if err := c.handleEncodedMsg(code, payload); err != nil {
+		return
+	}
+	c.backend.Gossip(c.valSet, code, payload)
+	o.Pump()
+}
+
+func (o *Oracle) Request(p istanbul.Proposal) {
+	c := o.c
+	r := &Request{Proposal: p}
+	if err := c.handleRequest(r); err == errFutureMessage {
+		c.storeRequestMsg(r)
+	}
+	o.Pump()
+}
+
+func (o *Oracle) Timeout() {
+	o.c.handleTimeoutMsg()
+	o.Pump()
+}
+
+func (o *Oracle) FinalCommitted() {
+	o.c.handleFinalCommitted()
+	o.Pump()
+}
+
+type pending struct {
+	key []byte
+	ev  interface{}
+}
+
+func (o *Oracle) collect() []pending {
+	var out []pending
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		select {
+		case e := <-o.sub.Chan():
+			switch ev := e.Data.(type) {
+			case backlogEvent:
+				b, err := rlp.EncodeToBytes(ev.msg)
+				if err != nil {
+					panic(err)
+				}
+				out = append(out, pending{append([]byte{1}, b...), ev})
+			case istanbul.RequestEvent:
+				out = append(out, pending{append([]byte{0}, ev.Proposal.Hash().Bytes()...), ev})
+			}
+			continue
+		default:
+		}
+		// goroutines that were started by the core and have not delivered yet
+		if runtime.NumGoroutine() > o.baseline {
+			if time.Now().After(deadline) {
+				panic("oracle: internal event goroutines do not finish")
+			}
+			time.Sleep(50 * time.Microsecond)
+			continue
+		}
+		select {
+		case e := <-o.sub.Chan():
+			switch ev := e.Data.(type) {
+			case backlogEvent:
+				b, _ := rlp.EncodeToBytes(ev.msg)
+				out = append(out, pending{append([]byte{1}, b...), ev})
+			case istanbul.RequestEvent:
+				out = append(out, pending{append([]byte{0}, ev.Proposal.Hash().Bytes()...), ev})
+			}
+			continue
+		default:
+		}
+		return out
+	}
+}
+
+// Pump handles the internal events until none is left.
+func (o *Oracle) Pump() {
+	c := o.c
+	for {
+		batch := o.collect()
+		if len(batch) == 0 {
+			return
+		}
+		sort.SliceStable(batch, func(i, j int) bool { return bytes.Compare(batch[i].key, batch[j].key) < 0 })
+		for _, p := range batch {
+			switch ev := p.ev.(type) {
+			case istanbul.RequestEvent:
+				r := &Request{Proposal: ev.Proposal}
+				if err := c.handleRequest(r); err == errFutureMessage {
+					c.storeRequestMsg(r)
+				}
+			case backlogEvent:
+				if err := c.handleDecodedMessage(ev.msg); err != nil {
+					continue
+				}
+				data, err := rlp.EncodeToBytes(ev.msg)
+				if err != nil {
+					continue
+				}
+				c.backend.Gossip(c.valSet, ev.msg.Code(), data)
+			}
+		}
+	}
+}
+
+func bigOrNil(b *big.Int) interface{} {
+	if b == nil {
+		return nil
+	}
+	return b.String()
+}
+
+// State describes the consensus state compared with the Rust port.
+func (o *Oracle) State() map[string]interface{} {
+	c := o.c
+	m := map[string]interface{}{"state": uint64(c.state)}
+	if c.current == nil {
+		m["current"] = false
+		return m
+	}
+	cur := c.current
+	m["current"] = true
+	m["seq"] = cur.sequence.String()
+	m["round"] = cur.round.String()
+	m["prepared_round"] = bigOrNil(cur.preparedRound)
+	if cur.preparedBlock != nil {
+		m["prepared_block"] = cur.preparedBlock.Hash().Hex()
+	}
+	if cur.Preprepare != nil {
+		m["proposal"] = cur.Preprepare.Proposal.Hash().Hex()
+	}
+	if cur.pendingRequest != nil {
+		m["pending_request"] = cur.pendingRequest.Proposal.Hash().Hex()
+	}
+	m["prepares"] = len(cur.QBFTPrepares.messages)
+	m["commits"] = len(cur.QBFTCommits.messages)
+	m["preprepare_sent"] = cur.preprepareSent.String()
+	m["prepared_prepares"] = len(c.QBFTPreparedPrepares)
+	rc := map[string]interface{}{}
+	if c.roundChangeSet != nil {
+		for r, s := range c.roundChangeSet.roundChanges {
+			e := map[string]interface{}{"n": len(s.messages)}
+			if hr := c.roundChangeSet.highestPreparedRound[r]; hr != nil {
+				e["hpr"] = hr.String()
+			}
+			if hb := c.roundChangeSet.highestPreparedBlock[r]; hb != nil {
+				e["hpb"] = hb.Hash().Hex()
+			}
+			e["pm"] = len(c.roundChangeSet.prepareMessages[r])
+			rc[bigU(r)] = e
+		}
+	}
+	m["rc"] = rc
+	bl := 0
+	for _, q := range c.backlogs {
+		if q != nil {
+			bl += q.Size()
+		}
+	}
+	m["backlog"] = bl
+	m["pending_requests"] = c.pendingRequests.Size()
+	if c.valSet != nil {
+		m["proposer"] = strings.ToLower(c.valSet.GetProposer().Address().Hex())
+		m["valset"] = c.valSet.Size()
+	}
+	return m
+}
+
+func bigU(u uint64) string { return new(big.Int).SetUint64(u).String() }

@@ -1,0 +1,170 @@
+{
+ "binary": "checkpoint-admin",
+ "commands": {
+  "<root>": {
+   "commands": [
+    [
+     "deploy"
+    ],
+    [
+     "help"
+    ],
+    [
+     "publish"
+    ],
+    [
+     "sign"
+    ],
+    [
+     "status"
+    ]
+   ],
+   "exit_code": 0,
+   "flags": {
+    "help": {
+     "aliases": [
+      "h"
+     ],
+     "default": null,
+     "takes_value": true
+    },
+    "oracle": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpc": {
+     "aliases": [],
+     "default": "\"http://localhost:8545\"",
+     "takes_value": true
+    },
+    "version": {
+     "aliases": [
+      "v"
+     ],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 18,
+   "help_sha256": "8cbc29ca16285793db8ed5593b7c472cc2bc28d0e99461143ce3eacf96c86eed"
+  },
+  "deploy": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "clef": {
+     "aliases": [],
+     "default": "\"http://localhost:8550\"",
+     "takes_value": true
+    },
+    "rpc": {
+     "aliases": [],
+     "default": "\"http://localhost:8545\"",
+     "takes_value": true
+    },
+    "signer": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "signers": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "threshold": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "a77b322da6fba2786b46b5cd849fd7396e28cf28d115b55c3bbec5fa1abf2c54"
+  },
+  "publish": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "clef": {
+     "aliases": [],
+     "default": "\"http://localhost:8550\"",
+     "takes_value": true
+    },
+    "index": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "rpc": {
+     "aliases": [],
+     "default": "\"http://localhost:8545\"",
+     "takes_value": true
+    },
+    "signatures": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "signer": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 9,
+   "help_sha256": "7198ef849d435c3549f597820984a25f1adbf2d6b726c787f8691240985dafb3"
+  },
+  "sign": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "clef": {
+     "aliases": [],
+     "default": "\"http://localhost:8550\"",
+     "takes_value": true
+    },
+    "hash": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "index": {
+     "aliases": [],
+     "default": "0",
+     "takes_value": true
+    },
+    "oracle": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    },
+    "rpc": {
+     "aliases": [],
+     "default": "\"http://localhost:8545\"",
+     "takes_value": true
+    },
+    "signer": {
+     "aliases": [],
+     "default": null,
+     "takes_value": true
+    }
+   },
+   "help_lines": 10,
+   "help_sha256": "65664949681ef913915febdb8f9b58800cb3c54ac4e361d6fc1ffbc93d84f198"
+  },
+  "status": {
+   "commands": [],
+   "exit_code": 0,
+   "flags": {
+    "rpc": {
+     "aliases": [],
+     "default": "\"http://localhost:8545\"",
+     "takes_value": true
+    }
+   },
+   "help_lines": 5,
+   "help_sha256": "1be82292d32672af8dff12e77c655983d7ed8c844f47e1f627a9f0cd1fc4e2ca"
+  }
+ }
+}

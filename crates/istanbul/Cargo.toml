@@ -1,0 +1,26 @@
+[package]
+name = "quorum-istanbul"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-ethdb = { path = "../ethdb" }
+quorum-types = { path = "../types" }
+quorum-trie = { path = "../trie" }
+quorum-p2p = { path = "../p2p" }
+quorum-params = { path = "../params" }
+quorum-crypto = { path = "../crypto" }
+quorum-state = { path = "../state" }
+quorum-rpc = { path = "../rpc" }
+quorum-consensus = { path = "../consensus" }
+serde.workspace = true
+serde_json.workspace = true
+log = "0.4"
+
+[dev-dependencies]
+hex.workspace = true
+quorum-core = { path = "../core" }
+quorum-vm = { path = "../vm" }

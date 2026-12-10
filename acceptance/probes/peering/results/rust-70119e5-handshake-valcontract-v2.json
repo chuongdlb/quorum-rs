@@ -1,0 +1,119 @@
+{
+ "cand": "rust",
+ "geth": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+ "valcontract": {
+  "c1-node0-out": {
+   "sealer_head": [
+    116,
+    "0x29addc3ff58a752e40ff8592109e1f18ae75a03c65e40f4ffbfa39033736cf5f"
+   ],
+   "cand_head": [
+    25,
+    "0xd177dff334585d31a29b0d6c11915da5100150c6e57e22e39bc56e8e5ac140ec"
+   ],
+   "referee_head": [
+    25,
+    "0xd177dff334585d31a29b0d6c11915da5100150c6e57e22e39bc56e8e5ac140ec"
+   ],
+   "cand_bad_blocks": 0,
+   "referee_bad_blocks": 2,
+   "referee_stopped_below_sealer": true,
+   "expected_referee_stop": true,
+   "same_as_referee": true,
+   "pass": true
+  },
+  "c2-node0-stays": {
+   "control_heads_after_sync": [
+    25,
+    25,
+    25
+   ],
+   "control_followed_blocks": 0,
+   "control_height": 25,
+   "control_hashes_equal": true,
+   "sealer_head": [
+    70,
+    "0x43203db52f79714d7d4f4fb02b5c47f48eb909df7706feea6e7e08292f91c994"
+   ],
+   "cand_head": [
+    25,
+    "0x58cf744dffeef17ad820c0b409537428c1f6ea151f5b3148225ef9fce96dac77"
+   ],
+   "referee_head": [
+    70,
+    "0x43203db52f79714d7d4f4fb02b5c47f48eb909df7706feea6e7e08292f91c994"
+   ],
+   "cand_bad_blocks": 0,
+   "referee_bad_blocks": 0,
+   "referee_stopped_below_sealer": false,
+   "expected_referee_stop": false,
+   "same_as_referee": false,
+   "pass": false
+  },
+  "pass": false
+ },
+ "handshake": {
+  "control": {
+   "cand_head": 30,
+   "go_keeps_peer": true,
+   "go_ids": [
+    "2a8ba536bbf29d3e"
+   ],
+   "go_reasons": [
+    "EOF",
+    "client quitting"
+   ],
+   "go_lines": [
+    "Message handling failed in `eth`         id=2a8ba536bbf29d3e conn=staticdial      err=EOF",
+    "Removing p2p peer                        peercount=0 id=2a8ba536bbf29d3e duration=25.001s req=true err=\"client quitting\""
+   ]
+  },
+  "wrong-networkid": {
+   "cand_head": 30,
+   "go_keeps_peer": false,
+   "go_ids": [
+    "2a8ba536bbf29d3e"
+   ],
+   "go_reasons": [
+    "network ID mismatch: 2027 (!= 2026)"
+   ],
+   "go_lines": [
+    "Ethereum handshake failed                id=2a8ba536bbf29d3e conn=staticdial      err=\"network ID mismatch: 2027 (!= 2026)\"",
+    "Protocol eth/66 failed                   id=2a8ba536bbf29d3e conn=staticdial      err=\"network ID mismatch: 2027 (!= 2026)\"",
+    "Removing p2p peer                        peercount=0 id=2a8ba536bbf29d3e duration=\"525.396\u00b5s\" req=false err=\"network ID mismatch: 2027 (!= 2026)\""
+   ]
+  },
+  "wrong-genesis": {
+   "cand_head": 0,
+   "go_keeps_peer": false,
+   "go_ids": [
+    "2a8ba536bbf29d3e"
+   ],
+   "go_reasons": [
+    "genesis mismatch: 2e84f2fe1b8967d33b0ea18ec9afb8d1e374c8eb82c4dce6e5085d4cdd79ae3f (!= 8e41225d2cb5cc4a213c6fcd9b898b2650c81a1f5377a830592bdeefc54b318d)"
+   ],
+   "go_lines": [
+    "Ethereum handshake failed                id=2a8ba536bbf29d3e conn=staticdial      err=\"genesis mismatch: 2e84f2fe1b8967d33b0ea18ec9afb8d1e374c8eb82c4dce6e5085d4cdd79ae3f (!= 8e41225d2cb5cc4a213c6fcd9b",
+    "Protocol eth/66 failed                   id=2a8ba536bbf29d3e conn=staticdial      err=\"genesis mismatch: 2e84f2fe1b8967d33b0ea18ec9afb8d1e374c8eb82c4dce6e5085d4cdd79ae3f (!= 8e41225d2cb5cc4a213c6fcd9b",
+    "Removing p2p peer                        peercount=0 id=2a8ba536bbf29d3e duration=\"559.077\u00b5s\" req=false err=\"genesis mismatch: 2e84f2fe1b8967d33b0ea18ec9afb8d1e374c8eb82c4dce6e5085d4cdd79ae3f (!= 8e41"
+   ]
+  },
+  "fork-mismatch": {
+   "cand_head": 30,
+   "go_keeps_peer": false,
+   "go_ids": [
+    "2a8ba536bbf29d3e"
+   ],
+   "go_reasons": [
+    "fork ID rejected: local incompatible or needs update"
+   ],
+   "go_lines": [
+    "Ethereum handshake failed                id=2a8ba536bbf29d3e conn=staticdial      err=\"fork ID rejected: local incompatible or needs update\"",
+    "Protocol eth/66 failed                   id=2a8ba536bbf29d3e conn=staticdial      err=\"fork ID rejected: local incompatible or needs update\"",
+    "Removing p2p peer                        peercount=0 id=2a8ba536bbf29d3e duration=\"777.067\u00b5s\" req=false err=\"fork ID rejected: local incompatible or needs update\""
+   ]
+  },
+  "cand_heads_ok": true,
+  "pass": true
+ }
+}

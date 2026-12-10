@@ -1,0 +1,28 @@
+##### rs: sections before: 494
+peer up, head 2027000
+binary: Geth/v1.10.3-stable(quorum-v24.4.1)/linux-amd64/rust head 2026000  http up after 2.4 s
+memory.peak 671 MiB, anon now 377 MiB
+sampler: max anon 434 MiB, max cur 670 MiB, peak 671 MiB
+2026-12-02T23:05:59.744604234Z INFO [12-02|23:05:59.744] Finished upgrading chain index type=bloombits 
+2026-12-02T23:05:54.359763519Z WARN [12-02|23:05:54.359] Large chain reorg detected number=1990000 hash=5d1742629e56497ce2893bab30e7b78c0045a65ab0d80616dd025478cc96ca50 d
+2026-12-02T23:05:57.940344890Z INFO [12-02|23:05:57.939] Upgrading chain index type=bloombits percentage=98 
+2026-12-02T23:05:59.744604234Z INFO [12-02|23:05:59.744] Finished upgrading chain index type=bloombits 
+exit=0
+sections stored: 494
+node head (after stop, from peer view): peer head 2027000
+##### go: sections before: 494
+peer up, head 2027000
+binary: Geth/v1.10.3-stable(quorum-v24.4.1)/linux-amd64/go1.22.4 head 2026000  http up after 1.0 s
+memory.peak 1144 MiB, anon now 762 MiB
+sampler: max anon 951 MiB, max cur 1144 MiB, peak 1144 MiB
+2026-12-02T23:07:52.373474814Z INFO [12-02|23:07:52.372] Finished upgrading chain index           type=bloombits
+2026-12-02T23:07:44.173507159Z WARN [12-02|23:07:44.173] Large chain reorg detected               number=1,990,000 hash=5d1742..96ca50 drop=36000 dropfrom=1f53fa..01f9f9 
+2026-12-02T23:07:49.863467129Z INFO [12-02|23:07:49.863] Upgrading chain index                    type=bloombits percentage=98
+2026-12-02T23:07:52.373474814Z INFO [12-02|23:07:52.372] Finished upgrading chain index           type=bloombits
+exit=0
+sections stored: 494
+node head (after stop, from peer view): peer head 2027000
+reorg datadirs (rust vs go): IDENTICAL dumps
+/tmp/rg-rs.dump:494
+/tmp/rg-go.dump:494
+finished

@@ -1,0 +1,17 @@
+{
+ "cand": "rust",
+ "geth": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5/geth",
+ "permnodes": {
+  "listed": {
+   "go_connected_seconds_of_25": 24,
+   "cand_peers_at_end": 1,
+   "cand_log_permission_lines": []
+  },
+  "unlisted": {
+   "go_connected_seconds_of_25": 0,
+   "cand_peers_at_end": 0,
+   "cand_log_permission_lines": []
+  },
+  "pass": true
+ }
+}

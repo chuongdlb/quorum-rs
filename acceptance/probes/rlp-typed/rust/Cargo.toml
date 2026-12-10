@@ -1,0 +1,13 @@
+[package]
+name = "audit-rlp-typed"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Built inside a scratch copy of the audited workspace (see acceptance/AUDIT-1.md).
+[dependencies]
+quorum-common = { path = "../../crates/common" }
+quorum-rlp = { path = "../../crates/rlp" }
+quorum-types = { path = "../../crates/types" }
+hex = "0.4"
+sha2 = "0.10"

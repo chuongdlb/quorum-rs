@@ -1,0 +1,46 @@
+transition [command options] 
+
+OPTIONS:
+   --trace                            Output full trace logs to files <txhash>.jsonl
+   --trace.nomemory                   Disable full memory dump in traces
+   --trace.nostack                    Disable stack output in traces
+   --trace.noreturndata               Disable return data output in traces
+   --output.basedir value             Specifies where output files are placed. Will be created if it does not exist.
+   --output.alloc alloc               Determines where to put the alloc of the post-state.
+                                      `stdout` - into the stdout output
+                                      `stderr` - into the stderr output
+                                      <file> - into the file <file>  (default: "alloc.json")
+   --output.result result             Determines where to put the result (stateroot, txroot etc) of the post-state.
+                                      `stdout` - into the stdout output
+                                      `stderr` - into the stderr output
+                                      <file> - into the file <file>  (default: "result.json")
+   --output.body value                If set, the RLP of the transactions (block body) will be written to this file.
+   --input.alloc stdin                stdin or file name of where to find the prestate alloc to use. (default: "alloc.json")
+   --input.env stdin                  stdin or file name of where to find the prestate env to use. (default: "env.json")
+   --input.txs stdin                  stdin or file name of where to find the transactions to apply. (default: "txs.json")
+   --state.fork value                 Name of ruleset to use.
+                                      Available forknames:
+                                          Berlin
+                                          Byzantium
+                                          ByzantiumToConstantinopleAt5
+                                          ByzantiumToConstantinopleFixAt5
+                                          Constantinople
+                                          ConstantinopleFix
+                                          ConstantinopleFixToIstanbulAt5
+                                          EIP150
+                                          EIP158
+                                          EIP158ToByzantiumAt5
+                                          Frontier
+                                          FrontierToHomesteadAt5
+                                          Homestead
+                                          HomesteadToDaoAt5
+                                          HomesteadToEIP150At5
+                                          Istanbul
+                                          YOLOv3
+                                      Available extra eips:
+                                          1344, 1884, 2200, 2929
+                                      Syntax <forkname>(+ExtraEip) (default: "Istanbul")
+   --state.chainid value              ChainID to use (default: 1)
+   --state.reward value               Mining reward. Set to -1 to disable (default: 0)
+   --verbosity value                  sets the verbosity level (default: 3)
+

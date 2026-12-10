@@ -1,0 +1,244 @@
+[
+ {
+  "op": "features"
+ },
+ {
+  "op": "groups"
+ },
+ {
+  "op": "store_raw",
+  "payload_hex": "deadbeef00ff",
+  "from": "BULeR8JyUWhiuuCMU/HLA0Q5pzkYT+cHII3ZKBey3Bo=",
+  "id": "r1"
+ },
+ {
+  "op": "receive_raw",
+  "hash": "r1"
+ },
+ {
+  "op": "send_signed_tx",
+  "hash": "r1",
+  "to": [
+   "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc="
+  ],
+  "flag": 0
+ },
+ {
+  "op": "receive",
+  "hash": "r1"
+ },
+ {
+  "op": "send",
+  "payload_hex": "0102030405",
+  "from": "BULeR8JyUWhiuuCMU/HLA0Q5pzkYT+cHII3ZKBey3Bo=",
+  "to": [
+   "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc="
+  ],
+  "flag": 0,
+  "id": "s1"
+ },
+ {
+  "op": "receive",
+  "hash": "s1"
+ },
+ {
+  "op": "is_sender",
+  "hash": "s1"
+ },
+ {
+  "op": "participants",
+  "hash": "s1"
+ },
+ {
+  "op": "mandatory",
+  "hash": "s1"
+ },
+ {
+  "op": "send",
+  "payload_hex": "a1b2c3",
+  "from": "",
+  "to": [
+   "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc=",
+   "1iTZde/ndBHvzhcl7V68x44Vx7pl8nwx9LqnM/AfJUg="
+  ],
+  "flag": 1,
+  "ac": [
+   "s1"
+  ],
+  "root_hex": "abababababababababababababababababababababababababababababababab",
+  "id": "s2"
+ },
+ {
+  "op": "receive",
+  "hash": "s2"
+ },
+ {
+  "op": "send",
+  "payload_hex": "ffffff",
+  "from": "BULeR8JyUWhiuuCMU/HLA0Q5pzkYT+cHII3ZKBey3Bo=",
+  "to": [
+   "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc=",
+   "1iTZde/ndBHvzhcl7V68x44Vx7pl8nwx9LqnM/AfJUg="
+  ],
+  "flag": 2,
+  "mandatory": [
+   "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc="
+  ],
+  "id": "s3"
+ },
+ {
+  "op": "mandatory",
+  "hash": "s3"
+ },
+ {
+  "op": "participants",
+  "hash": "s3"
+ },
+ {
+  "op": "send",
+  "payload_hex": "00",
+  "from": "BULeR8JyUWhiuuCMU/HLA0Q5pzkYT+cHII3ZKBey3Bo=",
+  "to": [
+   "1iTZde/ndBHvzhcl7V68x44Vx7pl8nwx9LqnM/AfJUg="
+  ],
+  "flag": 3,
+  "ac": [
+   "s1"
+  ],
+  "root_hex": "abababababababababababababababababababababababababababababababab",
+  "id": "s4"
+ },
+ {
+  "op": "receive",
+  "hash": "s4"
+ },
+ {
+  "op": "store_raw",
+  "payload_hex": "c0ffee",
+  "from": "BULeR8JyUWhiuuCMU/HLA0Q5pzkYT+cHII3ZKBey3Bo=",
+  "id": "r2"
+ },
+ {
+  "op": "send_signed_tx",
+  "hash": "r2",
+  "to": [
+   "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc=",
+   "1iTZde/ndBHvzhcl7V68x44Vx7pl8nwx9LqnM/AfJUg="
+  ],
+  "flag": 2,
+  "ac": [
+   "s2"
+  ],
+  "root_hex": "abababababababababababababababababababababababababababababababab",
+  "mandatory": [
+   "1iTZde/ndBHvzhcl7V68x44Vx7pl8nwx9LqnM/AfJUg="
+  ]
+ },
+ {
+  "op": "receive",
+  "hash": "r2"
+ },
+ {
+  "op": "receive",
+  "hash": "b64:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=="
+ },
+ {
+  "op": "receive_raw",
+  "hash": "b64:AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=="
+ },
+ {
+  "op": "receive",
+  "hash": "empty"
+ },
+ {
+  "op": "receive_raw",
+  "hash": "empty"
+ },
+ {
+  "op": "is_sender",
+  "hash": "b64:AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw=="
+ },
+ {
+  "op": "participants",
+  "hash": "b64:AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw=="
+ },
+ {
+  "op": "mandatory",
+  "hash": "b64:AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw=="
+ },
+ {
+  "op": "send_signed_tx",
+  "hash": "b64:BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBA==",
+  "to": [
+   "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc="
+  ],
+  "flag": 1
+ },
+ {
+  "op": "send",
+  "payload_hex": "",
+  "from": "BULeR8JyUWhiuuCMU/HLA0Q5pzkYT+cHII3ZKBey3Bo=",
+  "to": [
+   "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc="
+  ],
+  "flag": 0,
+  "id": "s5"
+ },
+ {
+  "op": "receive",
+  "hash": "s5"
+ },
+ {
+  "op": "send",
+  "payload_hex": "6a6b",
+  "from": "k<1>&\u2028\u00e9",
+  "to": [
+   "t&<>\"\\/"
+  ],
+  "flag": 0,
+  "id": "s6"
+ },
+ {
+  "op": "encrypt",
+  "payload_hex": "0badf00d",
+  "from": "BULeR8JyUWhiuuCMU/HLA0Q5pzkYT+cHII3ZKBey3Bo=",
+  "to": [
+   "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc="
+  ],
+  "flag": 1,
+  "ac": [
+   "s1"
+  ],
+  "root_hex": "abababababababababababababababababababababababababababababababab"
+ },
+ {
+  "op": "decrypt",
+  "sender_key_hex": "0102",
+  "cipher_text_hex": "0304",
+  "nonce_hex": "05",
+  "boxes": [
+   "Qm94"
+  ],
+  "recipient_nonce_hex": "06",
+  "recipient_keys": [
+   "QfeDAys9MPDs2XHExtc84jKGHxZg/aj52DTh0vtA3Xc="
+  ]
+ },
+ {
+  "op": "decrypt",
+  "sender_key_hex": "",
+  "cipher_text_hex": "07",
+  "nonce_hex": "",
+  "boxes": [],
+  "recipient_nonce_hex": "",
+  "recipient_keys": []
+ },
+ {
+  "op": "send",
+  "payload_hex": "0102",
+  "from": "BULeR8JyUWhiuuCMU/HLA0Q5pzkYT+cHII3ZKBey3Bo=",
+  "to": [],
+  "flag": 0,
+  "id": "s7"
+ }
+]

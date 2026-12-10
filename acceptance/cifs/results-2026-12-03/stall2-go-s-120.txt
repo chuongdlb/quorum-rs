@@ -1,0 +1,5 @@
+synced head=11472 net=11472 after 11.1s
+docker stop returned 120 s after the pause began (share paused 120s); exit=0
+synced head=11536 net=11536 after 11.1s
+(v1 synced ready 132 s after the pause began)
+[stall2-go-s-120s] blocks 11495..11597 (103), v1 sealed 13 (cycles ~20.6), rotation=string order: False, +>2s blocks: [(11498, 10, 'v2'), (11502, 10, 'v2'), (11506, 10, 'v2'), (11510, 10, 'v2'), (11514, 10, 'v2'), (11518, 10, 'v2'), (11522, 10, 'v2'), (11526, 10, 'v2'), (11530, 10, 'v2'), (11534, 10, 'v2')], error-lines since start {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0, 'evmc-v5'

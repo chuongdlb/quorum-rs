@@ -1,0 +1,24 @@
+LOCK
+chaindata
+lightchaindata
+holder: INFO [12-02|19:52:29.202] Started P2P networking                   self="enode://54ceaa48e
+holder mount source port: 59122 (before: 56826 59118 59146 64378  after: 56826 59118 59122 59146 64378 )
+contender while holder alive and connected: Fatal: Failed to create the protocol stack: permission denied
+-A INPUT -p tcp -m tcp --dport 59122 -j DROP
+-A OUTPUT -p tcp -m tcp --sport 59122 -j DROP
+Error response from daemon: cannot kill container: evmlv-hold: container cf7738803c66 PID 68131 is zombie and can not be killed. Use the --init option when creating containers to run an init inside the container that forwards signals and reaps processes
+connection cut and holder killed at 02:52:44
+t+11s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+28s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+44s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+60s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+77s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+93s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+109s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+125s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+141s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+157s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+173s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-go-32371: 22)
+t+201s contender: INFO [12-02|19:55:43.842] Started P2P networking                   self="enode://54ceaa48e85db5ba29f68b24e1c66ff85f0f715   (smbstatus locked files under lv-go-32371: 0)
+second mount started geth after 201s
+0

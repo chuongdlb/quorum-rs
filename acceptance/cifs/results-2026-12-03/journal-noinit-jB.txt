@@ -1,0 +1,37 @@
+=== noinit jB local go 1g
+1.2G
+copied golden -> evmbig-ni-go-1g (local) in 3.1 s
+step 1g: ready (head=2002246) after 1.5 s from docker run
+step 1g: binary Geth/v1.10.3-stable(quorum-v24.4.1)/linux-amd64/go1.22.4
+step 1g: stop took 0.4 s, exit=0 oom=false
+  init 0.0s (max n/a); cp steps 0.0s; geth run (max cur 310 anon 171 file 148 MiB)
+  cgroup memory.peak 320 MiB; max anon 171 MiB; max file(page cache) 148 MiB; final anon 165 MiB
+  oom_kill 0 oom 0 high 0 max 0
+=== noinit jB local go 2g
+1.2G
+copied golden -> evmbig-ni-go-2g (local) in 3.2 s
+step 1g: ready (head=2002246) after 1.3 s from docker run
+step 1g: binary Geth/v1.10.3-stable(quorum-v24.4.1)/linux-amd64/go1.22.4
+step 1g: stop took 0.4 s, exit=0 oom=false
+  init 0.0s (max n/a); cp steps 0.0s; geth run (max cur 274 anon 170 file 137 MiB)
+  cgroup memory.peak 318 MiB; max anon 170 MiB; max file(page cache) 137 MiB; final anon 163 MiB
+  oom_kill 0 oom 0 high 0 max 0
+=== noinit jB local rs 1g
+1.2G
+copied golden -> evmbig-ni-rs-1g (local) in 2.9 s
+step 1g: ready (head=2002246) after 1.2 s from docker run
+step 1g: binary Geth/v1.10.3-stable(quorum-v24.4.1)/linux-amd64/rust
+step 1g: stop took 0.4 s, exit=0 oom=false
+  init 0.0s (max n/a); cp steps 0.0s; geth run (max cur 304 anon 191 file 153 MiB)
+  cgroup memory.peak 309 MiB; max anon 191 MiB; max file(page cache) 153 MiB; final anon 184 MiB
+  oom_kill 0 oom 0 high 0 max 0
+=== noinit jB local rs 2g
+1.2G
+copied golden -> evmbig-ni-rs-2g (local) in 2.7 s
+step 1g: ready (head=2002246) after 1.2 s from docker run
+step 1g: binary Geth/v1.10.3-stable(quorum-v24.4.1)/linux-amd64/rust
+step 1g: stop took 0.4 s, exit=0 oom=false
+  init 0.0s (max cur 4 anon 0 file 1 MiB); cp steps 0.0s; geth run (max cur 301 anon 185 file 150 MiB)
+  cgroup memory.peak 309 MiB; max anon 185 MiB; max file(page cache) 150 MiB; final anon 184 MiB
+  oom_kill 0 oom 0 high 0 max 0
+finished

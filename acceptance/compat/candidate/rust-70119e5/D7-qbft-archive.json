@@ -1,0 +1,70 @@
+{
+ "candidate": "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/rust-70119e5",
+ "id": "D7-qbft-archive",
+ "oracle": "/Users/henry/source/quorum-rs-toolchain/gobin",
+ "pass": true,
+ "phases": {
+  "A": {
+   "answers": 203,
+   "equals_committed_expected": true,
+   "error_tally": {},
+   "head": 163,
+   "stop_exit": 0
+  },
+  "B": {
+   "answers_equal": true,
+   "dbversion_unchanged": true,
+   "diff": [],
+   "head": 163,
+   "same_head": true,
+   "stop_exit": 0
+  },
+  "B2_no_triecache": {
+   "answers_equal": true,
+   "diff": [],
+   "same_head": true
+  },
+  "C": {
+   "all_txs_mined_status1": true,
+   "extended_10": true,
+   "from": 164,
+   "journal_txs_mined": true,
+   "stop_exit": 0,
+   "to": 181,
+   "txs": 3
+  },
+  "D": {
+   "answers_equal_candidate": true,
+   "diff": [],
+   "head": 181,
+   "reexec": {
+    "candidate_block": {
+     "hash": "0x2a121a53fa62f44dbecf25ad922008d2393e18f31f6f3a697f9938050e4d8b7a",
+     "stateRoot": "0x84d45841c7ccedf202b7b47b60aa3697d8238be1f79fc17bb11db0e19a70aeab"
+    },
+    "export_exit": 0,
+    "export_tail": "208685/reexec.rlp\nINFO [12-02|17:51:50.306] Exporting batch of blocks                count=18\nINFO [12-02|17:51:50.308] Exported blockchain to                   file=/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs/check/D7-qbft-archive-1796208685/reexec.rlp\nExport done in 3.46176ms\n",
+    "from": 164,
+    "import_exit": 0,
+    "import_tail": " Time(sec)  |    Read(MB)   |   Write(MB)\n-------+------------+---------------+---------------+---------------+---------------\n   0   |          0 |       0.00000 |       0.00674 |       0.00000 |       0.10968\n   1   |          1 |       1.91844 |       0.05366 |       2.04690 |       1.91844\n-------+------------+---------------+---------------+---------------+---------------\n Total |          1 |       1.91844 |       0.06041 |       2.04690 |       2.02812\n\nRead(MB):4.25975 Write(MB):4.15543\n",
+    "reimported_block": {
+     "hash": "0x2a121a53fa62f44dbecf25ad922008d2393e18f31f6f3a697f9938050e4d8b7a",
+     "stateRoot": "0x84d45841c7ccedf202b7b47b60aa3697d8238be1f79fc17bb11db0e19a70aeab"
+    },
+    "same_hash": true,
+    "to": 181
+   },
+   "same_head_as_candidate": true,
+   "traverse_state_exit": 0,
+   "traverse_state_tail": "art traversing the state               root=84d458..70aeab number=181\nINFO [12-02|17:51:48.922] Traversing state                         accounts=1 slots=0 codes=0 elapsed=\"166.154\u00b5s\"\nINFO [12-02|17:51:48.956] State is complete                        accounts=216 slots=2010 codes=2 elapsed=34.176ms\n",
+   "verify_state_exit": 0,
+   "verify_state_tail": "NFO [12-02|17:51:48.786] Iterating state snapshot                 accounts=0 slots=0 elapsed=\"648.611\u00b5s\"\nINFO [12-02|17:51:48.801] Iterated snapshot                        accounts=216 slots=2010 elapsed=15.905ms\nINFO [12-02|17:51:48.801] Verified the state                       root=84d458..70aeab\n"
+  },
+  "E": {
+   "all_txs_mined_status1": true,
+   "extended_5": true,
+   "from": 182,
+   "to": 188
+  }
+ }
+}

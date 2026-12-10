@@ -1,0 +1,15 @@
+#!/bin/bash
+# Negative control for C-COMPAT: the real Go geth, but it ignores the existing chain (moves
+# geth/chaindata aside on a node start), like a port that cannot read Go's database and
+# silently starts a fresh one. check.py must FAIL on it (phase B: head/answers differ).
+GO=/Users/henry/source/quorum-rs-toolchain/gobin/geth
+args=("$@"); dd=""
+for ((i=0; i<${#args[@]}; i++)); do [ "${args[$i]}" = "--datadir" ] && dd="${args[$((i+1))]}"; done
+sub=0; for a in "$@"; do case "$a" in db|snapshot|export|import|init|account|dump) sub=1;; esac; done
+if [ $sub = 0 ] && [ -n "$dd" ] && [ -d "$dd/geth/chaindata" ] && [ ! -e "$dd/geth/chaindata.ignored" ]; then
+  # same genesis, empty history: the node starts and answers, only the Go-written chain is gone
+  mv "$dd/geth/chaindata" "$dd/geth/chaindata.ignored"
+  gen=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["genesis"])' "$dd/../spec.json")
+  "$GO" --datadir "$dd" init "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/inputs/gen1/$gen" >/dev/null 2>&1
+fi
+exec "$GO" "$@"

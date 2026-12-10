@@ -1,0 +1,24 @@
+LOCK
+chaindata
+lightchaindata
+holder: INFO [12-02|19:48:01.661] Started P2P networking                   self="enode://7a021c5fb
+holder mount source port: 57292 (before: 57852 64378  after: 57292 57852 64378 )
+contender while holder alive and connected: Fatal: Failed to create the protocol stack: permission denied
+-A INPUT -p tcp -m tcp --dport 57292 -j DROP
+-A OUTPUT -p tcp -m tcp --sport 57292 -j DROP
+Error response from daemon: cannot kill container: evmlv-hold: container f844d1246ded PID 51911 is zombie and can not be killed. Use the --init option when creating containers to run an init inside the container that forwards signals and reaps processes
+connection cut and holder killed at 02:48:17
+t+11s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+27s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+44s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+61s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+78s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+95s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+111s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+128s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+144s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+160s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+177s contender: Fatal: Failed to create the protocol stack: permission denied   (smbstatus locked files under lv-rs-27912: 22)
+t+205s contender: INFO [12-02|19:51:20.913] Started P2P networking                   self="enode://7a021c5fb6a27e4416f75de98dfe2e1bff1fc26   (smbstatus locked files under lv-rs-27912: 0)
+second mount started geth after 205s
+0

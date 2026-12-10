@@ -1,0 +1,8 @@
+deleted 999913 keys
+synced head=2000007 net=2000007 after 11.2s
+binary: Geth/v1.10.3-stable(quorum-v24.4.1)/linux-amd64/go1.22.4 started at net head 2000004
+2026-12-02T23:15:18.931532947Z INFO [12-02|23:15:18.930] Upgrading chain index                    type=bloombits percent
+2026-12-02T23:18:18.141876891Z INFO [12-02|23:18:18.141] Upgrading chain index                    type=bloombits percent
+v1 memory.peak 1195 MiB, anon 1147 MiB; sections stored: (after stop)
+[sealcheck-go] blocks 2000005..2000180 (176), with txs 0, v1 sealed 44 (expected ~44), late(>2s) [(2000006, 10, 'v3'), (2000008, 3, 'v1')], error-lines {'evmc-v1': 0, 'evmc-v2': 0, 'evmc-v3': 0, 'evmc-v4': 0}
+187

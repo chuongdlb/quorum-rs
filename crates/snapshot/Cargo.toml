@@ -1,0 +1,20 @@
+[package]
+name = "quorum-snapshot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quorum-common.workspace = true
+quorum-rlp.workspace = true
+quorum-ethdb = { path = "../ethdb" }
+quorum-trie = { path = "../trie" }
+quorum-types = { path = "../types" }
+log = "0.4"
+getrandom = "0.3"
+sha2 = "0.10"
+flate2 = "1"
+
+[dev-dependencies]
+hex.workspace = true
+tiny-keccak.workspace = true

@@ -1,0 +1,58 @@
+FAIL [--allow-insecure-unlock --allow-insecure-unlock] go:rc=0 rs:rc=2
+     rs err: error: the argument '--allow-insecure-unlock[=<ALLOW_INSECURE_UNLOCK>]' cannot be used mul
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;InsecureUnlockAllowed = true;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: 
+FAIL [--mine --mine] go:rc=0 rs:rc=2
+     rs err: error: the argument '--mine[=<MINE>]' cannot be used multiple times
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: 
+FAIL [--nodiscover --nodiscover] go:rc=0 rs:rc=2
+     rs err: error: the argument '--nodiscover[=<NODISCOVER>]' cannot be used multiple times
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = true;
+     rs cfg: 
+FAIL [--nodiscover=false] go:rc=0 rs:rc=0
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = true;
+     rs cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+FAIL [--mine=false] go:rc=0 rs:rc=0
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+FAIL [--allow-insecure-unlock=false] go:rc=0 rs:rc=0
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+FAIL [--networkid 5 --networkid 7] go:rc=0 rs:rc=2
+     rs err: error: the argument '--networkid <NETWORKID>' cannot be used multiple times
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 7;NoDiscovery = false;
+     rs cfg: 
+FAIL [--verbosity 3 --verbosity 4] go:rc=0 rs:rc=2
+     rs err: error: the argument '--verbosity <VERBOSITY>' cannot be used multiple times
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: 
+FAIL [--http --http.port 8545 --http.port 8547] go:rc=0 rs:rc=2
+     rs err: error: the argument '--http.port <HTTP_PORT>' cannot be used multiple times
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8547;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: 
+FAIL [--http.api eth --http.api admin,eth] go:rc=0 rs:rc=2
+     rs err: error: the argument '--http.api <HTTP_API>' cannot be used multiple times
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["admin", "eth"];HTTPPort = 8545;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: 
+FAIL [--txpool.lifetime 0h10m0s] go:rc=0 rs:rc=0
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;Lifetime = 600000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+FAIL [--txpool.lifetime 1h --txpool.lifetime 0h10m0s] go:rc=0 rs:rc=2
+     rs err: error: the argument '--txpool.lifetime <TXPOOL_LIFETIME>' cannot be used multiple times
+     go cfg: [Eth.Miner];GasPrice = 1000000000;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;Lifetime = 600000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: 
+FAIL [--miner.gasprice 0 --miner.gasprice 0] go:rc=0 rs:rc=2
+     rs err: error: the argument '--miner.gasprice <MINER_GASPRICE>' cannot be used multiple times
+     go cfg: [Eth.Miner];GasPrice = 0;HTTPModules = ["net", "web3", "eth"];HTTPPort = 8545;Lifetime = 10800000000000;ListenAddr = ":30303";NetworkId = 1337;NoDiscovery = false;
+     rs cfg: 
+FAIL [--no-such-flag] go:rc=1 rs:rc=2
+     go err: Incorrect Usage. flag provided but not defined: -no-such-flag
+     rs err: error: unexpected argument '--no-such-flag' found
+FAIL [--networkid] go:rc=1 rs:rc=2
+     go err: Incorrect Usage. invalid value "dumpconfig" for flag -networkid: parse error
+     rs err: error: invalid value 'dumpconfig' for '--networkid <NETWORKID>': invalid digit found in st
+FAIL [--networkid abc] go:rc=1 rs:rc=2
+     go err: Incorrect Usage. invalid value "abc" for flag -networkid: parse error
+     rs err: error: invalid value 'abc' for '--networkid <NETWORKID>': invalid digit found in string
+failures: 16 of 16
