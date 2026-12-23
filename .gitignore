@@ -2,3 +2,5 @@
 **/target
 /target-*
 .DS_Store
+
+.cargo-tmp

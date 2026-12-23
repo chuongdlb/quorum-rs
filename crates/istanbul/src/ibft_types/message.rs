@@ -76,13 +76,17 @@ impl Message {
 
     /// Go `PayloadNoSig`: the encoding with an empty signature.
     pub fn payload_no_sig(&self) -> Vec<u8> {
-        quorum_rlp::encode(&Message {
-            code: self.code,
-            msg: self.msg.clone(),
-            address: self.address,
-            signature: Vec::new(),
-            committed_seal: self.committed_seal.clone(),
-        })
+        // Encode the fields directly: cloning the message (and its byte vectors) just to clear
+        // the signature is wasted work on every broadcast and every received message.
+        let mut out = Vec::with_capacity(64 + self.msg.len() + self.committed_seal.len());
+        encode_list(&mut out, |o| {
+            self.code.rlp_append(o);
+            self.msg.rlp_append(o);
+            self.address.rlp_append(o);
+            o.push(0x80); // empty signature string
+            self.committed_seal.rlp_append(o);
+        });
+        out
     }
 
     /// Go `Decode`: decodes the inner message into `T`.

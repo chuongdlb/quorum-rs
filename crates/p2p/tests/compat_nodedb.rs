@@ -241,5 +241,13 @@ fn persistent_nodes_files() {
     assert_eq!(parse_persistent_nodes(&f).len(), 0);
     std::fs::write(&f, "null").unwrap();
     assert_eq!(parse_persistent_nodes(&f).len(), 0);
+    // KNOWN-ISSUES #2: a static peer named by DNS keeps its hostname in the parsed record
+    // even when the name does not resolve at start-up (the dial scheduler retries it).
+    let dns_url = format!("enode://{}@validator-0.invalid.svc.cluster.local:30303?discport=0", PKS[2]);
+    std::fs::write(&f, serde_json::to_string(&vec![dns_url.clone()]).unwrap()).unwrap();
+    let nodes = parse_persistent_nodes(&f);
+    assert_eq!(nodes.len(), 1, "unresolvable static hostname must not be dropped");
+    assert_eq!(nodes[0].host(), "validator-0.invalid.svc.cluster.local");
+    assert_eq!(nodes[0].tcp(), 30303);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -160,13 +160,21 @@ fn init_twice_then_start_with_the_pod_line() {
         assert!(o.status.success(), "init #{round}: {}", String::from_utf8_lossy(&o.stderr));
         assert!(String::from_utf8_lossy(&o.stderr).contains(GENESIS_HASH.trim_start_matches("0x")) || String::from_utf8_lossy(&o.stderr).contains("Successfully wrote genesis state"));
     }
-    // static peers by DNS name, as the pod copies them: an unresolvable name is skipped (Go: ERROR
-    // "Node URL ...", the node still starts and does not look the name up again)
+    // static peers by DNS name, as the pod copies them. Node-level difference from Go
+    // (KNOWN-ISSUES.md #2): Go rejects an unresolvable name ("Node URL ...") and never looks
+    // it up again; quorum-rs keeps the hostname in the static set and retries the lookup with
+    // a bounded backoff, so the node still starts here and picks the peer up once DNS is
+    // ready. The test proves the retry (not just start-up) below from the node's own log.
     let key = "0e116153e85ea2ade1a2f31912a7eebad25df76d23b3bd3c3f72cb0ef23bf6c6db16965b0d0aadb92a71c8f924ae123f99c6b96bd9971458667ba20d686cf69f";
     std::fs::write(dd.join("static-nodes.json"), format!(r#"["enode://{key}@no-such-validator-0.invalid.svc.cluster.local:30303?discport=0"]"#)).unwrap();
 
     let (port, http_port, ws, pprof) = (free_port(), free_port(), free_port(), free_port());
-    let line = node_line(dd.to_str().unwrap(), "127.0.0.1", port, http_port, ws, pprof);
+    let mut line = node_line(dd.to_str().unwrap(), "127.0.0.1", port, http_port, ws, pprof);
+    // This test only: raise the log verbosity to trace so the DNS retry of the static peer
+    // is visible ("Resolving node failed"). The pod line's own --verbosity 3 is kept; as
+    // with any repeated flag (checked above) the last occurrence wins.
+    line.push("--verbosity".to_string());
+    line.push("5".to_string());
     let log = dir.join("geth.log");
     let child = geth().args(&line).stdout(Stdio::null()).stderr(std::fs::File::create(&log).unwrap()).spawn().unwrap();
     let run = Running(child, dir.clone());
@@ -205,6 +213,26 @@ fn init_twice_then_start_with_the_pod_line() {
         "Started P2P networking",
     ] {
         assert!(text.contains(needle), "log lacks {needle:?}:\n{text}");
+    }
+    // The unresolvable static peer is kept, not skipped: Go logs "Node URL ... no such host"
+    // and never dials it; here the static set still contains it and the DNS lookup is tried
+    // again on the next dial-history cycle (about 35 s; the retry delay is capped at the dial
+    // history interval). Two "Resolving node failed" entries prove the retry rather than a
+    // one-time lookup.
+    assert!(!text.contains("Node URL"), "unresolvable static peer was rejected at parse time:\n{text}");
+    let retry_start = Instant::now();
+    loop {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        if text.matches("Resolving node failed").count() >= 2 {
+            assert!(text.contains("static=1"), "the unresolved static peer must stay in the static set:\n{text}");
+            break;
+        }
+        assert!(
+            retry_start.elapsed() < Duration::from_secs(70),
+            "unresolvable static peer was not retried within 70 s (lookups logged: {}):\n{text}",
+            text.matches("Resolving node failed").count()
+        );
+        std::thread::sleep(Duration::from_millis(250));
     }
     drop(run);
 }

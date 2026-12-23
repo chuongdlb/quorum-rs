@@ -115,6 +115,16 @@ pub struct CacheConfig {
     pub snapshot_limit: usize,
     /// Whether to store preimage of trie key to the disk
     pub preimages: bool,
+    /// Whether to persist the head block state to disk when a canonical block is imported
+    /// (fix for KNOWN-ISSUES.md issue 1).
+    ///
+    /// Go only writes the head markers on import and leaves the head state in the in-memory trie
+    /// cache until a periodic flush or a clean shutdown, so a node that only follows the chain
+    /// from peers and is restarted finds its head state missing and rewinds all markers to the
+    /// last flushed state, re-importing the chain from there. The node enables this so every
+    /// imported canonical head is restartable. Default is false, which keeps the Go-equivalent
+    /// crash/repair behaviour (and the repair tests) unchanged.
+    pub persist_head_state: bool,
 
     /// Wait for snapshot construction on startup. TODO(karalabe): This is a dirty hack for
     /// testing, nuke it
@@ -136,6 +146,7 @@ impl Default for CacheConfig {
             snapshot_limit: 256,
             preimages: false,
             snapshot_wait: true,
+            persist_head_state: false,
         }
     }
 }
@@ -1051,6 +1062,26 @@ impl BlockChain {
         Ok(())
     }
 
+    /// flushHeadState persists the state trie of the current head block to disk.
+    ///
+    /// A node that only follows the chain (sync / block propagation from peers) never commits
+    /// through consensus, so its head state would otherwise stay in the in-memory trie cache until
+    /// a periodic flush or a clean shutdown. A restart then found the head state missing and
+    /// rewound all head markers to the last flushed state, re-importing the chain from there.
+    /// Flushing the head state together with the head marker keeps the persisted head restartable.
+    fn flush_head_state(&self) {
+        // Archive nodes commit every trie to disk on write already.
+        if self.cache_config.trie_dirty_disabled || !self.cache_config.persist_head_state {
+            return;
+        }
+        let head = self.current_block();
+        let root = head.root();
+        let triedb = self.state_cache.trie_db();
+        if let Err(e) = triedb.commit(root, false, None) {
+            log::error!("Failed to commit head state to disk block={} hash={:x} err={}", head.number_u64(), head.hash(), e);
+        }
+    }
+
     /// writeHeadBlock injects a new head block into the current block chain. This method assumes
     /// that the block is indeed a true head. It will also reset the head header and the head fast
     /// sync block to this very same block if they are older or if they are on a different side
@@ -1058,27 +1089,44 @@ impl BlockChain {
     ///
     /// Note, this function assumes that the `mu` mutex is held!
     fn write_head_block(&self, block: &Arc<Block>) {
+        let number = block.number_u64();
+        let number_256 = block.number();
+        let hash = block.hash();
         // If the block is on a side chain or an unknown one, force other heads onto it too
-        let update_heads = rawdb::read_canonical_hash(&*self.db, block.number_u64()) != block.hash();
+        let canonical_changed = rawdb::read_canonical_hash(&*self.db, number) != hash;
+        // A block can already have its canonical hash written while the head header/fast markers
+        // still lag behind it: a header-only sync writes the canonical mapping before the bodies
+        // are imported from peers. Advance each marker when it points at an older block (or a
+        // different block at the same height) so the follow path does not leave them stale.
+        let header = self.current_header();
+        let header_number = header.number;
+        let update_header = canonical_changed || number_256 > header_number || (number_256 == header_number && hash != header.hash());
+        let fast = self.current_fast_block();
+        let fast_number = fast.number();
+        let update_fast = canonical_changed || number_256 > fast_number || (number_256 == fast_number && hash != fast.hash());
 
         // Add the block to the canonical chain number scheme and mark as the head
         let batch = self.db.new_batch();
-        rawdb::write_canonical_hash(&*batch, &block.hash(), block.number_u64());
+        rawdb::write_canonical_hash(&*batch, &hash, number);
         rawdb::write_tx_lookup_entries_by_block(&*batch, block);
-        rawdb::write_head_block_hash(&*batch, &block.hash());
+        rawdb::write_head_block_hash(&*batch, &hash);
 
         // If the block is better than our head or is on a different chain, force update heads
-        if update_heads {
-            rawdb::write_head_header_hash(&*batch, &block.hash());
-            rawdb::write_head_fast_block_hash(&*batch, &block.hash());
+        if update_header {
+            rawdb::write_head_header_hash(&*batch, &hash);
+        }
+        if update_fast {
+            rawdb::write_head_fast_block_hash(&*batch, &hash);
         }
         // Flush the whole batch into the disk, exit the node if failed
         if let Err(e) = batch.write() {
             crate::headerchain::crit("Failed to update chain indexes and markers", &e.to_string());
         }
         // Update all in-memory chain markers in the last step
-        if update_heads {
+        if update_header {
             self.hc.set_current_header(Arc::new(block.header()));
+        }
+        if update_fast {
             *self.current_fast_block.write().unwrap() = Some(block.clone());
         }
         *self.current_block.write().unwrap() = Some(block.clone());
@@ -1739,9 +1787,16 @@ impl BlockChain {
 
     /// WriteBlockWithState writes the block and all associated state to the database.
     pub fn write_block_with_state(&self, block: &Arc<Block>, receipts: &[Receipt], logs: &[Log], state: &StateDb, ps_manager: &dyn PrivateStateRepository, emit_head_event: bool) -> Result<WriteStatus, Error> {
-        let _g = self.chainmu.write().unwrap();
-
-        self.write_block_with_state_locked(block, receipts, logs, state, ps_manager, emit_head_event, None)
+        let status = {
+            let _g = self.chainmu.write().unwrap();
+            self.write_block_with_state_locked(block, receipts, logs, state, ps_manager, emit_head_event, None)?
+        };
+        // A canonical block committed through consensus (the miner/validator path) is not flushed
+        // here: like Go, its state is kept in the in-memory trie cache until the periodic /
+        // shutdown commit, which avoids a full trie-to-disk commit per mined block. The
+        // peer-follow/import path (`insert_chain_locked`) flushes the head state so a node that
+        // only follows the chain is restartable (KNOWN-ISSUES.md issue 1).
+        Ok(status)
     }
 
     /// QUORUM
@@ -2373,6 +2428,16 @@ impl BlockChain {
             }
         }
         stats.ignored += it.remaining();
+
+        // Make the new head restartable: the head markers written above may only have moved with
+        // the head state still in the in-memory trie cache. Flush the head state to disk at the
+        // end of the import so a restart loads the persisted head instead of rewinding to the last
+        // flushed state and re-importing the chain.
+        if let Some(lc) = &*last_canon.borrow() {
+            if lc.hash() == self.current_block().hash() {
+                self.flush_head_state();
+            }
+        }
 
         (it.index(), err.map_or(Ok(()), Err))
     }

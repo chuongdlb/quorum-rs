@@ -713,7 +713,11 @@ impl Server {
             })
         });
         let dialer: Arc<dyn NodeDialer> = cfg.dialer.clone().unwrap_or_else(|| Arc::new(TcpDialer { timeout: DEFAULT_DIAL_TIMEOUT }));
-        let resolver: Option<Arc<dyn NodeResolver>> = ntab.clone().map(|t| Arc::new(UdpResolver(t)) as Arc<dyn NodeResolver>);
+        let discovery: Option<Arc<dyn NodeResolver>> = ntab.clone().map(|t| Arc::new(UdpResolver(t)) as Arc<dyn NodeResolver>);
+        // Static hostname peers are resolved through DNS (node-level difference from Go,
+        // KNOWN-ISSUES.md #2): wrap the discovery resolver so hostname nodes use DNS and
+        // other nodes keep using discovery.
+        let resolver = static_dial_resolver(&cfg.static_nodes, discovery);
         let dcfg = DialConfig {
             self_id: ln.id(),
             max_dial_peers: self.max_dialed_conns() as i64,
@@ -1227,7 +1231,7 @@ impl Server {
             name: self.config.name.clone(),
             enode: node.url_v4(),
             id: node.id().to_string(),
-            ip: node.ip().map(|i| i.to_string()).unwrap_or_else(|| "<nil>".into()),
+            ip: node.stored_ip().map(|i| i.to_string()).unwrap_or_else(|| "<nil>".into()),
             listen_addr,
             protocols: BTreeMap::new(),
             ports: NodeInfoPorts { discovery: node.udp() as i64, listener: node.tcp() as i64 },
@@ -1263,6 +1267,73 @@ fn node_from_conn(pubkey: &PublicKey, remote: &Addr) -> Node {
         Addr::Pipe => (None, 0),
     };
     new_v4(pubkey, ip, port, port)
+}
+
+/// DNS lookup used by [`ServerResolver`]. Production uses the system resolver
+/// (`crate::enode::lookup_ip`); tests substitute a deterministic closure.
+pub(crate) type DnsLookupFn = Arc<dyn Fn(&str) -> Result<Vec<IpAddr>, String> + Send + Sync>;
+
+/// Build the dial-scheduler resolver for a node's static node list: production wiring
+/// (`parse_static` -> `cfg.static_nodes` -> `has_static_hostname` -> `ServerResolver`).
+pub(crate) fn static_dial_resolver(
+    static_nodes: &[Node],
+    discovery: Option<Arc<dyn NodeResolver>>,
+) -> Option<Arc<dyn NodeResolver>> {
+    static_dial_resolver_with_lookup(
+        static_nodes,
+        discovery,
+        Arc::new(|host| crate::enode::lookup_ip(host).map_err(|e| e.to_string())),
+    )
+}
+
+/// Same wiring as [`static_dial_resolver`], with the DNS lookup injected so a test can run
+/// without real DNS.
+pub(crate) fn static_dial_resolver_with_lookup(
+    static_nodes: &[Node],
+    discovery: Option<Arc<dyn NodeResolver>>,
+    lookup: DnsLookupFn,
+) -> Option<Arc<dyn NodeResolver>> {
+    let has_static_hostname = static_nodes.iter().any(|n| {
+        let h = n.host();
+        !h.is_empty() && h.parse::<std::net::IpAddr>().is_err()
+    });
+    if has_static_hostname {
+        Some(Arc::new(ServerResolver { discovery, lookup }))
+    } else {
+        discovery
+    }
+}
+
+struct ServerResolver {
+    discovery: Option<Arc<dyn NodeResolver>>,
+    lookup: DnsLookupFn,
+}
+
+impl NodeResolver for ServerResolver {
+    fn resolve<'a>(&'a self, n: &'a Node) -> BoxFuture<'a, Option<Node>> {
+        Box::pin(async move {
+            let host = n.host();
+            if !host.is_empty() && host.parse::<std::net::IpAddr>().is_err() {
+                let lookup = self.lookup.clone();
+                let current = n.stored_ip();
+                let ips = tokio::task::spawn_blocking(move || lookup(&host)).await;
+                return match ips {
+                    Ok(Ok(ips)) if !ips.is_empty() => {
+                        // Prefer an address other than the one that just failed, so a name with
+                        // several A records whose first address is dead tries the next one on
+                        // the next resolution instead of sticking to the dead address.
+                        let ip = ips.iter().copied().find(|ip| Some(*ip) != current).unwrap_or(ips[0]);
+                        crate::enode::node_with_resolved_ip(n, ip)
+                    }
+                    _ => None,
+                };
+            }
+            match &self.discovery {
+                Some(r) => r.resolve(n).await,
+                None => None,
+            }
+        })
+    }
 }
 
 struct UdpResolver(UdpV4);

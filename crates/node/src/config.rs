@@ -313,7 +313,7 @@ impl Config {
             if url.is_empty() {
                 continue;
             }
-            match EnodeNode::parse(quorum_p2p::enode::valid_schemes(), &url) {
+            match EnodeNode::parse_static(&url) {
                 Ok(n) => nodes.push(n),
                 Err(e) => log::error!("Node URL {}: {}\n", url, e),
             }

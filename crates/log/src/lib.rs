@@ -11,7 +11,7 @@ mod syslog;
 mod time;
 mod value;
 
-pub use bridge::init_facade_bridge;
+pub use bridge::{init_facade_bridge, set_facade_verbosity};
 pub use checkpoint::*;
 pub use format::*;
 pub use glog::{GlogHandler, __vmodule_matches};

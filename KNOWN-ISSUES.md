@@ -38,19 +38,26 @@ to 4 and 5. Consensus kept working because QBFT messages are relayed through the
 start at the same instant and the DNS names do not resolve yet, the same mechanism leaves the validators
 unconnected and the chain stalls (27 minutes on 2026-12-09 during an AKS upgrade, fixed by restarting one node).
 
-**Go behaviour.** GoQuorum resolves the hostname in a static enode URL once, when it parses `static-nodes.json`;
-a name that does not resolve is skipped and never retried, and a resolved IP is kept for the life of the process.
-quorum-rs copies this on purpose (`bin/geth/tests/owner_line.rs`). So this is Go parity, not a regression, but
-it is node-level behaviour and Henry allows node-level changes.
+**Go behaviour and deliberate node-level difference.** GoQuorum resolves the hostname in a static enode URL
+once, when it parses `static-nodes.json`; a name that does not resolve is skipped and never retried, and a
+resolved IP is kept for the life of the process. quorum-rs deliberately differs at the node level (no protocol
+change): it keeps the hostname of each static/trusted node (via the lenient static parser
+`enode::Node::parse_static`, while `enode::parse` keeps Go's parse-time resolution), re-resolves it through the
+dial scheduler's injected resolver (in the node a `ServerResolver` that does DNS for hostnames off the async
+workers) when a dial fails, and keeps names that did not resolve at start-up in the static set, retrying them
+on every dial-history cycle (about 35 s, capped at that interval) instead of dropping them. A resolved node keeps its hostname for the next lookup
+and carries the resolved IP, so async dial paths use the stored IP and do no blocking DNS through `Node::ip()`.
+Documented in `README.md` ("Static peer DNS re-resolution").
 
-**Fix idea (node level, no protocol change).** Keep the hostname of each static node; when a static dial fails
-(or periodically, e.g. every 30 s while the peer is not connected), resolve the hostname again and dial the new
-IP. Names that did not resolve at start-up stay in the static set and are retried instead of being dropped.
-- `crates/p2p/src/dial.rs`: `DialTask::resolve` (~641) only asks the discovery resolver, which is absent with
-  `--nodiscover`; add a DNS re-resolve for static tasks that came from a hostname.
-- `crates/node/src/config.rs` `static_nodes()` (~276) and `crates/p2p/src/server.rs` (~759): keep the hostname
-  instead of dropping it after the first lookup.
-- Update `bin/geth/tests/owner_line.rs` and document the deliberate difference from Go.
-
-**Test.** Local network with DNS names (e.g. a hosts file or a small DNS server): start all nodes at once with
-names that resolve only after a delay; change one peer's IP; assert every node reaches the expected peer count.
+**Tests.** `crates/p2p/src/dial_tests.rs` uses a scripted resolver (injected via `DialConfig::resolver`) and a
+recording dialer (no real DNS or sockets): `static_dial_failure_reresolves_to_new_ip` proves IP1 -> IP2 after a
+failed dial, `static_dial_unresolved_at_startup_is_retried` proves a name that fails at start-up stays and is
+retried on the next dial-history cycle (about 35 s), and `static_dial_hostname_failure_resolves_again` proves
+repeated failures re-resolve the preserved hostname. `static_dial_hostname_net_restrict_checks_resolved_ip`
+proves netrestrict checks the freshly resolved address, and the `dns_wiring_*` tests exercise the production
+wiring (`Node::parse_static` -> static node list -> `static_dial_resolver` -> `ServerResolver`, with the DNS
+lookup injected) including multi-A records.
+`bin/geth/tests/owner_line.rs` (`init_twice_then_start_with_the_pod_line`) starts the real node with an
+unresolvable static name from a `static-nodes.json`, checks it still comes up, stays in the static set, and logs
+a second `Resolving node failed` retry. For a full local network check, start all nodes at once with DNS names
+that resolve only after a delay, change one peer's IP, and assert every node reaches the expected peer count.

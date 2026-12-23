@@ -52,6 +52,14 @@ const DIAL_STATS_PEER_LIMIT: i64 = 3;
 const INITIAL_RESOLVE_DELAY: Duration = Duration(60 * 1_000_000_000);
 /// Go `maxResolveDelay`.
 const MAX_RESOLVE_DELAY: Duration = Duration(3600 * 1_000_000_000);
+/// Node-level change (KNOWN-ISSUES.md #2): the longest wait between retries of a static
+/// peer whose name or record does not resolve yet. Go doubles up to `MAX_RESOLVE_DELAY` and a
+/// node whose name did not resolve at start-up was not kept at all; a static peer stays in
+/// the set and is retried on the first dial-history cycle (about 35 s, plus at most the
+/// history jitter), so DNS coming up after the node starts is picked up within a minute.
+/// Capping at `DIAL_HISTORY_EXPIRATION` is deliberate: a longer delay would skip the next
+/// history expiry and push the actual lookup past 60 s.
+const MAX_STATIC_RESOLVE_DELAY: Duration = DIAL_HISTORY_EXPIRATION;
 
 /// Go `NodeDialer`: creates outbound connections to a given node.
 pub trait NodeDialer: Send + Sync {
@@ -71,7 +79,7 @@ pub struct TcpDialer {
 impl NodeDialer for TcpDialer {
     fn dial<'a>(&'a self, ctx: Signal, dest: &'a Node) -> BoxFuture<'a, std::io::Result<NetConn>> {
         Box::pin(async move {
-            let ip = dest.ip().ok_or_else(|| std::io::Error::other("missing IP"))?;
+            let ip = dest.stored_ip().ok_or_else(|| std::io::Error::other("missing IP"))?;
             let addr = SocketAddr::new(ip, dest.tcp());
             tokio::select! {
                 r = tokio::time::timeout(self.timeout, tokio::net::TcpStream::connect(addr)) => {
@@ -88,7 +96,7 @@ impl NodeDialer for TcpDialer {
 
 /// Go `nodeAddr`.
 pub fn node_addr(n: &Node) -> String {
-    match n.ip() {
+    match n.stored_ip() {
         Some(ip) => SocketAddr::new(ip, n.tcp()).to_string(),
         None => format!(":{}", n.tcp()),
     }
@@ -155,8 +163,22 @@ struct DialTask {
 
 struct TaskState {
     dest: Node,
+    /// Node-level change (KNOWN-ISSUES.md #2): the DNS name of a static node, kept after it
+    /// first resolves to an IP so that a dial failure re-resolves the name instead of
+    /// dialing the old address forever.
+    host: Option<String>,
     last_resolved: AbsTime,
     resolve_delay: Duration,
+}
+
+/// The DNS name of a node (None for IP-address nodes, ENR-only or incomplete nodes).
+fn dns_host(n: &Node) -> Option<String> {
+    let h = n.host();
+    if !h.is_empty() && h.parse::<std::net::IpAddr>().is_err() {
+        Some(h)
+    } else {
+        None
+    }
 }
 
 /// Go `dialError`: wraps an error that happened while dialing (not in the handshake).
@@ -511,7 +533,7 @@ impl LoopState {
         if n.id() == self.sh.self_id {
             return Err(DialCheckError::SelfNode);
         }
-        if n.ip().is_some() && n.tcp() == 0 {
+        if n.stored_ip().is_some() && n.tcp() == 0 {
             // This check can trigger if a non-TCP node is found by discovery. If there is no
             // IP, the node is a static node and the actual endpoint will be resolved later in
             // dialTask.
@@ -524,7 +546,15 @@ impl LoopState {
             return Err(DialCheckError::AlreadyConnected);
         }
         if let Some(nr) = &self.sh.net_restrict {
-            if !n.ip().map(|ip| nr.contains(&ip)).unwrap_or(false) {
+            // An unresolved DNS static node has no IP to check yet: let it into the static
+            // pool and check the freshly resolved address before dialing (DialTask::run and
+            // the next update_static_pool pass). Nodes without a hostname (discovery,
+            // incomplete peers) still have to carry an allowed IP here.
+            if n.stored_ip().map(|ip| nr.contains(&ip)).unwrap_or(false) {
+                // allowed
+            } else if n.stored_ip().is_none() && dns_host(n).is_some() {
+                // defer the whitelist check until the hostname resolves
+            } else {
                 return Err(DialCheckError::NotWhitelisted);
             }
         }
@@ -602,16 +632,17 @@ impl LoopState {
 }
 
 fn fmt_ip(n: &Node) -> String {
-    n.ip().map(|i| i.to_string()).unwrap_or_else(|| "<nil>".into())
+    n.stored_ip().map(|i| i.to_string()).unwrap_or_else(|| "<nil>".into())
 }
 
 impl DialTask {
     /// Go `newDialTask`.
     fn new(dest: Node, flags: ConnFlag) -> DialTask {
+        let host = dns_host(&dest);
         DialTask {
             static_pool_index: AtomicIsize::new(-1),
             flags,
-            st: Mutex::new(TaskState { dest, last_resolved: AbsTime(0), resolve_delay: Duration(0) }),
+            st: Mutex::new(TaskState { dest, host, last_resolved: AbsTime(0), resolve_delay: Duration(0) }),
         }
     }
 
@@ -619,47 +650,91 @@ impl DialTask {
         self.st.lock().unwrap().dest.clone()
     }
 
+    /// Whether the resolved destination is allowed by the netrestrict whitelist (always true
+    /// when no whitelist is configured). Unresolved or IP-less nodes are not dialed when a
+    /// whitelist is set, matching Go's checkDial.
+    fn endpoint_allowed(&self, d: &Shared, dest: &Node) -> bool {
+        match &d.net_restrict {
+            None => true,
+            Some(nr) => dest.stored_ip().map(|ip| nr.contains(&ip)).unwrap_or(false),
+        }
+    }
+
     /// Go `dialTask.run`.
     async fn run(&self, d: &Shared) {
-        if self.need_resolve() && !self.resolve(d).await {
+        if self.need_resolve() && !self.resolve(d, false).await {
             return;
         }
         let dest = self.dest();
+        if !self.endpoint_allowed(d, &dest) {
+            return;
+        }
         if let Err(DialErr::Dial) = self.dial(d, &dest).await {
-            // For static nodes, resolve one more time if dialing fails.
-            if self.flags & STATIC_DIALED_CONN != 0 && self.resolve(d).await {
+            // For static nodes, resolve one more time if dialing fails. This re-resolution
+            // bypasses the resolve delay: the peer just proved that its current address does
+            // not work, so a name whose IP changed must be looked up again at once.
+            if self.flags & STATIC_DIALED_CONN != 0 && self.resolve(d, true).await {
                 let dest = self.dest();
-                let _ = self.dial(d, &dest).await;
+                if self.endpoint_allowed(d, &dest) {
+                    let _ = self.dial(d, &dest).await;
+                }
             }
         }
     }
 
     fn need_resolve(&self) -> bool {
-        self.flags & STATIC_DIALED_CONN != 0 && self.dest().ip().is_none()
+        self.flags & STATIC_DIALED_CONN != 0 && self.dest().stored_ip().is_none()
     }
 
-    /// Go `dialTask.resolve`: attempts to find the current endpoint for the destination using
-    /// discovery. Resolving is limited to once per `resolve_delay` seconds.
-    async fn resolve(&self, d: &Shared) -> bool {
-        let Some(resolver) = &d.resolver else { return false };
-        let (dest, mut delay, last) = {
+    /// Go `dialTask.resolve`: attempts to find the current endpoint for the destination.
+    ///
+    /// Static hostname nodes are re-resolved through DNS (node-level change, KNOWN-ISSUES.md
+    /// #2), so a name that resolves to a new IP after a peer restart is picked up. Other
+    /// nodes use the discovery resolver as in Go. Resolving is normally limited to once per
+    /// `resolve_delay` seconds; `force` bypasses that limit after a failed dial. For static
+    /// peers the backoff is bounded by `MAX_STATIC_RESOLVE_DELAY` so an unresolved name that
+    /// becomes resolvable is retried on the next dial-history cycle (within a minute) instead
+    /// of backing off for an hour.
+    async fn resolve(&self, d: &Shared, force: bool) -> bool {
+        let is_static = self.flags & STATIC_DIALED_CONN != 0;
+        let (dest, host, mut delay, last) = {
             let mut st = self.st.lock().unwrap();
             if st.resolve_delay.0 == 0 {
                 st.resolve_delay = INITIAL_RESOLVE_DELAY;
             }
-            (st.dest.clone(), st.resolve_delay, st.last_resolved)
+            (st.dest.clone(), st.host.clone(), st.resolve_delay, st.last_resolved)
         };
-        if last.0 > 0 && d.clock.now().sub(last) < delay {
+        if !force && last.0 > 0 && d.clock.now().sub(last) < delay {
             return false;
         }
-        let resolved = resolver.resolve(&dest).await;
+        let cap = if is_static { MAX_STATIC_RESOLVE_DELAY } else { MAX_RESOLVE_DELAY };
+        let resolved: Option<Node> = match host {
+            Some(host) => {
+                // Node-level change (KNOWN-ISSUES.md #2): a static hostname is re-resolved
+                // through the injected resolver (which in the node handles hostnames via DNS
+                // off the async workers), with the system resolver as fallback). The task
+                // keeps `host`; the resolved node keeps it too and carries the current IP,
+                // so the dial itself does no blocking lookup.
+                match &d.resolver {
+                    Some(resolver) => resolver.resolve(&dest).await,
+                    None => match tokio::task::spawn_blocking(move || crate::enode::lookup_ip(&host)).await {
+                        Ok(Ok(ips)) if !ips.is_empty() => crate::enode::node_with_resolved_ip(&dest, ips[0]),
+                        _ => None,
+                    },
+                }
+            }
+            None => match &d.resolver {
+                Some(resolver) => resolver.resolve(&dest).await,
+                None => return false,
+            },
+        };
         let mut st = self.st.lock().unwrap();
         st.last_resolved = d.clock.now();
         match resolved {
             None => {
                 delay = Duration(delay.0 * 2);
-                if delay > MAX_RESOLVE_DELAY {
-                    delay = MAX_RESOLVE_DELAY;
+                if delay > cap {
+                    delay = cap;
                 }
                 st.resolve_delay = delay;
                 crate::log::debug_v("Resolving node failed", &[("id", crate::log::LogVal::id(&dest.id())), ("newdelay", delay.go_string().into())]);

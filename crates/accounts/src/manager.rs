@@ -5,10 +5,9 @@ use crate::event::{Feed, Subscription};
 use crate::url::parse_url;
 use crate::{Account, Backend, Wallet, WalletEvent, WalletEventType};
 use quorum_common::Address;
-use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread::JoinHandle;
-use std::time::Duration;
 
 /// Go `Config`: the account manager's global configuration.
 #[derive(Clone, Debug, Default)]
@@ -29,7 +28,9 @@ pub struct Manager {
     updaters: Mutex<Vec<Arc<dyn Subscription>>>,
     state: Arc<RwLock<State>>,
     feed: Arc<Feed<WalletEvent>>,
-    quit: Mutex<Option<SyncSender<()>>>,
+    /// Keeps the notification channel open while the manager is alive; dropped by `close` so
+    /// the update loop blocks in `recv` (no polling) and wakes up immediately at shutdown.
+    updates_keepalive: Mutex<Option<SyncSender<WalletEvent>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -47,10 +48,10 @@ impl Manager {
         let subs: Vec<Arc<dyn Subscription>> = backends.iter().map(|b| b.subscribe(updates_tx.clone())).collect();
         let state = Arc::new(RwLock::new(State { wallets }));
         let feed = Arc::new(Feed::new());
-        let (quit_tx, quit_rx) = sync_channel::<()>(1);
+        let keepalive = updates_tx.clone();
         let thread = {
             let (state, feed) = (state.clone(), feed.clone());
-            std::thread::spawn(move || update_loop(state, feed, updates_rx, quit_rx))
+            std::thread::spawn(move || update_loop(state, feed, updates_rx))
         };
         Manager {
             config,
@@ -58,21 +59,21 @@ impl Manager {
             updaters: Mutex::new(subs),
             state,
             feed,
-            quit: Mutex::new(Some(quit_tx)),
+            updates_keepalive: Mutex::new(Some(keepalive)),
             thread: Mutex::new(Some(thread)),
         }
     }
 
     /// Go `Close`: terminates the account manager's internal notification processes.
     pub fn close(&self) -> Result<(), Error> {
-        if let Some(q) = self.quit.lock().unwrap().take() {
-            let _ = q.send(());
+        // Drop our own sender and all backend subscriptions so the notification channel closes
+        // and the blocked update loop returns at once (Go wakes it through the quit channel).
+        let _ = self.updates_keepalive.lock().unwrap().take();
+        for sub in self.updaters.lock().unwrap().drain(..) {
+            sub.unsubscribe();
         }
         if let Some(t) = self.thread.lock().unwrap().take() {
             let _ = t.join();
-        }
-        for sub in self.updaters.lock().unwrap().drain(..) {
-            sub.unsubscribe();
         }
         Ok(())
     }
@@ -152,26 +153,19 @@ impl Drop for Manager {
     }
 }
 
-fn update_loop(state: Arc<RwLock<State>>, feed: Arc<Feed<WalletEvent>>, updates: Receiver<WalletEvent>, quit: Receiver<()>) {
-    loop {
-        match updates.recv_timeout(Duration::from_millis(20)) {
-            Ok(event) => {
-                {
-                    let mut st = state.write().unwrap();
-                    match event.kind {
-                        WalletEventType::Arrived => merge(&mut st.wallets, vec![event.wallet.clone()]),
-                        WalletEventType::Dropped => drop_wallets(&mut st.wallets, vec![event.wallet.clone()]),
-                        WalletEventType::Opened => {}
-                    }
-                }
-                feed.send(event);
+fn update_loop(state: Arc<RwLock<State>>, feed: Arc<Feed<WalletEvent>>, updates: Receiver<WalletEvent>) {
+    // Blocks on the next event; the channel disconnects when `Manager::close` drops the
+    // keep-alive sender and the backend subscriptions (Go's quit channel).
+    while let Ok(event) = updates.recv() {
+        {
+            let mut st = state.write().unwrap();
+            match event.kind {
+                WalletEventType::Arrived => merge(&mut st.wallets, vec![event.wallet.clone()]),
+                WalletEventType::Dropped => drop_wallets(&mut st.wallets, vec![event.wallet.clone()]),
+                WalletEventType::Opened => {}
             }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => {}
         }
-        if quit.try_recv().is_ok() || matches!(quit.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)) {
-            return;
-        }
+        feed.send(event);
     }
 }
 

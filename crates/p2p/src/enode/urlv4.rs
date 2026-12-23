@@ -45,7 +45,19 @@ pub fn parse_v4(rawurl: &str) -> Result<Node, Error> {
         let id = parse_pubkey(m).map_err(|e| Error(format!("invalid public key ({e})")))?;
         return Ok(new_v4(&id, None, 0, 0));
     }
-    parse_complete(rawurl)
+    parse_complete(rawurl, false)
+}
+
+/// Node-level change (KNOWN-ISSUES.md #2): like `parse_v4`, but a DNS hostname is kept in
+/// the node record instead of being resolved once and replaced by the address of the moment
+/// (and an unresolvable name is not rejected). Used for static/trusted node lists, whose
+/// peers are re-resolved by the dial scheduler.
+pub fn parse_v4_static(rawurl: &str) -> Result<Node, Error> {
+    if let Some(m) = incomplete_node_url(rawurl) {
+        let id = parse_pubkey(m).map_err(|e| Error(format!("invalid public key ({e})")))?;
+        return Ok(new_v4(&id, None, 0, 0));
+    }
+    parse_complete(rawurl, true)
 }
 
 /// Go `enode.NewV4`: creates a node from discovery v4 node information. The record contained
@@ -56,6 +68,23 @@ pub fn new_v4(pubkey: &PublicKey, ip: Option<IpAddr>, tcp: u16, udp: u16) -> Nod
         r.set(&enr::Ip(ip));
     }
     new_v4_record(pubkey, r, tcp, udp)
+}
+
+/// A copy of a static hostname node with its hostname resolved to `ip`: the returned node
+/// keeps the hostname for the next re-resolution and also carries the IP, so async dial paths
+/// use the stored IP instead of performing blocking DNS through `Node::ip()`.
+pub(crate) fn node_with_resolved_ip(n: &Node, ip: IpAddr) -> Option<Node> {
+    let pk = n.pubkey()?;
+    let mut r = Record::new();
+    let host = n.host();
+    if !host.is_empty() {
+        r.set(&enr::Hostname(host));
+    }
+    r.set(&enr::Ip(ip));
+    if n.raft_port() != 0 {
+        r.set(&enr::RaftPort(n.raft_port()));
+    }
+    Some(new_v4_record(&pk, r, n.tcp(), n.udp()))
 }
 
 fn new_v4_record(pubkey: &PublicKey, mut r: Record, tcp: u16, udp: u16) -> Node {
@@ -90,7 +119,7 @@ fn parse_u16(s: &str) -> Option<u16> {
     s.parse::<u16>().ok()
 }
 
-fn parse_complete(rawurl: &str) -> Result<Node, Error> {
+fn parse_complete(rawurl: &str, keep_hostname: bool) -> Result<Node, Error> {
     let u = url::parse(rawurl).map_err(|e| Error(e.0))?;
     if u.scheme != "enode" {
         return Err(Error("invalid URL scheme, want \"enode\"".into()));
@@ -100,11 +129,36 @@ fn parse_complete(rawurl: &str) -> Result<Node, Error> {
         Some(u) => u,
     };
     let id = parse_pubkey(&user.to_string()).map_err(|e| Error(format!("invalid public key ({e})")))?;
-
-    // Parse the IP and ports.
     let qv = u.query();
+    let host = u.hostname();
+
+    if keep_hostname {
+        // Node-level change (KNOWN-ISSUES.md #2): keep the DNS name even if it does not
+        // resolve at start-up and even if it is not a raft URL, so the dial scheduler can
+        // resolve it again later.
+        let tcp_port = parse_u16(&u.port()).ok_or_else(|| Error("invalid port".into()))?;
+        let mut udp_port = tcp_port;
+        if !qv.get("discport").is_empty() {
+            udp_port = parse_u16(&qv.get("discport")).ok_or_else(|| Error("invalid discport in query".into()))?;
+        }
+        let mut raft_port = 0;
+        if !qv.get("raftport").is_empty() {
+            raft_port = parse_u16(&qv.get("raftport")).ok_or_else(|| Error("invalid raftport in query".into()))?;
+        }
+        if host.is_empty() {
+            if raft_port != 0 {
+                return Err(Error("empty hostname in raft url".into()));
+            }
+            // Go's parse path resolves the host, which fails for an empty name with this
+            // error; return it directly instead of relying on lookup_ip("") failing.
+            return Err(Error(format!("lookup {host}: no such host")));
+        }
+        return Ok(new_v4_hostname(&id, &host, tcp_port, udp_port, raft_port));
+    }
+
+    // Go parity: resolve the host once at parse time and keep the resulting IP.
     let mut ip: Option<IpAddr> = None;
-    match super::node::lookup_ip(&u.hostname()) {
+    match super::node::lookup_ip(&host) {
         Err(e) => {
             if qv.get("raftport").is_empty() {
                 return Err(e);
@@ -127,10 +181,10 @@ fn parse_complete(rawurl: &str) -> Result<Node, Error> {
     // Quorum: raft port.
     if !qv.get("raftport").is_empty() {
         let raft_port = parse_u16(&qv.get("raftport")).ok_or_else(|| Error("invalid raftport in query".into()))?;
-        if u.hostname().is_empty() {
+        if host.is_empty() {
             return Err(Error("empty hostname in raft url".into()));
         }
-        return Ok(new_v4_hostname(&id, &u.hostname(), tcp_port, udp_port, raft_port));
+        return Ok(new_v4_hostname(&id, &host, tcp_port, udp_port, raft_port));
     }
     Ok(new_v4(&id, ip, tcp_port, udp_port))
 }
@@ -244,7 +298,7 @@ pub fn parse_persistent_nodes(path: &std::path::Path) -> Vec<Node> {
         if url.is_empty() {
             continue;
         }
-        match Node::parse(super::valid_schemes(), &url) {
+        match Node::parse_static(&url) {
             Ok(n) => nodes.push(n),
             Err(e) => crate::log::error_v(&format!("Node URL {url}: {e}\n"), &[]),
         }

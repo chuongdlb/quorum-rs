@@ -150,6 +150,14 @@ fn node_parse_url_with_hostname_for_quorum() {
     if let Err(e) = parse_v4(url) {
         assert!(e.to_string().contains("no such host"), "{e}");
     }
+    // Static node lists keep the hostname instead (KNOWN-ISSUES #2).
+    let n = parse_v4_static(url).expect("unresolvable hostname in a static list must parse");
+    assert_eq!(n.host(), "localhost1");
+    assert_eq!(n.raft_port(), 50401);
+    // Empty hostname without a raft port is still rejected with a lookup error, not a panic.
+    let empty = format!("enode://ac6b1096ca56b9f6d004b779ae3728bf83f8e22453404cc3cef16a3d9b96608bc67c4b30db88e0a5a6c6390213f7acbe1153ff6d23ce57380104288ae19373ef@:3");
+    let err = parse_v4_static(&empty).expect_err("empty hostname must be rejected");
+    assert!(err.to_string().contains("no such host"), "{err}");
 }
 
 #[test]

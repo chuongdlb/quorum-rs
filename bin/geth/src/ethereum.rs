@@ -496,6 +496,11 @@ impl Ethereum {
             // be (re)generated is built in the background; waiting for it would keep the node (RPC, p2p,
             // sealing) down for as long as the generation takes
             snapshot_wait: false,
+            // Deliberate difference from Go (KNOWN-ISSUES.md issue 1): persist the head state on
+            // canonical import so a node that only follows the chain from peers (non-validator)
+            // loads its persisted head after a restart instead of rewinding and re-importing the
+            // chain. Go leaves the head state in memory until a periodic flush or a clean stop.
+            persist_head_state: true,
             ..CacheConfig::default()
         };
         let qcfg = QuorumChainConfig::new(config.multitenancy, config.revert_reason, config.privacy_marker, config.private_trie_cache);

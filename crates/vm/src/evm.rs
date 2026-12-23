@@ -122,6 +122,8 @@ pub struct Evm {
     // Quorum additions:
     public_state: StateHandle,
     private_state: StateHandle,
+    /// `public_state`, `private_state` and `state_db` are the same object (no private state).
+    dual_state_unified: bool,
     states: Vec<StateHandle>,
     current_state_depth: usize,
 
@@ -173,6 +175,9 @@ impl Evm {
         let mut vm_config = vm_config;
         let custom_jump_table = vm_config.jump_table.as_ref().map_or(false, |jt| jt[crate::opcodes::OpCode::STOP.0 as usize].is_some());
         let jump_table = crate::interpreter::select_jump_table(&chain_rules, &mut vm_config);
+        // Without private state (non-privacy operation, and all test/evm runs) both handles are
+        // the same object: dual-state selection is then just that object, no per-op lookup.
+        let dual_state_unified = Rc::ptr_eq(&statedb, &private_state);
         let mut evm = Evm {
             context: block_ctx,
             tx_context: tx_ctx,
@@ -185,6 +190,7 @@ impl Evm {
             call_gas_temp: 0,
             public_state: statedb,
             private_state: Rc::clone(&private_state),
+            dual_state_unified,
             states: Vec::with_capacity(8),
             current_state_depth: 0,
             quorum_read_only: false,
@@ -211,6 +217,14 @@ impl Evm {
     pub fn reset(&mut self, tx_ctx: TxContext, statedb: StateHandle, _private_state_db: StateHandle) {
         self.tx_context = tx_ctx;
         self.state_db = statedb;
+        self.refresh_dual_state_unified();
+    }
+
+    /// Recompute the dual-state fast-path flag after `state_db` changed. The fast path is
+    /// only valid while the current state is also both the public and private state object.
+    #[inline]
+    fn refresh_dual_state_unified(&mut self) {
+        self.dual_state_unified = Rc::ptr_eq(&self.state_db, &self.private_state) && Rc::ptr_eq(&self.state_db, &self.public_state);
     }
 
     /// Cancel cancels any running EVM operation. This may be called concurrently (through
@@ -782,17 +796,26 @@ impl Evm {
 
     /// Quorum functions for dual state: picks the private state if the account exists there,
     /// else the public state if it exists there, else the current state.
-    pub fn get_dual_state(&self, addr: &Address) -> StateHandle {
+    #[inline]
+    pub fn get_dual_state_ref(&self, addr: &Address) -> &StateHandle {
         // priv: (a) -> (b)  (private)
         // pub:   a  -> [b]  (private -> public)
         // priv: (a) ->  b   (public)
-        if self.private_state.exist(addr) {
-            Rc::clone(&self.private_state)
-        } else if self.public_state.exist(addr) {
-            Rc::clone(&self.public_state)
-        } else {
-            Rc::clone(&self.state_db)
+        if self.dual_state_unified {
+            return &self.state_db;
         }
+        if self.private_state.exist(addr) {
+            &self.private_state
+        } else if self.public_state.exist(addr) {
+            &self.public_state
+        } else {
+            &self.state_db
+        }
+    }
+
+    #[inline]
+    pub fn get_dual_state(&self, addr: &Address) -> StateHandle {
+        Rc::clone(self.get_dual_state_ref(addr))
     }
 
     pub fn public_state(&self) -> &StateHandle {
@@ -841,6 +864,7 @@ impl Evm {
         self.current_state_depth += 1;
 
         self.state_db = statedb;
+        self.refresh_dual_state_unified();
     }
 
     pub fn pop(&mut self) {
@@ -849,6 +873,7 @@ impl Evm {
             self.quorum_read_only = false;
         }
         self.state_db = Rc::clone(&self.states[self.current_state_depth - 1]);
+        self.refresh_dual_state_unified();
     }
 
     /// We only need to revert the current state because when we call from private

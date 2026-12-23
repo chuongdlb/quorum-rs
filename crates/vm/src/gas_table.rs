@@ -83,7 +83,7 @@ pub fn gas_return_data_copy(_evm: &mut Evm, scope: &mut ScopeContext<'_>, memory
 
 pub fn gas_sstore(evm: &mut Evm, scope: &mut ScopeContext<'_>, _memory_size: u64) -> GasResult {
     let contract_addr = scope.contract.address();
-    let db = evm.get_dual_state(&contract_addr);
+    let db = evm.get_dual_state_ref(&contract_addr);
     let (y, x) = (*scope.stack.back(1), *scope.stack.back(0));
     let current = db.get_state(&contract_addr, &to_hash(&x));
     // The legacy gas metering only takes into consideration the current state
@@ -331,10 +331,10 @@ pub fn gas_call(evm: &mut Evm, scope: &mut ScopeContext<'_>, memory_size: u64) -
     let transfers_value = !scope.stack.back(2).is_zero();
     let address = to_address(scope.stack.back(1));
     if evm.chain_rules.is_eip158 {
-        if transfers_value && evm.get_dual_state(&address).empty(&address) {
+        if transfers_value && evm.get_dual_state_ref(&address).empty(&address) {
             gas += CALL_NEW_ACCOUNT_GAS;
         }
-    } else if !evm.get_dual_state(&address).exist(&address) {
+    } else if !evm.get_dual_state_ref(&address).exist(&address) {
         gas += CALL_NEW_ACCOUNT_GAS;
     }
     if transfers_value {

@@ -269,13 +269,38 @@ pub fn sign(digest: &[u8], key: &PrivateKey) -> Result<[u8; 65], Error> {
 }
 
 /// Infallible variant of [`sign`] for a typed 32-byte hash.
+///
+/// Uses libsecp256k1 directly with a process-wide signing context: the high-level wrapper
+/// re-randomizes its thread-local signing context after every signature (a full gen-table blind
+/// scalar multiplication), which is pure overhead for a deterministic RFC6979 signature.
 pub fn sign_hash(digest: &Hash, key: &PrivateKey) -> [u8; 65] {
-    let sig = RecoverableSignature::sign_ecdsa_recoverable(Message::from_digest(digest.0), &key.0);
-    let (rec, compact) = sig.serialize_compact();
-    let mut out = [0u8; 65];
-    out[..64].copy_from_slice(&compact);
-    out[64] = u8::from(rec);
-    out
+    use std::sync::OnceLock;
+    static SIGN_CTX: OnceLock<secp256k1::Secp256k1<secp256k1::All>> = OnceLock::new();
+    let ctx = SIGN_CTX.get_or_init(secp256k1::Secp256k1::new).ctx().as_ptr();
+    let sk = key.to_bytes();
+    unsafe {
+        let mut rsig = secp256k1::ffi::recovery::RecoverableSignature::new();
+        let res = secp256k1::ffi::recovery::secp256k1_ecdsa_sign_recoverable(
+            ctx,
+            &mut rsig,
+            digest.0.as_ptr(),
+            sk.as_ptr(),
+            secp256k1::ffi::secp256k1_nonce_function_rfc6979,
+            std::ptr::null(),
+        );
+        assert_eq!(res, 1, "secp256k1 signing failed");
+        let mut out = [0u8; 65];
+        let mut recid: i32 = 0;
+        let sres = secp256k1::ffi::recovery::secp256k1_ecdsa_recoverable_signature_serialize_compact(
+            ctx,
+            out.as_mut_ptr(),
+            &mut recid,
+            &rsig,
+        );
+        assert_eq!(sres, 1, "secp256k1 signature serialization failed");
+        out[64] = recid as u8;
+        out
+    }
 }
 
 /// Go `Ecrecover`: 65-byte uncompressed public key of the signer.

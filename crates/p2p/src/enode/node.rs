@@ -72,6 +72,16 @@ impl Node {
         Node::parse(super::valid_schemes(), rawurl).unwrap_or_else(|e| panic!("invalid node: {e}"))
     }
 
+    /// Node-level change (KNOWN-ISSUES.md #2): parses a node designator for a static/trusted
+    /// node list, keeping a DNS hostname in the record instead of resolving it once. ENR
+    /// input is parsed as in `parse`.
+    pub fn parse_static(input: &str) -> Result<Node, Error> {
+        if input.starts_with("enode://") {
+            return super::parse_v4_static(input);
+        }
+        Node::parse(super::valid_schemes(), input)
+    }
+
     /// Go `enode.Parse`: parses a node designator (`enode://` URL or `enr:` text).
     pub fn parse(valid_schemes: &dyn IdentityScheme, input: &str) -> Result<Node, Error> {
         if input.starts_with("enode://") {
@@ -105,15 +115,19 @@ impl Node {
         self.0.r.load(k)
     }
 
-    /// Go `IP`: the IP address of the node. With a hostname entry the name is resolved first
-    /// and the record's IP is the fallback.
+    /// Go `IP`: the IP address of the node. A resolved record IP is returned directly; a
+    /// hostname entry is only resolved when the record has no IP yet (so an already resolved
+    /// static node does not perform blocking DNS on every `ip()` call).
     pub fn ip(&self) -> Option<IpAddr> {
+        if let Some(ip) = self.load_ip() {
+            return Some(ip);
+        }
         let host = self.host();
         if host.is_empty() {
-            return self.load_ip();
+            return None;
         }
         match lookup_ip(&host) {
-            Err(_) => self.load_ip(),
+            Err(_) => None,
             Ok(ips) => {
                 let ip = ips[0];
                 Some(match to4(&ip) {
@@ -122,6 +136,12 @@ impl Node {
                 })
             }
         }
+    }
+
+    /// The IP stored in the record, without resolving a hostname entry: the non-blocking
+    /// accessor for async paths (the dial scheduler resolves hostnames via its own resolver).
+    pub(crate) fn stored_ip(&self) -> Option<IpAddr> {
+        self.load_ip()
     }
 
     fn load_ip(&self) -> Option<IpAddr> {

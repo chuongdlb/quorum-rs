@@ -188,6 +188,15 @@ impl GlogHandler {
 }
 
 impl Handler for GlogHandler {
+    fn enabled(&self, lvl: Lvl) -> bool {
+        // A configured vmodule/backtrace may raise a call site's level; only claim a level is
+        // filtered when neither is active.
+        if self.override_.load(Ordering::SeqCst) != 0 || self.backtrace.load(Ordering::SeqCst) != 0 {
+            return true;
+        }
+        self.level.load(Ordering::SeqCst) >= lvl as u32
+    }
+
     fn log(&self, r: &mut Record) -> Result<(), HandlerError> {
         // If backtracing is requested, check whether this is the callsite
         if self.backtrace.load(Ordering::SeqCst) > 0 {

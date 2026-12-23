@@ -183,7 +183,11 @@ impl StateDb {
     /// Exist reports whether the given account address exists in the state. Notably this also
     /// returns true for suicided accounts.
     pub fn exist(&self, addr: &Address) -> bool {
-        self.inner.borrow_mut().load(addr)
+        let mut s = self.inner.borrow_mut();
+        if let Some(o) = s.state_objects.get(addr) {
+            return !o.deleted;
+        }
+        s.load(addr)
     }
 
     /// Empty returns whether the state object is either non-existent or empty according to
@@ -319,13 +323,15 @@ impl StateDb {
     /// GetState retrieves a value from the given account's storage trie.
     pub fn get_state(&self, addr: &Address, hash: &Hash) -> Hash {
         let mut s = self.inner.borrow_mut();
-        if s.load(addr) {
-            let db = s.db.clone();
-            let Inner { state_objects, snap, .. } = &mut *s;
-            state_objects.get_mut(addr).unwrap().get_state(&db, snap, hash)
-        } else {
-            Hash::ZERO
+        if !s.state_objects.contains_key(addr) && !s.load(addr) {
+            return Hash::ZERO;
         }
+        let Inner { db, state_objects, snap, .. } = &mut *s;
+        let obj = state_objects.get_mut(addr).unwrap();
+        if obj.deleted {
+            return Hash::ZERO;
+        }
+        obj.get_state(db, snap, hash)
     }
 
     /// GetProof returns the Merkle proof for a given account.
@@ -359,13 +365,15 @@ impl StateDb {
     /// GetCommittedState retrieves a value from the given account's committed storage trie.
     pub fn get_committed_state(&self, addr: &Address, hash: &Hash) -> Hash {
         let mut s = self.inner.borrow_mut();
-        if s.load(addr) {
-            let db = s.db.clone();
-            let Inner { state_objects, snap, .. } = &mut *s;
-            state_objects.get_mut(addr).unwrap().get_committed_state(&db, snap, hash)
-        } else {
-            Hash::ZERO
+        if !s.state_objects.contains_key(addr) && !s.load(addr) {
+            return Hash::ZERO;
         }
+        let Inner { db, state_objects, snap, .. } = &mut *s;
+        let obj = state_objects.get_mut(addr).unwrap();
+        if obj.deleted {
+            return Hash::ZERO;
+        }
+        obj.get_committed_state(db, snap, hash)
     }
 
     /// StorageTrie returns the storage trie of an account. The return value is a copy and is
@@ -454,10 +462,11 @@ impl StateDb {
 
     pub fn set_state(&self, addr: &Address, key: &Hash, value: &Hash) {
         let mut s = self.inner.borrow_mut();
-        s.get_or_new(addr);
-        let db = s.db.clone();
-        let Inner { state_objects, journal, snap, .. } = &mut *s;
-        state_objects.get_mut(addr).unwrap().set_state(&db, snap, journal, *key, *value);
+        if s.state_objects.get(addr).map_or(true, |o| o.deleted) {
+            s.get_or_new(addr);
+        }
+        let Inner { db, state_objects, journal, snap, .. } = &mut *s;
+        state_objects.get_mut(addr).unwrap().set_state(db, snap, journal, *key, *value);
     }
 
     /// SetStorage replaces the entire storage for the specified account with given storage.

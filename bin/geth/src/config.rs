@@ -867,22 +867,28 @@ fn apply_p2p_table(file: &str, text: &str, section: &str, p: &toml::value::Table
     if let Some(v) = table_get(p, "NoDial").and_then(|v| v.as_bool()) {
         q.no_dial = v;
     }
-    let nodes = |key: &str, v: &toml::Value| -> Result<Vec<quorum_p2p::enode::Node>, String> {
-        as_str_list(v).iter().map(|u| quorum_p2p::enode::Node::parse(quorum_p2p::enode::valid_schemes(), u).map_err(|e| format!("{file}: {key}: {e}"))).collect()
+    let nodes = |key: &str, v: &toml::Value, static_: bool| -> Result<Vec<quorum_p2p::enode::Node>, String> {
+        as_str_list(v)
+            .iter()
+            .map(|u| {
+                let r = if static_ { quorum_p2p::enode::Node::parse_static(u) } else { quorum_p2p::enode::Node::parse(quorum_p2p::enode::valid_schemes(), u) };
+                r.map_err(|e| format!("{file}: {key}: {e}"))
+            })
+            .collect()
     };
     if let Some(v) = table_get(p, "BootstrapNodes") {
-        q.bootstrap_nodes = nodes("BootstrapNodes", v)?;
+        q.bootstrap_nodes = nodes("BootstrapNodes", v, false)?;
         *set_bootstrap = true;
     }
     if let Some(v) = table_get(p, "BootstrapNodesV5") {
-        q.bootstrap_nodes_v5 = nodes("BootstrapNodesV5", v)?;
+        q.bootstrap_nodes_v5 = nodes("BootstrapNodesV5", v, false)?;
         *set_bootstrap_v5 = true;
     }
     if let Some(v) = table_get(p, "StaticNodes") {
-        q.static_nodes = nodes("StaticNodes", v)?;
+        q.static_nodes = nodes("StaticNodes", v, true)?;
     }
     if let Some(v) = table_get(p, "TrustedNodes") {
-        q.trusted_nodes = nodes("TrustedNodes", v)?;
+        q.trusted_nodes = nodes("TrustedNodes", v, true)?;
     }
     if let Some(v) = table_get(p, "DialRatio").and_then(as_u64) {
         q.dial_ratio = v as usize;

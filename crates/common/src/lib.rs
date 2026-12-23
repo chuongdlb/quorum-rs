@@ -25,6 +25,8 @@ pub mod heap;
 pub mod mclock;
 pub mod prque;
 pub mod math;
+#[cfg(all(target_arch = "x86_64", feature = "asm-keccak"))]
+mod keccak_avx2;
 mod types;
 mod types_ext;
 
@@ -39,8 +41,27 @@ pub use types_ext::{
 };
 
 /// Keccak-256 of the concatenation of `parts` is `keccak256_concat`; this hashes one slice.
+///
+/// On the assembly backend this is the one-shot `digest`, which specializes the common
+/// 20/32/64-byte inputs (state/trie keys and hashes) and avoids the streaming buffer setup.
+#[cfg(all(feature = "asm-keccak", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[inline]
 pub fn keccak256(data: &[u8]) -> Hash {
-    keccak256_concat(&[data])
+    // Runtime dispatch: the AVX2 permutation is about 2x faster than the portable assembly
+    // kernel on x86_64 CPUs that have AVX2, without requiring a `target-cpu=native` build.
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 is available on this CPU (checked immediately above).
+        return Hash(unsafe { keccak_avx2::keccak256(data) });
+    }
+    use keccak_asm::Digest;
+    Hash(keccak_asm::Keccak256::digest(data).into())
+}
+
+#[cfg(not(all(feature = "asm-keccak", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+#[inline]
+pub fn keccak256(data: &[u8]) -> Hash {
+    keccak256_concat_portable(&[data])
 }
 
 /// Keccak-256 over several slices, as Go `crypto.Keccak256(data...)`.
@@ -49,8 +70,12 @@ pub fn keccak256(data: &[u8]) -> Hash {
 /// assembly kernels of `keccak-asm`; elsewhere in portable Rust (`tiny-keccak`). The digests
 /// are identical (`tests::keccak_backends_agree`).
 #[cfg(all(feature = "asm-keccak", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[inline]
 pub fn keccak256_concat(parts: &[&[u8]]) -> Hash {
     use keccak_asm::Digest;
+    if parts.len() == 1 {
+        return keccak256(parts[0]);
+    }
     let mut k = keccak_asm::Keccak256::new();
     for p in parts {
         k.update(p);
@@ -107,6 +132,26 @@ mod tests {
             assert_eq!(keccak256_concat(&[&data[..cut], &[], &data[cut..]]), keccak256_concat_portable(&[&data]), "len {len} cut {cut}");
         }
         assert_eq!(keccak256(&[]), EMPTY_CODE_HASH);
+    }
+
+    #[cfg(all(target_arch = "x86_64", feature = "asm-keccak"))]
+    #[test]
+    fn keccak_avx2_backend_agrees_when_available() {
+        if !std::arch::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let mut s = 3u64;
+        for len in [0, 1, 7, 8, 19, 20, 31, 32, 33, 63, 64, 65, 135, 136, 137, 271, 272, 273, 1000] {
+            let data: Vec<u8> = (0..len)
+                .map(|_| {
+                    s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    (s >> 33) as u8
+                })
+                .collect();
+            // SAFETY: AVX2 support checked above.
+            let h = Hash(unsafe { keccak_avx2::keccak256(&data) });
+            assert_eq!(h, keccak256_concat_portable(&[&data]), "len {len}");
+        }
     }
 
     #[test]
