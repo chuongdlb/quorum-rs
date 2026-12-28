@@ -77,6 +77,22 @@ const MAP_TIMEOUT: Duration = Duration(10 * 60 * 1_000_000_000);
 /// Go `nat.Map`: adds a port mapping on m and keeps it alive until `c` is closed (its sender
 /// dropped or a message sent). This function is typically invoked in its own thread.
 pub fn map(m: &dyn Interface, c: Receiver<()>, protocol: &str, extport: u16, intport: u16, name: &str) {
+    map_with_ready(m, c, protocol, extport, intport, name, None)
+}
+
+/// Like `map`, but when `ready` is given it is notified once the first mapping attempt has
+/// been made and its log line written. Go's `nat.Map` is a goroutine, so a caller that needs
+/// the mapping log to precede later start-up logs for a non-blocking interface (`extip:`)
+/// can wait on the notification instead of racing a newly spawned thread.
+pub fn map_with_ready(
+    m: &dyn Interface,
+    c: Receiver<()>,
+    protocol: &str,
+    extport: u16,
+    intport: u16,
+    name: &str,
+    ready: Option<std::sync::mpsc::Sender<()>>,
+) {
     let ctx: [(&str, crate::log::LogVal); 4] = [
         ("proto", protocol.into()),
         ("extport", crate::log::LogVal::int(extport as i64)),
@@ -91,6 +107,9 @@ pub fn map(m: &dyn Interface, c: Receiver<()>, protocol: &str, extport: u16, int
             crate::log::debug_v("Couldn't add port mapping", &c2)
         }
         Ok(()) => crate::log::info_v("Mapped network port", &ctx),
+    }
+    if let Some(ready) = ready {
+        let _ = ready.send(());
     }
     loop {
         match c.recv_timeout(refresh) {

@@ -420,11 +420,6 @@ fn register_handler_unsuccessful() {
     node.close().unwrap();
 }
 
-fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
-}
-
 #[test]
 fn websocket_http_on_same_port_websocket_request() {
     let node = start_http(0, 0);

@@ -224,6 +224,12 @@ impl RNode {
         if cur.number_u64() == before {
             return;
         }
+        // Refresh the snapshot cache for the new head before announcing it: the first call
+        // applies the new header on top of the cached snapshot, the second hits the cache
+        // and applies the validator-contract transition at this block, so the consensus
+        // core and every miner see the same validator set for the next block.
+        let _ = self.backend.snapshot(&*self.chain, cur.number_u64(), cur.hash(), &[]);
+        let _ = self.backend.snapshot(&*self.chain, cur.number_u64(), cur.hash(), &[]);
         let _ = self.backend.new_chain_head();
         let author = self.backend.author(&cur.header()).unwrap_or_default();
         let qbft = self.backend.is_qbft_consensus_at(&cur.number());
@@ -504,7 +510,7 @@ impl Net {
                                 if let Some(blob) = node_block_rlp(&hub, best, hs[i] + 1) {
                                     node_insert(&hub, i, &blob);
                                 }
-                                behind_since[i] = Some((hs[i], Instant::now() - Duration::from_millis(1800)));
+                                behind_since[i] = Some((hs[i] + 1, Instant::now() - Duration::from_millis(1800)));
                             }
                         }
                         _ => behind_since[i] = Some((hs[i], Instant::now())),
@@ -813,6 +819,9 @@ fn net_contract_validators_mixed() {
         net.start_sync(&[4]);
         net.wait_height(5, Duration::from_secs(90));
         net.observers.clear();
+        // The fifth node is a validator from the transition at block 5 on: let it finish
+        // catching up to that block before the chain advances, so it can take its turns.
+        net.wait_height(5, Duration::from_secs(90));
         net.wait_height(16, Duration::from_secs(300));
         let authors = net.check_agreement(16, true);
         for (node, who) in [(0usize, "Go"), (1, "Rust")] {

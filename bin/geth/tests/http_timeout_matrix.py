@@ -10,12 +10,15 @@ ends the connection and what it sent back. Needs a free port 18560.
 Usage: http_timeout_matrix.py   env GO_GETH, RUST_GETH, GEN (genesis)
 """
 import json, os, shutil, socket, subprocess, sys, tempfile, time, base64, struct
+sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "acceptance", "bench", "lib")))
+from common import free_port
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GO = os.environ.get("GO_GETH", "/Users/henry/source/quorum-rs-toolchain/gobin/geth")
 RS = os.environ.get("RUST_GETH", os.path.join(HERE, "../../../target-chain/debug/geth"))
 GEN = os.environ.get("GEN", "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/interop-inputs/genesis-clique1-w4.json")
-PORT = 18560
+PORT = free_port()
+WS_PORT = free_port()
 ENV = dict(os.environ, PRIVATE_CONFIG="ignore")
 CFG = "[Node.HTTPTimeouts]\nReadTimeout = 2000000000\nWriteTimeout = 4000000000\nIdleTimeout = 3000000000\n"
 SPIN = {"jsonrpc": "2.0", "id": 1, "method": "eth_call", "params": [{"to": "0x00000000000000000000000000000000000000aa"}, "latest"]}
@@ -57,7 +60,7 @@ def start(binary, d, cfg):
     gf = os.path.join(d, "genesis.json")
     json.dump(g, open(gf, "w"))
     subprocess.run([binary, "--datadir", d, "init", gf], capture_output=True, env=ENV, stdin=subprocess.DEVNULL)
-    p = subprocess.Popen([binary, "--config", cf, "--datadir", d, "--http", "--http.addr", "127.0.0.1", "--http.port", str(PORT), "--http.api", "eth,net,web3", "--ws", "--ws.addr", "127.0.0.1", "--ws.port", str(PORT + 1), "--ws.api", "eth,net",
+    p = subprocess.Popen([binary, "--config", cf, "--datadir", d, "--http", "--http.addr", "127.0.0.1", "--http.port", str(PORT), "--http.api", "eth,net,web3", "--ws", "--ws.addr", "127.0.0.1", "--ws.port", str(WS_PORT), "--ws.api", "eth,net",
                           "--nodiscover", "--port", "0", "--maxpeers", "0", "--rpc.gascap", "0", "--vm.calltimeout", "6"], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     for _ in range(100):
         try:
@@ -105,7 +108,7 @@ def scenarios():
     out["S4 idle keep-alive"] = (t, status(first) + " then " + status(data), len(data), how)
     s.close()
     # S5: websocket
-    s = socket.create_connection(("127.0.0.1", PORT + 1))
+    s = socket.create_connection(("127.0.0.1", WS_PORT))
     key = base64.b64encode(os.urandom(16)).decode()
     s.sendall(f"GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nOrigin: http://localhost\r\n\r\n".encode())
     s.settimeout(3)

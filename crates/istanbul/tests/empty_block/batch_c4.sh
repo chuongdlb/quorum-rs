@@ -3,7 +3,8 @@
 # split over three containers: `batch_c4.sh A|B|C` (A: g1 r1 g2 r2, B: g3 r3 g4 r4, C: g5 r5 g6 r6).
 # load1 is printed per run (and stored in the result): discard runs above ~12.
 cd "$(dirname "$0")"
-EBW=${EB_WORK:-/work}
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 # the host's load1 (the container's own /proc/loadavg does not show other processes of the host) is sampled every 15 s
 # by a host-side loop into /bins/hostload.log ("epoch load1"); a run starts only when the last minute averages below 10,
 # and its max and mean over the run are stored in $EBW/<tag>.load (runs with max above 12 are discarded afterwards)

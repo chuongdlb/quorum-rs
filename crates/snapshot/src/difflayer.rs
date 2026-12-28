@@ -247,6 +247,11 @@ impl DiffLayer {
         // maps in all the layers below
         let origin = {
             let g = self.inner.read().unwrap();
+            // A stale layer must never serve data, even when the bloom filter misses
+            // and the query would otherwise be answered by the origin disk layer.
+            if self.stale() {
+                return Err(Error::SnapshotStale);
+            }
             let hit = g.diffed.contains_hash(account_bloom(hash)) || g.diffed.contains_hash(destruct_bloom(hash));
             if hit {
                 None
@@ -305,6 +310,11 @@ impl DiffLayer {
         // maps in all the layers below
         let origin = {
             let g = self.inner.read().unwrap();
+            // A stale layer must never serve data, even when the bloom filter misses
+            // and the query would otherwise be answered by the origin disk layer.
+            if self.stale() {
+                return Err(Error::SnapshotStale);
+            }
             let hit = g.diffed.contains_hash(storage_bloom(account_hash, storage_hash))
                 || g.diffed.contains_hash(destruct_bloom(account_hash));
             if hit {

@@ -26,9 +26,12 @@ binary, are the positive controls.
 | `tools/headertool/main.go` | Go code that checks each header hash rebuilt from the RPC JSON and recovers the sealer (clique, ibft, qbft) or the raft id |
 | `mutants/addgas/` | broken-peer mutant: Go geth with ADD costing 4 gas, built with `-overlay` (`build.sh`) |
 
-The Go helpers are built with `go build -overlay` into `scratch/auditor/gobin-extra/`. The Go
-repository is never modified. Inputs are taken from `$INTEROP_INPUTS` (default
-`scratch/auditor/interop-inputs`).
+The Go helpers are built into a writable scratch (`$ACCEPTANCE_SCRATCH`, default
+`$TMPDIR/quorum-rs-acceptance`; never into the read-only toolchain). If the header checker
+(`gobin-extra/headertool`) is missing, it is built from `tools/headertool` (or `tools/headertool/build.sh`)
+and may be overridden with `$INTEROP_HEADERTOOL`. The Go repository is never modified. Inputs are
+taken from `$INTEROP_INPUTS` (default: the writable scratch if present, else the toolchain's
+`scratch/auditor/interop-inputs`). Read-only inputs and Go binaries are never written.
 
 ## Rows
 

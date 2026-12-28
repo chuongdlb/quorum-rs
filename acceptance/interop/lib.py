@@ -17,10 +17,12 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ACCEPTANCE = os.path.dirname(HERE)
-SCRATCH = os.environ.get("ACCEPTANCE_SCRATCH", "/Users/henry/source/quorum-rs-toolchain/scratch/auditor")
-INPUTS = os.environ.get("INTEROP_INPUTS", os.path.join(SCRATCH, "interop-inputs"))
+sys.path.insert(0, os.path.join(ACCEPTANCE, "bench", "lib"))
+from common import (SCRATCH, TOOLCHAIN, TOOLCHAIN_SCRATCH, free_port, input_dir)  # noqa: E402
+
+INPUTS = input_dir("interop-inputs", "INTEROP_INPUTS")
 HEADERTOOL = os.environ.get("INTEROP_HEADERTOOL", os.path.join(SCRATCH, "gobin-extra", "headertool"))
-GO_GETH = os.environ.get("GO_GETH", "/Users/henry/source/quorum-rs-toolchain/gobin/geth")
+GO_GETH = os.environ.get("GO_GETH", os.path.join(TOOLCHAIN, "gobin", "geth"))
 NETWORK_ID = 2026
 SCRUB = ("GOGC", "GOMEMLIMIT", "GODEBUG", "GOMAXPROCS", "GOTRACEBACK", "GOFLAGS", "RUST_LOG",
          "RUST_BACKTRACE", "MALLOC_CONF", "_RJEM_MALLOC_CONF", "ETHEREUM_SOCKET")
@@ -36,20 +38,8 @@ def digest(o):
     return hashlib.sha256(canon(o).encode()).hexdigest()
 
 
-def free_port():
-    # INTEROP_PORTS=LO-HI: pick from that range (the machine's rule for this audit: 42000-52000)
-    rng = os.environ.get("INTEROP_PORTS")
-    for _ in range(200 if rng else 1):
-        s = socket.socket()
-        try:
-            s.bind(("127.0.0.1", random.randint(*map(int, rng.split("-"))) if rng else 0))
-        except OSError:
-            s.close()
-            continue
-        p = s.getsockname()[1]
-        s.close()
-        return p
-    raise RuntimeError("no free port in INTEROP_PORTS")
+# free_port comes from bench/lib/common.py: a non-ephemeral range with cross-process leases so
+# parallel interop/compat tests do not collide on ports.
 
 
 def log(*a):
@@ -419,14 +409,42 @@ def compare_heights(views):
     return None, {"heights_compared": upto + 1}
 
 
+def ensure_headertool():
+    """Return the header checker binary, building it from acceptance/interop/tools/headertool into
+    the writable scratch (or $INTEROP_HEADERTOOL) when it is missing. The Go build cache also
+    lives in the writable scratch; the toolchain is only read."""
+    global HEADERTOOL
+    if os.path.exists(HEADERTOOL):
+        return HEADERTOOL
+    src = os.path.join(HERE, "tools", "headertool")
+    os.makedirs(os.path.dirname(HEADERTOOL), exist_ok=True)
+    go_root = os.environ.get("QUORUM_GO_ROOT", os.path.join(TOOLCHAIN, "go1.20", "go"))
+    go = os.environ.get("QUORUM_GO", os.path.join(go_root, "bin", "go"))
+    env = dict(os.environ)
+    env["PATH"] = go_root + "/bin:" + env.get("PATH", "")
+    env["GOROOT"] = go_root
+    env.setdefault("GOPATH", os.path.join(TOOLCHAIN, "gopath"))
+    env.setdefault("GOCACHE", os.path.join(SCRATCH, "gocache"))
+    env["GOFLAGS"] = "-mod=readonly"
+    env["GOPROXY"] = "off"
+    tmp = HEADERTOOL + f".build-{os.getpid()}"
+    log("building headertool from", src, "->", HEADERTOOL)
+    p = subprocess.run([go, "build", "-o", tmp, "."], cwd=src, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if p.returncode != 0:
+        raise HarnessFail("building headertool failed: " + p.stderr.decode(errors="replace")[-1000:])
+    os.replace(tmp, HEADERTOOL)
+    return HEADERTOOL
+
+
 def headertool(engine, raw_headers, workdir):
     """Independent check with the Go oracle's code: hash of every header rebuilt from its JSON
     fields, and the sealer recovered from the seal."""
+    binpath = ensure_headertool()
     inp = os.path.join(workdir, f"headers-{engine}.jsonl")
     with open(inp, "w") as f:
         for b in raw_headers:
             f.write(json.dumps(b) + "\n")
-    p = subprocess.run([HEADERTOOL, engine], stdin=open(inp), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
+    p = subprocess.run([binpath, engine], stdin=open(inp), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
     if p.returncode != 0:
         raise HarnessFail("headertool failed: " + p.stderr.decode()[-500:])
     rows = []

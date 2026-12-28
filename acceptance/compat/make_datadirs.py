@@ -18,7 +18,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import (ARCHIVES, GEN, GO, GO_RAFTLO, PASSWORD, PTM, PTM_KEYS, GethProc, RPC, archive, extract,  # noqa: E402
+from lib import (ARCHIVES, WORK, GEN, GO, GO_RAFTLO, PASSWORD, PTM, PTM_KEYS, GethProc, RPC, archive, extract,  # noqa: E402
                  free_port, keys, psi_path_for_key, run)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -371,7 +371,7 @@ def invariants(did, spec, geth, archive_path, workdir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")
-    ap.add_argument("--workdir", default=os.path.join(ARCHIVES, "build"))
+    ap.add_argument("--workdir", default=os.path.join(WORK, "build"))
     a = ap.parse_args()
     ids = [x for x in a.only.split(",") if x] or list(SPECS)
     os.makedirs(os.path.join(HERE, "specs"), exist_ok=True)

@@ -2,7 +2,8 @@
 # production shape: blockperiodseconds 10, emptyblockperiodseconds 60, Go's default request timeout (10 s, genesis does not set it),
 # --istanbul.blockperiod 5 on every start line, 4 validators + follower; validator 3 stopped, no transactions.
 cd "$(dirname "$0")"
-EBW=/Users/henry/source/quorum-rs-toolchain/scratch/storage/eb
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 run() { tag=$1; shift
   [ -f $EBW/results/$tag.json ] && return
   echo "$(date +%T) $tag uptime: $(uptime | sed 's/.*load/load/')"

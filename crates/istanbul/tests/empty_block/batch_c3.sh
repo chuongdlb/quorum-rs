@@ -2,7 +2,8 @@
 # production-shape returns (see batch_c2.sh): Go control for the round-change and other-turn moments, and a second series
 # `batch_c3.sh ctl|rep`
 cd "$(dirname "$0")"
-EBW=${EB_WORK:-/work}
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 run() { tag=$1; shift
   [ -f $EBW/results/$tag.json ] && return
   echo "$(date +%T) $tag load: $(cut -d' ' -f1-3 /proc/loadavg)"

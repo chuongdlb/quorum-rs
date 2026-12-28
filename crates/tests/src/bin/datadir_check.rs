@@ -124,7 +124,7 @@ fn main() {
     let id = arg(&args, "--id").expect("--id");
     let compat = PathBuf::from(arg(&args, "--compat").unwrap_or("/Users/henry/source/quorum-rs/acceptance/compat".into()));
     let archives = PathBuf::from(arg(&args, "--archives").unwrap_or("/Users/henry/source/quorum-rs-toolchain/scratch/auditor/datadirs".into()));
-    let work = PathBuf::from(arg(&args, "--work").unwrap_or("/Users/henry/source/quorum-rs-toolchain/scratch/evm/work".into()));
+    let work = PathBuf::from(arg(&args, "--work").unwrap_or_else(|| format!("{}/quorum-rs-datadir-check-work", std::env::temp_dir().display())));
     let phases = arg(&args, "--phases").unwrap_or("A,B,C,D".into());
     let spec: Value = serde_json::from_slice(&std::fs::read(compat.join("specs").join(format!("{id}.json"))).unwrap()).unwrap();
     let expected: Value = serde_json::from_slice(&std::fs::read(compat.join("expected").join(format!("{id}.json"))).unwrap()).unwrap();

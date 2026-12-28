@@ -28,11 +28,20 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 const ORACLE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/oracle");
 const GO_ROOT: &str = "/Users/henry/source/quorum-rs-toolchain/go1.20/go";
 const GO_TOOLCHAIN: &str = "/Users/henry/source/quorum-rs-toolchain";
+
+fn gocache_dir() -> std::path::PathBuf {
+    // The toolchain is read-only: never point Go's build cache into it.
+    let d = std::env::var_os("QUORUM_GOCACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("quorum-rs-gocache"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
 
 /// Hash of the oracle source: what the binary's version must be.
 fn source_hash() -> String {
@@ -53,37 +62,46 @@ fn ethvec_version(bin: &Path) -> String {
 /// The oracle binary of the checked-in source (built on first use), `None` only for the explicit
 /// opt-out.
 fn oracle() -> Option<String> {
-    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
-        eprintln!("QUORUM_NO_GO_ORACLE=1: SKIPPING the live Go ethvec comparison (only the fixed vector files were checked)");
-        return None;
-    }
-    let want = source_hash();
-    if let Ok(p) = std::env::var("QUORUM_ETHVEC") {
-        let got: String = ethvec_version(Path::new(&p)).chars().take(40).collect();
-        assert_eq!(got, want, "QUORUM_ETHVEC={p} was built from other source (reports {got:?}, tests/oracle has {want}); rebuild it from tests/oracle or unset QUORUM_ETHVEC");
-        return Some(p);
-    }
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ethvec-{want}"));
-    let bin = dir.join("ethvec");
-    if !bin.is_file() {
-        std::fs::create_dir_all(&dir).unwrap();
-        let go = std::env::var("QUORUM_GO").unwrap_or_else(|_| format!("{GO_ROOT}/bin/go"));
-        let st = Command::new(&go)
-            .current_dir(ORACLE_DIR)
-            .env("GOROOT", GO_ROOT)
-            .env("GOPATH", format!("{GO_TOOLCHAIN}/gopath"))
-            .env("GOCACHE", format!("{GO_TOOLCHAIN}/gocache"))
-            .env("GOFLAGS", "-mod=mod")
-            .env("GOPROXY", "off")
-            .args(["build", "-ldflags", &format!("-X main.srcHash={want}"), "-o"])
-            .arg(&bin)
-            .arg("./ethvec")
-            .output()
-            .unwrap_or_else(|e| panic!("cannot run the Go toolchain {go}: {e} (set QUORUM_GO, or QUORUM_NO_GO_ORACLE=1 to opt out)"));
-        assert!(st.status.success(), "building the ethvec oracle failed:\n{}", String::from_utf8_lossy(&st.stderr));
-    }
-    assert_eq!(ethvec_version(&bin), want, "built oracle reports another source version");
-    Some(bin.to_string_lossy().into_owned())
+    // The tests in this binary run in parallel: build the shared oracle once per process and
+    // install it with an atomic rename, so no thread can exec a binary that is being written
+    // (ETXTBSY) and no half-built binary can be observed.
+    static BIN: OnceLock<Option<String>> = OnceLock::new();
+    BIN.get_or_init(|| {
+        if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+            eprintln!("QUORUM_NO_GO_ORACLE=1: SKIPPING the live Go ethvec comparison (only the fixed vector files were checked)");
+            return None;
+        }
+        let want = source_hash();
+        if let Ok(p) = std::env::var("QUORUM_ETHVEC") {
+            let got: String = ethvec_version(Path::new(&p)).chars().take(40).collect();
+            assert_eq!(got, want, "QUORUM_ETHVEC={p} was built from other source (reports {got:?}, tests/oracle has {want}); rebuild it from tests/oracle or unset QUORUM_ETHVEC");
+            return Some(p);
+        }
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ethvec-{want}"));
+        let bin = dir.join("ethvec");
+        if !bin.is_file() {
+            std::fs::create_dir_all(&dir).unwrap();
+            let tmp = dir.join(format!("ethvec.tmp.{}", std::process::id()));
+            let go = std::env::var("QUORUM_GO").unwrap_or_else(|_| format!("{GO_ROOT}/bin/go"));
+            let st = Command::new(&go)
+                .current_dir(ORACLE_DIR)
+                .env("GOROOT", GO_ROOT)
+                .env("GOPATH", format!("{GO_TOOLCHAIN}/gopath"))
+                .env("GOCACHE", gocache_dir())
+                .env("GOFLAGS", "-mod=mod")
+                .env("GOPROXY", "off")
+                .args(["build", "-ldflags", &format!("-X main.srcHash={want}"), "-o"])
+                .arg(&tmp)
+                .arg("./ethvec")
+                .output()
+                .unwrap_or_else(|e| panic!("cannot run the Go toolchain {go}: {e} (set QUORUM_GO, or QUORUM_NO_GO_ORACLE=1 to opt out)"));
+            assert!(st.status.success(), "building the ethvec oracle failed:\n{}", String::from_utf8_lossy(&st.stderr));
+            std::fs::rename(&tmp, &bin).expect("installing the ethvec oracle binary");
+        }
+        assert_eq!(ethvec_version(&bin), want, "built oracle reports another source version");
+        Some(bin.to_string_lossy().into_owned())
+    })
+    .clone()
 }
 
 fn vector_file(name: &str) -> PathBuf {

@@ -1,7 +1,8 @@
 #!/bin/zsh
 # more runs for the timing differential: Go proposer with Rust validators (mix3, mix4), and extra Rust-only / mixed runs
 cd "$(dirname "$0")"
-EBW=/Users/henry/source/quorum-rs-toolchain/scratch/storage/eb
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 P=2; E=6
 for spec in rust:r1 mix3:m3a mix3:m3b mix4:m4a rust:r3 mix1:m1c mix2:m2c; do
   net=${spec%%:*}; tag=timing-${P}-${E}-${spec##*:}

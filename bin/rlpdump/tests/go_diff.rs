@@ -357,9 +357,11 @@ fn matches_checked_in_go_vectors() {
 #[test]
 fn dies_from_sigpipe_like_go() {
     use std::os::unix::process::ExitStatusExt;
+    // 0xc6 is a 6-byte list containing the 5-byte string "hello": valid RLP, so the
+    // printer keeps writing until the closed pipe raises SIGPIPE.
     let mut big = Vec::new();
     for _ in 0..200_000 {
-        big.extend_from_slice(&[0xc5, 0x85, b'h', b'e', b'l', b'l', b'o']);
+        big.extend_from_slice(&[0xc6, 0x85, b'h', b'e', b'l', b'l', b'o']);
     }
     let dir = scratch("pipe");
     let file = dir.join("big.rlp");
@@ -367,10 +369,11 @@ fn dies_from_sigpipe_like_go() {
     let mut bins = vec![RUST.to_string()];
     bins.push(go_bin());
     for bin in bins {
-        let mut child = Command::new(&bin).arg(&file).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        let mut child = Command::new(&bin).arg(&file).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         drop(child.stdout.take()); // close the read end
-        let st = child.wait().unwrap();
-        assert_eq!(st.signal(), Some(13), "{bin}: {st:?}");
+        let out = child.wait_with_output().unwrap();
+        let st = out.status;
+        assert_eq!(st.signal(), Some(13), "{bin}: {st:?} stderr={:?}", String::from_utf8_lossy(&out.stderr));
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

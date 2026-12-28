@@ -2,7 +2,8 @@
 # production-shaped: network started, every node restarted once (stored snapshots loaded: string order everywhere), then validator 1
 # stopped and returned on the same datadir as Go (control) and as Rust, at three moments; mutant F: Rust loads snapshots byte sorted.
 cd "$(dirname "$0")"
-EBW=/Users/henry/source/quorum-rs-toolchain/scratch/storage/eb
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 run() { tag=$1; shift
   [ -f $EBW/results/$tag.json ] && return
   echo "$(date +%T) $tag uptime: $(uptime | sed 's/.*load/load/')"

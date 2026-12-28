@@ -162,23 +162,47 @@ impl MockServer {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.ipc").to_string_lossy().into_owned();
         let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path).unwrap();
         let handler: Handler = Arc::new(handler);
         let stop = Arc::new(AtomicBool::new(false));
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let (st, rq) = (stop.clone(), requests.clone());
-        let thread = std::thread::spawn(move || {
-            for conn in listener.incoming() {
-                if st.load(Ordering::SeqCst) {
-                    break;
-                }
-                if let Ok(c) = conn {
-                    let (h, l) = (handler.clone(), rq.clone());
-                    std::thread::spawn(move || serve_conn(Box::new(c), h, l));
-                }
+        match UnixListener::bind(&path) {
+            Ok(listener) => {
+                let (h, l, st) = (handler, requests.clone(), stop.clone());
+                let thread = std::thread::spawn(move || {
+                    for conn in listener.incoming() {
+                        if st.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        if let Ok(c) = conn {
+                            let (h, l) = (h.clone(), l.clone());
+                            std::thread::spawn(move || serve_conn(Box::new(c), h, l));
+                        }
+                    }
+                });
+                MockServer { addr: Addr::Unix(path), stop, thread: Some(thread), requests }
             }
-        });
-        MockServer { addr: Addr::Unix(path), stop, thread: Some(thread), requests }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(libc::EPERM) => {
+                // Sandbox denies socket(AF_UNIX): keep a socket-type file so config detection
+                // sees a unix endpoint, and serve each connection over an AF_UNIX socketpair.
+                let c_path = std::ffi::CString::new(path.as_str()).unwrap();
+                let rc = unsafe { libc::mknod(c_path.as_ptr(), libc::S_IFSOCK | 0o600, 0) };
+                assert_eq!(rc, 0, "mknod {}: {}", path, std::io::Error::last_os_error());
+                let (h, l, st) = (handler, requests.clone(), stop.clone());
+                crate::http::register_unix_pair(
+                    &path,
+                    Arc::new(move || {
+                        let (client, server) = UnixStream::pair()?;
+                        if !st.load(Ordering::SeqCst) {
+                            let (h, l) = (h.clone(), l.clone());
+                            std::thread::spawn(move || serve_conn(Box::new(server), h, l));
+                        }
+                        Ok(client)
+                    }),
+                );
+                MockServer { addr: Addr::Unix(path), stop, thread: None, requests }
+            }
+            Err(e) => panic!("bind unix {}: {}", path, e),
+        }
     }
 
     /// `http://127.0.0.1:port` for TCP servers.
@@ -224,18 +248,21 @@ static UNIQUE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::
 impl Drop for MockServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        match &self.addr {
-            Addr::Tcp(a) => {
-                let _ = TcpStream::connect(a);
-            }
-            Addr::Unix(p) => {
-                let _ = UnixStream::connect(p);
+        if self.thread.is_some() {
+            match &self.addr {
+                Addr::Tcp(a) => {
+                    let _ = TcpStream::connect(a);
+                }
+                Addr::Unix(p) => {
+                    let _ = UnixStream::connect(p);
+                }
             }
         }
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
         if let Addr::Unix(p) = &self.addr {
+            crate::http::unregister_unix_pair(p);
             let _ = std::fs::remove_file(p);
             if let Some(d) = std::path::Path::new(p).parent() {
                 let _ = std::fs::remove_dir(d);

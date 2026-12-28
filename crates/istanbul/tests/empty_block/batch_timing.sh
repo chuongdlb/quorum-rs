@@ -3,7 +3,8 @@
 # usage: batch_timing.sh [P E]   (default 2 6)
 P=${1:-2}; E=${2:-6}
 cd "$(dirname "$0")"
-EBW=/Users/henry/source/quorum-rs-toolchain/scratch/storage/eb
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 for spec in go:g1 go:g2 go:g3 go:g4 mix1:m1a mix1:m1b mix2:m2a mix2:m2b rust:r1 rust:r2; do
   net=${spec%%:*}; tag=timing-${P}-${E}-${spec##*:}
   [ -f $EBW/results/$tag.json ] && continue

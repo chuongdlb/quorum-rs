@@ -34,7 +34,7 @@ pub fn setup_logging(f: &Flags) {
     }
     quorum_log::root().set_handler(glogger);
     quorum_log::init_facade_bridge();
-    quorum_log::set_facade_verbosity(f.verbosity.unwrap_or(3));
+    quorum_log::set_facade_verbosity_with_vmodule(f.verbosity.unwrap_or(3), f.vmodule.as_deref());
     let _ = Lvl::Info;
 }
 

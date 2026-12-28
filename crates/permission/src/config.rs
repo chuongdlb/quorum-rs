@@ -22,6 +22,7 @@
 //! `*big.Int` when `subOrgDepth` (or, once the depth is not 0, `subOrgBreadth`) is missing or
 //! `null`: it panics and the node does not start. Here that is an error as well.
 
+use std::net::ToSocketAddrs;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -498,6 +499,25 @@ pub fn update_permissioned_nodes(peers: &dyn PeerControl, data_dir: &Path, enode
     Ok(())
 }
 
+/// The IP address of a node as a string, resolving a DNS hostname when the record carries
+/// no stored IP. `Node::ip()` itself never does blocking DNS (KNOWN-ISSUES.md #2); the
+/// permission service needs the concrete address to write into the node contract, as Go's
+/// parse-time lookup provided it. An unresolvable name is `<nil>` like Go's `net.IP.String`.
+pub(crate) fn node_ip_string(n: &Node) -> String {
+    if let Some(ip) = n.ip() {
+        return ip_string(&ip);
+    }
+    let host = n.host();
+    if !host.is_empty() {
+        if let Ok(addrs) = (host.as_str(), 0u16).to_socket_addrs() {
+            if let Some(a) = addrs.into_iter().next() {
+                return ip_string(&a.ip());
+            }
+        }
+    }
+    "<nil>".to_string()
+}
+
 /// `GetNodeDetails`: (enode id, ip, tcp port, raft port) of an enode URL.
 pub fn get_node_details(url: &str, is_raft: bool, use_dns: bool) -> Result<(String, String, u16, u16), String> {
     // validate Node id and
@@ -505,7 +525,7 @@ pub fn get_node_details(url: &str, is_raft: bool, use_dns: bool) -> Result<(Stri
         return Err("invalid Node id. empty url".to_string());
     }
     let n = parse_v4(url).map_err(|e| format!("invalid Node id. {e}"))?;
-    let mut ip = n.ip().map(|ip| ip_string(&ip)).unwrap_or_else(|| "<nil>".to_string());
+    let mut ip = node_ip_string(&n);
     if is_raft && use_dns && !n.host().is_empty() {
         ip = n.host();
     }

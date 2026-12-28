@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 
 use async_trait::async_trait;
-use quorum_rpc::codec::Codec;
+use quorum_rpc::codec::{Codec, StreamCodec};
 use quorum_rpc::error::Error;
 use quorum_rpc::server::Listener;
 use quorum_rpc::stack::{serve_handler, HandlerServer};
@@ -11,7 +11,8 @@ use quorum_rpc::subscription::sequential_id_generator;
 use quorum_rpc::{rpc_arg_serde, CallContext, Client, Server, Service, Subscription};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, Mutex};
@@ -321,29 +322,147 @@ pub fn ipc_endpoint() -> String {
     format!("/tmp/qrpc-ipc-{}-{}", std::process::id(), IPC_N.fetch_add(1, Ordering::SeqCst))
 }
 
-/// Go `ipcTestClient`: serves `srv` on a new unix socket and connects a client to it.
-pub async fn ipc_test_client(
-    srv: &Arc<Server>,
-    flakey: Option<(Duration, Duration)>,
-) -> (Client, Arc<quorum_rpc::ipc::IpcListener>) {
-    let endpoint = ipc_endpoint();
-    let l = Arc::new(quorum_rpc::ipc::ipc_listen(&endpoint).unwrap());
-    let (s, l2) = (srv.clone(), l.clone());
-    match flakey {
-        None => {
-            tokio::spawn(async move {
-                let _ = s.serve_listener(&*l2).await;
-            });
+/// Whether this process may create a filesystem unix socket. The goal sandbox denies
+/// `socket(AF_UNIX)`/`bind`; `socketpair(AF_UNIX)` is still permitted, so the IPC helpers use
+/// connected AF_UNIX pairs there while keeping the same codec and transport.
+pub fn unix_sockets_available() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(|| {
+        let p = format!("/tmp/qrpc-probe-{}-{}", std::process::id(), IPC_N.fetch_add(1, Ordering::SeqCst));
+        match std::os::unix::net::UnixListener::bind(&p) {
+            Ok(l) => {
+                drop(l);
+                let _ = std::fs::remove_file(&p);
+                true
+            }
+            Err(_) => false,
         }
-        Some((max_kill_timeout, max_accept_delay)) => {
-            tokio::spawn(async move {
-                let fl = FlakeyListener { inner: ArcListener(l2), max_kill_timeout, max_accept_delay };
-                let _ = s.serve_listener(&fl).await;
-            });
+    })
+}
+
+fn unix_pair() -> std::io::Result<(tokio::net::UnixStream, tokio::net::UnixStream)> {
+    let (a, b) = std::os::unix::net::UnixStream::pair()?;
+    a.set_nonblocking(true)?;
+    b.set_nonblocking(true)?;
+    Ok((tokio::net::UnixStream::from_std(a)?, tokio::net::UnixStream::from_std(b)?))
+}
+
+struct PairShared {
+    queue: std::sync::Mutex<VecDeque<tokio::net::UnixStream>>,
+    conns: std::sync::Mutex<Vec<Arc<dyn Codec>>>,
+    notify: tokio::sync::Notify,
+    closed: AtomicBool,
+}
+
+impl PairShared {
+    fn new() -> Arc<PairShared> {
+        Arc::new(PairShared { queue: std::sync::Mutex::new(VecDeque::new()), conns: std::sync::Mutex::new(Vec::new()), notify: tokio::sync::Notify::new(), closed: AtomicBool::new(false) })
+    }
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        for c in self.conns.lock().unwrap().drain(..) {
+            c.close();
+        }
+        self.notify.notify_waiters();
+    }
+}
+
+struct PairListener {
+    shared: Arc<PairShared>,
+    flakey: Option<(Duration, Duration)>,
+}
+
+#[async_trait]
+impl Listener for PairListener {
+    async fn accept(&self) -> std::io::Result<Arc<dyn Codec>> {
+        loop {
+            if self.shared.closed.load(Ordering::SeqCst) {
+                return Err(std::io::Error::new(std::io::ErrorKind::Other, "use of closed network connection"));
+            }
+            let next = self.shared.queue.lock().unwrap().pop_front();
+            if let Some(s) = next {
+                if let Some((max_kill, max_delay)) = self.flakey {
+                    let delay = Duration::from_nanos(rand_below(max_delay.as_nanos().max(1) as u64));
+                    tokio::time::sleep(delay).await;
+                }
+                let codec: Arc<dyn Codec> = Arc::new(StreamCodec::from_unix(s));
+                self.shared.conns.lock().unwrap().push(codec.clone());
+                if let Some((max_kill, _)) = self.flakey {
+                    let timeout = Duration::from_nanos(rand_below(max_kill.as_nanos().max(1) as u64));
+                    let c2 = codec.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(timeout).await;
+                        c2.close();
+                    });
+                }
+                return Ok(codec);
+            }
+            let _ = tokio::time::timeout(Duration::from_millis(10), self.shared.notify.notified()).await;
         }
     }
-    let client = quorum_rpc::dial(&endpoint).await.unwrap();
-    (client, l)
+}
+
+/// The listener returned by [`ipc_test_client`]: a real filesystem listener when AF_UNIX binds
+/// are permitted, otherwise an in-process AF_UNIX socketpair listener.
+pub struct TestIpcListener {
+    real: Option<Arc<quorum_rpc::ipc::IpcListener>>,
+    pair: Option<Arc<PairShared>>,
+}
+
+impl TestIpcListener {
+    pub fn close(&self) {
+        if let Some(l) = &self.real {
+            l.close();
+        }
+        if let Some(p) = &self.pair {
+            p.close();
+        }
+    }
+}
+
+/// Go `ipcTestClient`: serves `srv` on a new unix socket and connects a client to it.
+pub async fn ipc_test_client(srv: &Arc<Server>, flakey: Option<(Duration, Duration)>) -> (Client, Arc<TestIpcListener>) {
+    if unix_sockets_available() {
+        let endpoint = ipc_endpoint();
+        let l = Arc::new(quorum_rpc::ipc::ipc_listen(&endpoint).unwrap());
+        let (s, l2) = (srv.clone(), l.clone());
+        match flakey {
+            None => {
+                tokio::spawn(async move {
+                    let _ = s.serve_listener(&*l2).await;
+                });
+            }
+            Some((max_kill_timeout, max_accept_delay)) => {
+                tokio::spawn(async move {
+                    let fl = FlakeyListener { inner: ArcListener(l2), max_kill_timeout, max_accept_delay };
+                    let _ = s.serve_listener(&fl).await;
+                });
+            }
+        }
+        let client = quorum_rpc::dial(&endpoint).await.unwrap();
+        return (client, Arc::new(TestIpcListener { real: Some(l), pair: None }));
+    }
+    let shared = PairShared::new();
+    let listener = PairListener { shared: shared.clone(), flakey };
+    let s = srv.clone();
+    tokio::spawn(async move {
+        let _ = s.serve_listener(&listener).await;
+    });
+    let sh = shared.clone();
+    let connect: quorum_rpc::client::ReconnectFn = Arc::new(move |_ctx| {
+        let sh = sh.clone();
+        Box::pin(async move {
+            if sh.closed.load(Ordering::SeqCst) {
+                return Err(Error::Other("use of closed network connection".into()));
+            }
+            let (client, server) = unix_pair().map_err(|e| Error::Io(e.to_string()))?;
+            sh.queue.lock().unwrap().push_back(server);
+            sh.notify.notify_one();
+            Ok(Arc::new(StreamCodec::from_unix(client)) as Arc<dyn Codec>)
+        })
+    });
+    let client = Client::new_client(&quorum_rpc::Context::background(), connect).await.unwrap();
+    (client, Arc::new(TestIpcListener { real: None, pair: Some(shared) }))
 }
 
 /// `Listener` for a shared IPC listener.

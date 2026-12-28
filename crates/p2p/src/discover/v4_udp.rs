@@ -56,6 +56,12 @@ struct ReplyMatcher {
     // received a value.
     reply: Arc<Mutex<Option<Packet>>>,
     id: u64,
+
+    // added is signalled by loop_ after the matcher has been appended to the pending list.
+    // Go's addReplyMatcher channel is unbuffered: pending() blocks until loop_ has received
+    // the matcher, so a request sent after pending() returns cannot be answered before its
+    // matcher is registered.
+    added: Option<oneshot::Sender<()>>,
 }
 
 /// The caller's side of a [`ReplyMatcher`].
@@ -314,7 +320,7 @@ impl UdpV4 {
                 }
                 (matched, matched)
             }),
-        );
+        ).await;
         if let Some(sa) = toaddr.socket() {
             self.inner.local_node.udp_contact(&sa);
         }
@@ -407,7 +413,7 @@ impl UdpV4 {
                 }
                 (true, *recv >= BUCKET_SIZE)
             }),
-        );
+        ).await;
 
         // Send the packet.
         let req = Packet::Findnode(v4wire::Findnode { target, expiration: unix_after(EXPIRATION), rest: vec![] });
@@ -443,7 +449,7 @@ impl UdpV4 {
                 let matched = matches!(r, Packet::EnrResponse(p) if p.reply_tok == hash2);
                 (matched, matched)
             }),
-        );
+        ).await;
         // Send the packet and wait for the reply.
         self.write(&addr, n.id(), req.name(), &packet).await;
         let (err, reply) = rm.wait().await;
@@ -465,9 +471,15 @@ impl UdpV4 {
     }
 
     /// Go `pending`: adds a reply matcher to the pending reply queue.
-    pub(crate) fn pending(&self, id: ID, ip: Option<IpAddr>, ptype: u8, callback: ReplyMatchFunc) -> Pending {
+    ///
+    /// Go's `addReplyMatcher` channel is unbuffered, so `pending` does not return until
+    /// `loop_` has queued the matcher. Waiting for the acknowledgement here preserves that
+    /// ordering: a reply to a request sent after this call cannot be handled as unsolicited
+    /// just because `loop_` has not yet drained the add queue.
+    pub(crate) async fn pending(&self, id: ID, ip: Option<IpAddr>, ptype: u8, callback: ReplyMatchFunc) -> Pending {
         let (tx, rx) = oneshot::channel();
         let reply = Arc::new(Mutex::new(None));
+        let (added_tx, mut added_rx) = oneshot::channel();
         let p = ReplyMatcher {
             from: id,
             ip,
@@ -477,11 +489,17 @@ impl UdpV4 {
             errc: Some(tx),
             reply: reply.clone(),
             id: self.inner.next_matcher_id.fetch_add(1, Ordering::SeqCst),
+            added: Some(added_tx),
         };
         if self.inner.close_ctx.is_fired() {
             let _ = p.errc.unwrap().send(Err(DiscError::Closed));
         } else if let Err(e) = self.inner.add_reply_matcher.send(p) {
             let _ = e.0.errc.unwrap().send(Err(DiscError::Closed));
+        } else {
+            tokio::select! {
+                _ = &mut added_rx => {}
+                _ = self.inner.close_ctx.wait() => {}
+            }
         }
         Pending { errc: rx, reply }
     }
@@ -546,6 +564,9 @@ impl UdpV4 {
                 Some(mut p) = add_rx.recv() => {
                     p.deadline = Instant::now() + RESP_TIMEOUT;
                     plist.push(p);
+                    if let Some(added) = plist.last_mut().unwrap().added.take() {
+                        let _ = added.send(());
+                    }
                 }
 
                 Some(r) = got_rx.recv() => {

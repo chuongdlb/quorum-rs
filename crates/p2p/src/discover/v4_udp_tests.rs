@@ -237,7 +237,7 @@ async fn udpv4_response_timeouts() {
         let ptype = (rng.intn(6) + 1) as u8;
         let mut from = enode::ID::default();
         from.0[24..].copy_from_slice(&(i as u64).to_be_bytes());
-        let p = test.udp.pending(from, None, ptype, Box::new(|_| (true, true)));
+        let p = test.udp.pending(from, None, ptype, Box::new(|_| (true, true))).await;
         if ptype % 2 == 1 {
             n_timeouts += 1;
             waiting.push((false, p));
@@ -272,6 +272,25 @@ async fn udpv4_response_timeouts() {
     }
     assert_eq!(timeouts_recv, n_timeouts, "wrong number of timeout errors received");
     assert_eq!(nil, n_reqs - n_timeouts, "wrong number of successful replies");
+    test.close().await;
+}
+
+// Go's addReplyMatcher channel is unbuffered: pending() must not return until loop_ has
+// queued the matcher, so a reply to a request sent right after it is matched. With an
+// unbounded add queue and a random select! the reply could be handled first and rejected
+// as unsolicited.
+#[tokio::test]
+async fn udpv4_pending_registered_before_reply() {
+    let test = UdpTest::new().await;
+    let mut from = enode::ID::default();
+    from.0[0] = 7;
+    for i in 0..100 {
+        let p = test.udp.pending(from, None, v4wire::PONG_PACKET, Box::new(|_| (true, true))).await;
+        assert!(test.udp.handle_reply(from, None, Packet::Pong(Default::default())).await, "reply {i} not matched");
+        let (r, reply) = p.wait().await;
+        assert_eq!(r, Ok(()), "reply {i} error");
+        assert!(reply.is_some(), "reply {i} missing");
+    }
     test.close().await;
 }
 

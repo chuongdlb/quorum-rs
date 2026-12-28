@@ -160,6 +160,33 @@ fn node_parse_url_with_hostname_for_quorum() {
     assert!(err.to_string().contains("no such host"), "{err}");
 }
 
+/// KNOWN-ISSUES.md #2: `Node::ip()` never performs blocking DNS. The Go-parity parse of a
+/// raft URL resolves the name once at parse time (cached on the node, the record still only
+/// holds the hostname); a hostname record with no parse-time address returns `None` from
+/// `ip()` even though the name is resolvable. A static hostname node without a raft port is
+/// not "incomplete": `url_v4` keeps its host.
+#[test]
+fn node_ip_does_not_resolve_hostnames() {
+    let url = format!("enode://{PK1}@localhost:21000?discport=0&raftport=50401");
+    let n = Node::parse(valid_schemes(), &url).unwrap();
+    assert_eq!(n.host(), "localhost");
+    assert_eq!(n.stored_ip(), None, "parse keeps the hostname without a record IP for raft URLs");
+    assert_eq!(n.ip(), Some(ip4(127, 0, 0, 1)), "the parse-time address is available without another lookup");
+
+    // A hostname-only record (not from a parse-time resolution) must not trigger DNS in ip().
+    let h = new_v4_hostname(&hexpk(PK1), "localhost", 21000, 21000, 50401);
+    assert_eq!(h.host(), "localhost");
+    assert_eq!(h.ip(), None, "Node::ip() must not perform blocking DNS for a hostname-only record");
+    assert_eq!(h.resolve_ip(), Some(ip4(127, 0, 0, 1)), "synchronous callers resolve explicitly like Go IP()");
+
+    let host = "validator-0.invalid.svc.cluster.local";
+    let s = parse_v4_static(&format!("enode://{PK1}@{host}:30303?discport=0")).unwrap();
+    assert_eq!(s.host(), host);
+    assert_eq!(s.ip(), None);
+    assert!(!s.incomplete(), "a static DNS node has its address in the hostname and is not incomplete");
+    assert_eq!(s.url_v4(), format!("enode://{PK1}@{host}:30303?discport=0"), "url_v4 must keep the static hostname");
+}
+
 #[test]
 fn incomplete() {
     let pk = hexpk(PK1);

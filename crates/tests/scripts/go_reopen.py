@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 sys.path.insert(0, "/Users/henry/source/quorum-rs/acceptance/compat")
 import check  # noqa: E402
@@ -32,7 +33,7 @@ def main():
     id_ = sys.argv[1]
     stage = sys.argv[2]
     wid = id_ + "-" + stage
-    work = "/Users/henry/source/quorum-rs-toolchain/scratch/evm/work"
+    work = os.path.join(tempfile.gettempdir(), "quorum-rs-datadir-check-work")
     if "--work" in sys.argv:
         work = sys.argv[sys.argv.index("--work") + 1]
     spec = json.load(open(os.path.join(COMPAT, "specs", id_ + ".json")))

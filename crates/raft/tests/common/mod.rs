@@ -81,6 +81,65 @@ pub fn extract_datadir(id: &str) -> Option<Scratch> {
     Some(d)
 }
 
+/// The shared writable directory for the fixed-port locks. It is deliberately independent of
+/// the per-run scratch (ACCEPTANCE_SCRATCH/ACCEPTANCE_SCRATCH differences and `cargo test` must
+/// serialize on the same files for the listening ports pinned into D4-raft: 62149 and 62150).
+/// The Python compat harness (acceptance/compat/lib.py) uses the same directory and files.
+/// Never the read-only toolchain; `QUORUM_FIXED_PORT_LOCK_DIR` overrides the location.
+pub fn fixed_port_lock_dir() -> PathBuf {
+    let d = std::env::var_os("QUORUM_FIXED_PORT_LOCK_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp/quorum-rs-fixed-port-locks"));
+    let tc = std::env::var_os("QUORUM_TOOLCHAIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/Users/henry/source/quorum-rs-toolchain"));
+    assert!(!d.starts_with(&tc), "fixed-port lock directory {} is inside the read-only toolchain {}", d.display(), tc.display());
+    d
+}
+
+/// Holds blocking exclusive flocks for fixed listening ports (sorted, deduplicated) until dropped.
+pub struct FixedPortGuard {
+    files: Vec<std::fs::File>,
+}
+
+impl Drop for FixedPortGuard {
+    fn drop(&mut self) {
+        self.files.clear();
+    }
+}
+
+pub fn lock_fixed_ports(ports: &[u16]) -> FixedPortGuard {
+    use std::os::unix::io::AsRawFd;
+    let dir = fixed_port_lock_dir();
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("create fixed-port lock dir {}: {e}", dir.display()));
+    let mut sorted: Vec<u16> = ports.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut files = Vec::new();
+    for port in sorted {
+        let path = dir.join(format!("port-{port}.lock"));
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .open(&path)
+            .unwrap_or_else(|e| panic!("open fixed-port lock {}: {e}", path.display()));
+        loop {
+            let rc = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) };
+            if rc == 0 {
+                break;
+            }
+            let err = std::io::Error::last_os_error();
+            if err.kind() != std::io::ErrorKind::Interrupted {
+                panic!("flock {}: {err}", path.display());
+            }
+        }
+        files.push(f);
+    }
+    FixedPortGuard { files }
+}
+
 pub fn dir_listing(p: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(p).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     v.sort();
@@ -92,14 +151,21 @@ pub fn dir_listing(p: &Path) -> Vec<String> {
 
 pub const GO_BIN_DIR: &str = "/Users/henry/source/quorum-rs-toolchain/go1.20/go/bin";
 pub const GOPATH: &str = "/Users/henry/source/quorum-rs-toolchain/gopath";
-pub const GOCACHE: &str = "/Users/henry/source/quorum-rs-toolchain/gocache";
+fn gocache_dir() -> std::path::PathBuf {
+    // The toolchain is read-only: never point Go's build cache into it.
+    let d = std::env::var_os("QUORUM_GOCACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("quorum-rs-gocache"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
 
 pub fn go_env(cmd: &mut Command) -> &mut Command {
     let path = format!("{}:{}", GO_BIN_DIR, std::env::var("PATH").unwrap_or_default());
     cmd.env("PATH", path)
         .env("GOROOT", "/Users/henry/source/quorum-rs-toolchain/go1.20/go")
         .env("GOPATH", GOPATH)
-        .env("GOCACHE", GOCACHE)
+        .env("GOCACHE", gocache_dir())
         .env("GOFLAGS", "-mod=readonly")
         .env("GOPROXY", "off")
 }

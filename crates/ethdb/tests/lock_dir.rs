@@ -66,3 +66,61 @@ fn read_only_open_does_not_create_and_excludes_a_second_open() {
     db.close().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A child forked while the database is open inherits the LOCK descriptor; an `flock` lock
+/// belongs to the open file description, so the lock outlives the parent closing the database
+/// until the child execs (all descriptors are close-on-exec) or exits. A concurrent process
+/// spawn in another thread must not make the next open fail with EWOULDBLOCK: the open waits
+/// for the unexeced child's inherited copy and then succeeds.
+#[cfg(target_os = "linux")]
+#[test]
+fn open_waits_for_lock_inherited_by_an_unexeced_child() {
+    let dir = base();
+    let path = dir.join("chaindata");
+    let db = LevelDb::new(&path, 16, 16, "", false).unwrap();
+    db.put(b"k", b"v").unwrap();
+    let pid = unsafe { libc::fork() };
+    assert!(pid >= 0, "fork failed");
+    if pid == 0 {
+        unsafe {
+            libc::usleep(300_000);
+            libc::_exit(0);
+        }
+    }
+    db.close().unwrap();
+    let started = std::time::Instant::now();
+    let db = match LevelDb::new(&path, 16, 16, "", false) {
+        Ok(db) => db,
+        Err(e) => {
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+                libc::waitpid(pid, std::ptr::null_mut(), 0);
+            }
+            panic!("open failed while only an unexeced child held the inherited lock: {e}");
+        }
+    };
+    let waited = started.elapsed();
+    let mut status = 0;
+    unsafe {
+        libc::waitpid(pid, &mut status, 0);
+    }
+    assert!(waited >= std::time::Duration::from_millis(100), "the open did not wait for the child ({waited:?})");
+    assert_eq!(db.get(b"k").unwrap(), b"v");
+    db.close().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Genuine contention is still refused without waiting: another live handle of this process
+/// (and a child that has exec'd and holds the lock itself) fail immediately.
+#[cfg(target_os = "linux")]
+#[test]
+fn live_lock_holders_are_refused_immediately() {
+    let dir = base();
+    let path = dir.join("chaindata");
+    let db = LevelDb::new(&path, 16, 16, "", false).unwrap();
+    let started = std::time::Instant::now();
+    assert!(LevelDb::new(&path, 16, 16, "", false).is_err(), "a second open of a live handle succeeded");
+    assert!(started.elapsed() < std::time::Duration::from_millis(500), "a live handle was waited for: {:?}", started.elapsed());
+    db.close().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

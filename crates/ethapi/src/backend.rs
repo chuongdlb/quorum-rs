@@ -193,6 +193,9 @@ pub trait Backend: Send + Sync {
     /// Go `TxPoolContent`: (pending, queued).
     fn tx_pool_content(&self) -> (PoolContent, PoolContent);
     fn subscribe_new_txs_event(&self) -> Option<Sub<NewTxsEvent>>;
+    /// Go `SubscribeNewTxsEvent`: the event handler runs in the sender's thread before
+    /// `SendTx` returns (used by the event system of the filters).
+    fn subscribe_new_txs_event_fn(&self, cb: Box<dyn Fn(NewTxsEvent) + Send + Sync>) -> Option<Subscription<NewTxsEvent>>;
 
     // Filter API
     /// Go `BloomStatus`: (section size, number of sections indexed).

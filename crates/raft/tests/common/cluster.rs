@@ -17,8 +17,8 @@ pub const GENESIS_RAFT: &str = "/Users/henry/source/quorum-rs-toolchain/scratch/
 pub const SENDER_KEY: &str = "d2d978ce5b85e1e6be2500deff7620b35a95c09c91e29e4f716196fcafd67fc9";
 pub const SENDER_ADDR: &str = "0x6D0DAd6F48f767ADd2Ae263534fCA1f1E47D5E89";
 
-/// A listening port outside the ephemeral range (the OS hands the ephemeral ones to outgoing
-/// connections, which then collide with a node bound a little later).
+/// A listening port outside the Linux ephemeral range 32768..60999 (the OS hands ephemeral
+/// ports to outgoing connections, which then collide with a node bound a little later).
 pub fn free_port() -> u16 {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
@@ -28,7 +28,7 @@ pub fn free_port() -> u16 {
         x ^= x << 13;
         x ^= x >> 7;
         x ^= x << 17;
-        let p = 20000 + (x % 20000) as u16;
+        let p = 20000 + (x % 12000) as u16; // 20000..31999, below the ephemeral range
         if std::net::TcpListener::bind(("0.0.0.0", p)).is_ok() && std::net::TcpListener::bind(("127.0.0.1", p)).is_ok() {
             // not handed out twice
             static USED: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
@@ -79,11 +79,35 @@ pub fn rpc_call(port: u16, method: &str, params: serde_json::Value) -> serde_jso
         });
         match r {
             Ok(b) => return serde_json::from_slice(&b).unwrap_or_else(|e| panic!("bad rpc reply {:?}: {e}", String::from_utf8_lossy(&b))),
-            Err(e) if attempt == 1 => panic!("{method} on port {port}: {e}"),
+            Err(e) if attempt == 1 => {
+                // A Go member that stops answering an RPC may be deadlocked inside the Go
+                // runtime (e.g. the nested RLock in NodeInfo). SIGQUIT gives the goroutine dump
+                // as evidence; kept in QUORUM_HANG_DUMP_DIR when set.
+                dump_go_on_rpc_timeout(port, method, &e);
+                panic!("{method} on port {port}: {e}")
+            }
             Err(_) => continue,
         }
     }
     unreachable!()
+}
+
+/// One JSON-RPC call on a fresh connection with its own read timeout, without the panic and
+/// 2x60 s retry of `rpc_call`: used to notice a Go member that stopped answering (the Go
+/// `NodeInfo` recursive-RLock deadlock) and restart it like a Go member hung at start.
+pub fn rpc_call_once(port: u16, method: &str, params: serde_json::Value, secs: u64) -> Result<serde_json::Value, String> {
+    let body = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).to_string();
+    let s = std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|e| format!("connect {port}: {e}"))?;
+    s.set_read_timeout(Some(Duration::from_secs(secs))).unwrap();
+    s.set_write_timeout(Some(Duration::from_secs(secs))).unwrap();
+    let mut r = std::io::BufReader::new(s);
+    let b = http_post(&mut r, &body)?;
+    serde_json::from_slice(&b).map_err(|e| format!("bad rpc reply on port {port} for {method}: {e}: {}", String::from_utf8_lossy(&b)))
+}
+
+/// The read timeout errors of `rpc_call_once` on Linux/macOS.
+pub fn is_rpc_timeout(e: &str) -> bool {
+    e.contains("timed out") || e.contains("temporarily unavailable") || e.contains("WouldBlock")
 }
 
 fn http_post(r: &mut std::io::BufReader<std::net::TcpStream>, body: &str) -> Result<Vec<u8>, String> {
@@ -221,6 +245,18 @@ thread_local! {
     static GO_HANGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Go members that stopped answering an RPC mid-test (the Go `NodeInfo` recursive-RLock
+/// deadlock) and were dumped and restarted in place, like a Go member hung at start.
+static GO_MID_HANGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn note_go_mid_hang() {
+    GO_MID_HANGS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn go_mid_hangs() -> usize {
+    GO_MID_HANGS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// `(go members started, go members that hung at start)` on this test thread.
 pub fn go_start_stats() -> (usize, usize) {
     (GO_STARTS.with(|c| c.get()), GO_HANGS.with(|c| c.get()))
@@ -236,7 +272,7 @@ pub fn all_go() -> bool {
 /// member must be shown to occur in a Go-only cluster before it is excused: see DESIGN.md).
 pub fn assert_no_go_hang(tag: &str) {
     let (starts, hangs) = go_start_stats();
-    println!("[{tag}] go-start-hangs {hangs} of {starts} go member starts");
+    println!("[{tag}] go-start-hangs {hangs} of {starts} go member starts; go mid-test hang recoveries {}", go_mid_hangs());
     if !all_go() {
         assert_eq!(hangs, 0, "[{tag}] {hangs} Go member(s) hung at start: restart count must be 0 (control: QUORUM_CLUSTER_ALL_GO=1)");
     }
@@ -334,8 +370,64 @@ fn dump_go_stacks(m: &mut GoMember) {
     }
 }
 
+/// Live Go members by JSON-RPC port: `(pid, log path)`, so a failed RPC can SIGQUIT the
+/// process that stopped answering and keep its goroutine dump.
+static GO_RPC_PROCS: std::sync::Mutex<Vec<(u16, u32, PathBuf)>> = std::sync::Mutex::new(Vec::new());
+
+fn register_go_rpc_proc(port: u16, pid: u32, log: &Path) {
+    let mut g = GO_RPC_PROCS.lock().unwrap();
+    g.retain(|(p, _, _)| *p != port);
+    g.push((port, pid, log.to_path_buf()));
+}
+
+fn unregister_go_rpc_proc(port: u16, pid: u32) {
+    GO_RPC_PROCS.lock().unwrap().retain(|(p, q, _)| !(*p == port && *q == pid));
+}
+
+/// Called when an RPC to `port` timed out twice: sends SIGQUIT to the Go member on that port,
+/// waits for the runtime to print every goroutine's stack, copies the full log to
+/// `QUORUM_HANG_DUMP_DIR` (if set) and prints the lock-relevant frames.
+fn dump_go_on_rpc_timeout(port: u16, method: &str, err: &str) {
+    let Some((_, pid, logp)) = GO_RPC_PROCS.lock().unwrap().iter().find(|(p, _, _)| *p == port).cloned() else { return };
+    println!("[{method}] port {port} timed out ({err}); sending SIGQUIT to Go pid {pid}, log {}", logp.display());
+    unsafe {
+        libc::kill(pid as i32, libc::SIGQUIT);
+    }
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && Path::new(&format!("/proc/{pid}")).exists() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let log = std::fs::read_to_string(&logp).unwrap_or_default();
+    if let Some(d) = std::env::var_os("QUORUM_HANG_DUMP_DIR") {
+        let d = PathBuf::from(d);
+        let _ = std::fs::create_dir_all(&d);
+        let out = d.join(format!("go-hang-rpc-timeout-{port}-{}.txt", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()));
+        if std::fs::write(&out, &log).is_ok() {
+            println!("go goroutine dump of port {port} saved to {}", out.display());
+        }
+    }
+    let all: Vec<&str> = log.lines().collect();
+    let want = |l: &str| {
+        l.starts_with("goroutine ")
+            || ["peerExist", "addPeer", "NodeInfo", "isVerifier", "isLearner", "handleRoleChange", "sync.(*RWMutex)", "dialScheduler", "semacquire", "sync.(*Mutex)", "runtime.gopark"]
+                .iter()
+                .any(|k| l.contains(k))
+    };
+    let mut shown = 0;
+    for l in all.iter().filter(|l| want(l)) {
+        println!("    {l}");
+        shown += 1;
+        if shown >= 120 {
+            println!("    ... (full dump in the log / QUORUM_HANG_DUMP_DIR)");
+            break;
+        }
+    }
+}
+
 fn spawn_go(spec: &Spec, join_existing: u16, work: &Path) -> GoMember {
     let (child, log) = spawn_geth(GO_RAFTLO_GETH, "go", spec, join_existing, work);
+    register_go_rpc_proc(spec.http, child.id(), &log);
     let mut m = GoMember { spec: spec.clone(), child, log };
     wait_for("go rpc", 180, || {
         if let Some(st) = m.child.try_wait().unwrap() {
@@ -367,6 +459,7 @@ fn spawn_geth(bin: &str, prefix: &str, spec: &Spec, join_existing: u16, work: &P
 
 impl GoMember {
     pub fn kill(&mut self) {
+        unregister_go_rpc_proc(self.spec.http, self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -390,6 +483,7 @@ impl GoMember {
 
 impl Drop for GoMember {
     fn drop(&mut self) {
+        unregister_go_rpc_proc(self.spec.http, self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

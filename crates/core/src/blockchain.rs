@@ -217,6 +217,15 @@ impl Scope {
         Some(sub)
     }
 
+    pub(crate) fn track_sub<T: Clone + Send + 'static>(&self, sub: Subscription<T>) -> Option<Subscription<T>> {
+        let mut g = self.inner.lock().unwrap();
+        if g.0 {
+            return None;
+        }
+        g.1.push(sub.unsubscribe_fn());
+        Some(sub)
+    }
+
     pub(crate) fn close(&self) {
         let mut g = self.inner.lock().unwrap();
         g.0 = true;
@@ -567,8 +576,11 @@ impl BlockChain {
         if let Some(limit) = tx_lookup_limit {
             bc.tx_lookup_limit.store(limit, Ordering::SeqCst);
 
+            // Subscribe before the background maintainer starts: a block inserted right after
+            // construction must not be missed by the tx index updater.
+            let head_sub = bc.subscribe_chain_head_event();
             bc.wg.add(1);
-            Self::spawn_maintain_tx_index(&bc, tx_index_block);
+            Self::spawn_maintain_tx_index(&bc, tx_index_block, head_sub);
         }
         // If periodic cache journal is required, spin it up.
         if !bc.cache_config.trie_clean_rejournal.is_zero() {
@@ -2841,18 +2853,18 @@ impl BlockChain {
     ///
     /// The user can adjust the txlookuplimit value for each launch after fast sync, Geth will
     /// automatically construct the missing indices and delete the extra indices.
-    fn spawn_maintain_tx_index(bc: &Arc<BlockChain>, ancients: u64) {
+    fn spawn_maintain_tx_index(bc: &Arc<BlockChain>, ancients: u64, head_sub: Option<(Receiver<ChainHeadEvent>, Subscription<ChainHeadEvent>)>) {
         let me = bc.clone();
         std::thread::Builder::new()
             .name("tx-index-maintainer".into())
             .spawn(move || {
-                me.maintain_tx_index(ancients);
+                me.maintain_tx_index(ancients, head_sub);
                 me.wg.done();
             })
             .expect("spawn tx index maintainer");
     }
 
-    fn maintain_tx_index(self: &Arc<Self>, ancients: u64) {
+    fn maintain_tx_index(self: &Arc<Self>, ancients: u64, head_sub: Option<(Receiver<ChainHeadEvent>, Subscription<ChainHeadEvent>)>) {
         let interrupt = quorum_ethdb::rawdb::Interrupt::new();
         {
             let i = interrupt.clone();
@@ -2906,8 +2918,9 @@ impl BlockChain {
                 }
             }
         };
-        // Any reindexing done, start listening to chain events and moving the index window
-        let (rx, _sub) = match self.subscribe_chain_head_event() {
+        // Any reindexing done, start moving the index window with the head events subscribed
+        // when the chain was created (so none was lost while the initial pass ran).
+        let (rx, _sub) = match head_sub {
             Some(s) => s,
             None => return,
         };

@@ -115,6 +115,13 @@ fn rust_snap_syncs_from_go() {
             // the cycle ends a moment after the head passes the target (the source keeps sealing)
             until("snap sync to be auto disabled after the cycle", Duration::from_secs(30), || !rs.handler.fast_sync_enabled()).await;
 
+            // Keep the source sealing until the Rust node has caught up with its head. A block
+            // sealed while the node is still far behind can legitimately be dropped by the
+            // block fetcher (it is more than MAX_QUEUE_DIST ahead), and with the workload
+            // stopped no later block would announce it again.
+            let caught_up = go.block_number();
+            wait_rust_block(&rs, caught_up, Duration::from_secs(60), || tail(&go)).await;
+
             // stop the workload, let both settle on one head
             stop.store(true, Ordering::SeqCst);
             let created = merge(created, bg.await.unwrap());

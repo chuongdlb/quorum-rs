@@ -4,7 +4,8 @@
 # requests keep coming, and all must do so T after they stop. Go-only, one Rust validator, Rust-only, and the mutant
 # (Rust does not restart the timer on a repeated request: QUORUM_MUTANT=E in the private build).
 cd "$(dirname "$0")"
-EBW=/Users/henry/source/quorum-rs-toolchain/scratch/storage/eb
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 run() { tag=$1; shift
   [ -f $EBW/results/$tag.json ] && return
   echo "$(date +%T) $tag uptime: $(uptime | sed 's/.*load/load/')"

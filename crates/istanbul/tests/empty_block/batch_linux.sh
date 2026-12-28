@@ -2,7 +2,8 @@
 # Linux-container runs (see linux/README in the commit message): `batch_linux.sh a|b-<net>|c|d` inside the container with
 # EB_WORK, GO_GETH, RUST_GETH set. Results go to $EB_WORK/results.
 cd "$(dirname "$0")"
-EBW=${EB_WORK:-/work}
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 run() { tag=$1; shift
   [ -f $EBW/results/$tag.json ] && return
   echo "$(date +%T) $tag load: $(cut -d' ' -f1-3 /proc/loadavg)"

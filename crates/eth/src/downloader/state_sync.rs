@@ -54,6 +54,9 @@ pub(super) struct StateReq {
     response: Option<Vec<Vec<u8>>>,
     /// Flag whether the peer dropped off early
     dropped: bool,
+    /// Ack fired by the fetcher once the request is tracked and put on the wire. The sync loop
+    /// waits for it before assigning more tasks, as Go's unbuffered `trackStateReq` send does.
+    ready: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl StateReq {
@@ -73,9 +76,11 @@ pub(super) struct StateSync {
     sched: Mutex<Option<StateScheduler>>,
     /// Signalled once the sync loop starts
     started: Signal,
-    /// Delivery channel multiplexing peer responses
-    deliver_tx: mpsc::Sender<StateReq>,
-    deliver_rx: tokio::sync::Mutex<mpsc::Receiver<StateReq>>,
+    /// Finished requests handed to the loop (Go's unbuffered `deliver`). Everything still in the
+    /// queue when a job ends is made idle in `spindown_state_sync`, so nothing is lost.
+    deliver: Mutex<VecDeque<StateReq>>,
+    /// Wakes the loop when a finished request is queued for processing
+    deliver_notify: tokio::sync::Notify,
     /// Signal a termination request
     cancel: Signal,
     /// Signalled when the sync has terminated
@@ -95,14 +100,13 @@ impl StateSync {
     pub(super) fn new(d: Arc<Downloader>, root: Hash) -> Arc<StateSync> {
         let db: Arc<dyn quorum_ethdb::KeyValueReader + Send + Sync> = d.state_db.clone();
         let sched = new_state_sync(root, db, d.state_bloom.clone(), None);
-        let (deliver_tx, deliver_rx) = mpsc::channel(1);
         Arc::new(StateSync {
             d,
             root,
             sched: Mutex::new(Some(sched)),
             started: Signal::new(),
-            deliver_tx,
-            deliver_rx: tokio::sync::Mutex::new(deliver_rx),
+            deliver: Mutex::new(VecDeque::new()),
+            deliver_notify: tokio::sync::Notify::new(),
             cancel: Signal::new(),
             done: Signal::new(),
             err: Mutex::new(None),
@@ -179,55 +183,69 @@ impl Loop<'_> {
     async fn run_loop(&mut self, new_peer: &mut mpsc::UnboundedReceiver<Arc<PeerConnection>>) -> Result<()> {
         let d = &self.s.d;
         // Keep assigning new tasks until the sync completes or aborts
-        let state = self.s;
-        let mut deliver_rx = state.deliver_rx.lock().await;
         while self.sched.pending() > 0 {
             self.commit(false)?;
             self.assign_tasks().await;
-            // Tasks assigned, wait for something to happen
-            let cancel = d.cancel_signal();
-            tokio::select! {
-                _ = new_peer.recv() => {
-                    // New peer arrived, try to assign it download tasks
-                }
-                _ = self.s.cancel.wait() => return Err(Error::new(ErrKind::CancelStateFetch)),
-                _ = cancel.wait() => return Err(Error::new(ErrKind::Canceled)),
-                req = deliver_rx.recv() => {
-                    let Some(req) = req else { return Err(Error::new(ErrKind::CancelStateFetch)) };
-                    // Response, disconnect or timeout triggered, drop the peer if stalling
-                    quorum_log::trace!("Received node data response", "peer" => req.peer.id.as_str(), "count" => req.response.as_ref().map_or(0, |r| r.len()), "dropped" => req.dropped, "timeout" => (!req.dropped && req.timed_out()));
-                    if req.n_items <= 2 && !req.dropped && req.timed_out() {
-                        // 2 items are the minimum requested, if even that times out, we've no use of
-                        // this peer at the moment.
-                        quorum_log::warn!("Stalling state sync, dropping peer", "peer" => req.peer.id.as_str());
-                        match &d.drop_peer {
-                            None => {
-                                // The dropPeer method is nil when `--copydb` is used for a local copy.
-                                // Timeouts can occur if e.g. compaction hits at the wrong time, and can be ignored
-                                quorum_log::warn!("Downloader wants to drop peer, but peerdrop-function is not set", "peer" => req.peer.id.as_str());
-                            }
-                            Some(f) => {
-                                f(&req.peer.id);
-                                // If this peer was the master peer, abort sync immediately
-                                let master = req.peer.id == d.cancel_peer();
-                                if master {
-                                    d.cancel();
-                                    return Err(Error::new(ErrKind::Timeout));
-                                }
-                            }
-                        }
+            // Take a delivered response, or wait for something to happen. The queue is checked
+            // before waiting so a notification that was already consumed never delays a response.
+            let queued = { self.s.deliver.lock().unwrap().pop_front() };
+            let req = if let Some(req) = queued {
+                req
+            } else {
+                let cancel = d.cancel_signal();
+                tokio::select! {
+                    _ = new_peer.recv() => {
+                        // New peer arrived, try to assign it download tasks
+                        continue;
                     }
-                    // Process all the received blobs and check for stale delivery
-                    let delivered_at = req.delivered;
-                    let peer = req.peer.clone();
-                    let (delivered, err) = self.process(req);
-                    peer.set_node_data_idle(delivered, delivered_at);
-                    if let Err(err) = err {
-                        quorum_log::warn!("Node data write error", "err" => err.to_string());
-                        return Err(err);
+                    _ = self.s.cancel.wait() => return Err(Error::new(ErrKind::CancelStateFetch)),
+                    _ = cancel.wait() => return Err(Error::new(ErrKind::Canceled)),
+                    _ = self.s.deliver_notify.notified() => {}
+                }
+                match { self.s.deliver.lock().unwrap().pop_front() } {
+                    Some(req) => req,
+                    None => continue,
+                }
+            };
+            self.process_delivery(req)?;
+        }
+        Ok(())
+    }
+
+    /// Go's `case req := <-s.deliver` body: processes one response, disconnect or timeout.
+    fn process_delivery(&mut self, req: StateReq) -> Result<()> {
+        let d = &self.s.d;
+        // Response, disconnect or timeout triggered, drop the peer if stalling
+        quorum_log::trace!("Received node data response", "peer" => req.peer.id.as_str(), "count" => req.response.as_ref().map_or(0, |r| r.len()), "dropped" => req.dropped, "timeout" => (!req.dropped && req.timed_out()));
+        if req.n_items <= 2 && !req.dropped && req.timed_out() {
+            // 2 items are the minimum requested, if even that times out, we've no use of
+            // this peer at the moment.
+            quorum_log::warn!("Stalling state sync, dropping peer", "peer" => req.peer.id.as_str());
+            match &d.drop_peer {
+                None => {
+                    // The dropPeer method is nil when `--copydb` is used for a local copy.
+                    // Timeouts can occur if e.g. compaction hits at the wrong time, and can be ignored
+                    quorum_log::warn!("Downloader wants to drop peer, but peerdrop-function is not set", "peer" => req.peer.id.as_str());
+                }
+                Some(f) => {
+                    f(&req.peer.id);
+                    // If this peer was the master peer, abort sync immediately
+                    let master = req.peer.id == d.cancel_peer();
+                    if master {
+                        d.cancel();
+                        return Err(Error::new(ErrKind::Timeout));
                     }
                 }
             }
+        }
+        // Process all the received blobs and check for stale delivery
+        let delivered_at = req.delivered;
+        let peer = req.peer.clone();
+        let (delivered, err) = self.process(req);
+        peer.set_node_data_idle(delivered, delivered_at);
+        if let Err(err) = err {
+            quorum_log::warn!("Node data write error", "err" => err.to_string());
+            return Err(err);
         }
         Ok(())
     }
@@ -265,22 +283,32 @@ impl Loop<'_> {
                 delivered: Instant::now(),
                 response: None,
                 dropped: false,
+                ready: None,
             };
-            let (mut nodes, _paths, codes) = self.fill_tasks(cap, &mut req);
+            let (nodes, _paths, codes) = self.fill_tasks(cap, &mut req);
 
-            // If the peer was assigned tasks to fetch, send the network request
+            // If the peer was assigned tasks to fetch, hand the request to the state fetcher,
+            // which registers it and sends it (as Go's unbuffered trackStateReq makes sure the
+            // request is tracked before it goes on the wire).
             if nodes.len() + codes.len() > 0 {
                 quorum_log::trace!("Requesting batch of state data", "peer" => short(&p.id), "nodes" => nodes.len(), "codes" => codes.len(), "root" => format!("{:x}", self.s.root));
+                let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+                req.ready = Some(ready_tx);
                 let cancel = d.cancel_signal();
-                tokio::select! {
-                    r = d.track_state_req_tx.send(req) => {
-                        if r.is_ok() {
-                            nodes.extend(codes);
-                            let _ = p.fetch_node_data(nodes); // Unified retrieval under eth/6x
-                        }
+                let sent = tokio::select! {
+                    r = d.track_state_req_tx.send(req) => r.is_ok(),
+                    _ = self.s.cancel.wait() => false,
+                    _ = cancel.wait() => false,
+                };
+                if sent {
+                    // Wait until the fetcher has registered the request and marked the peer busy.
+                    // Without this the loop could come back, still see the peer as idle and
+                    // assign it a second request before the first one is tracked and sent.
+                    tokio::select! {
+                        _ = ready_rx => {}
+                        _ = self.s.cancel.wait() => {}
+                        _ = cancel.wait() => {}
                     }
-                    _ = self.s.cancel.wait() => {}
-                    _ = cancel.wait() => {}
                 }
             }
         }
@@ -563,47 +591,42 @@ impl Downloader {
         let quit = self.quit.clone();
 
         let next = loop {
+            // Hand all finished requests to the sync loop's queue (Go's unbuffered `s.deliver`).
+            // Unlike a channel send, queuing never blocks: the loop may be busy assigning tasks
+            // or the fetcher may be about to spindown, which drains the queue and idles peers.
+            if !finished.is_empty() {
+                s.deliver.lock().unwrap().extend(finished.drain(..));
+                s.deliver_notify.notify_one();
+            }
             tokio::select! {
                 // The stateSync lifecycle:
                 next = start_rx.recv() => {
-                    self.spindown_state_sync(&mut active, &mut finished, state_rx, &mut timeout_rx, &mut peer_drop).await;
+                    while track_rx.try_recv().is_ok() {}
+                    self.spindown_state_sync(&s, &mut active, &mut finished, state_rx, &mut timeout_rx, &mut peer_drop).await;
                     break next;
                 }
                 _ = s.done.wait() => {
-                    self.spindown_state_sync(&mut active, &mut finished, state_rx, &mut timeout_rx, &mut peer_drop).await;
+                    // Requests queued but not yet tracked were never sent to a peer.
+                    while track_rx.try_recv().is_ok() {}
+                    self.spindown_state_sync(&s, &mut active, &mut finished, state_rx, &mut timeout_rx, &mut peer_drop).await;
                     break None;
                 }
                 _ = quit.wait() => {
                     // Go's quitCh is only observed by the outer fetcher loop; make the job
                     // end so nothing waits for it.
                     s.cancel.fire();
-                    self.spindown_state_sync(&mut active, &mut finished, state_rx, &mut timeout_rx, &mut peer_drop).await;
+                    while track_rx.try_recv().is_ok() {}
+                    self.spindown_state_sync(&s, &mut active, &mut finished, state_rx, &mut timeout_rx, &mut peer_drop).await;
                     break None;
-                }
-
-                // Send the next finished request to the current sync:
-                permit = s.deliver_tx.reserve(), if !finished.is_empty() => {
-                    if let Ok(permit) = permit {
-                        permit.send(finished.pop_front().unwrap());
-                    }
                 }
 
                 // Handle incoming state packs:
                 pack = state_rx.recv() => {
                     let Some(pack) = pack else { break None };
-                    // Discard any data not requested (or previously timed out)
-                    let found = match active.remove(pack.peer_id()) {
-                        Some(a) => Some(a),
-                        None => {
-                            // Go's `trackStateReq` is unbuffered: the request is tracked before
-                            // it is sent. Here the channel buffers a request, so an answer can
-                            // be picked up first: track what is waiting, then look again.
-                            while let Ok(req) = track_rx.try_recv() {
-                                track_request(&mut active, &mut finished, &mut next_id, &timeout_tx, req);
-                            }
-                            active.remove(pack.peer_id())
-                        }
-                    };
+                    // Discard any data not requested (or previously timed out). A request is
+                    // tracked and sent in the same step, so an answer can only match an active
+                    // request (or a stale answer to a timed-out one).
+                    let found = active.remove(pack.peer_id());
                     let Some(a) = found else {
                         quorum_log::debug!("Unrequested node data", "peer" => pack.peer_id(), "len" => pack.items());
                         continue;
@@ -646,10 +669,22 @@ impl Downloader {
                     finished.push_back(req);
                 }
 
-                // Track outgoing state requests:
+                // Track outgoing state requests and send them on the wire right after tracking
+                // (Go: the unbuffered `d.trackStateReq <- req` in assignTasks is received here,
+                // then assignTasks calls fetchNodeData; doing both here closes the window where
+                // a cancellation could leave a sent request untracked).
                 req = track_rx.recv() => {
-                    let Some(req) = req else { break None };
+                    let Some(mut req) = req else { break None };
+                    let ready = req.ready.take();
+                    let mut hashes: Vec<Hash> = req.trie_tasks.keys().cloned().collect();
+                    hashes.extend(req.code_tasks.keys().cloned());
+                    let peer = req.peer.clone();
                     track_request(&mut active, &mut finished, &mut next_id, &timeout_tx, req);
+                    let _ = peer.fetch_node_data(hashes);
+                    // The peer is registered as busy now; let the loop assign more tasks.
+                    if let Some(ready) = ready {
+                        let _ = ready.send(());
+                    }
                 }
             }
         };
@@ -669,6 +704,7 @@ impl Downloader {
     /// all peers are marked as idle and de facto _are_ idle.
     async fn spindown_state_sync(
         &self,
+        s: &StateSync,
         active: &mut HashMap<String, Active>,
         finished: &mut VecDeque<StateReq>,
         state_rx: &mut mpsc::Receiver<DataPack>,
@@ -703,10 +739,10 @@ impl Downloader {
             a.timer.abort();
             a.req.peer.set_node_data_idle(a.req.n_items as usize, Instant::now());
         }
-        // The 'finished' set contains deliveries that we were going to pass to processing.
-        // Those are now moot, but we still need to set those peers as idle, which would
-        // otherwise have been done after processing
-        for req in finished.drain(..) {
+        // The 'finished' set and the delivered queue contain responses that we were going to
+        // pass to processing. Those are now moot, but we still need to set those peers as
+        // idle, which would otherwise have been done after processing.
+        for req in finished.drain(..).chain(s.deliver.lock().unwrap().drain(..)) {
             req.peer.set_node_data_idle(req.n_items as usize, Instant::now());
         }
     }

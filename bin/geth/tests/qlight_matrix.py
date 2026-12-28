@@ -14,13 +14,14 @@ Usage: qlight_matrix.py [S,C ...]   (go|rust each; default all four pairings, on
 import json, os, shutil, subprocess, sys, tempfile, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "..", "acceptance", "bench", "lib")))
+from common import free_port  # noqa: E402
 GO = os.environ.get("GO_GETH", "/Users/henry/source/quorum-rs-toolchain/gobin/geth")
 RS = os.environ.get("RUST_GETH", os.path.join(HERE, "../../../target-chain/debug/geth"))
 INPUTS = os.environ.get("INPUTS", "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/interop-inputs")
 GENESIS = os.path.join(INPUTS, "genesis-clique1-w4.json")
 SIGNER = "cbad4513dd85131c804fc2b0d494b29aa0073ac4"
 ENV = dict(os.environ, PRIVATE_CONFIG="ignore")
-SP2P, SRPC, SQ, CRPC = 30394, 28595, 30395, 28596
 
 
 def rpc(port, method, params=(), timeout=10):
@@ -50,6 +51,7 @@ def wait(cond, secs, step=0.5):
 
 def pair(s_kind, c_kind):
     S, C = (GO if s_kind == "go" else RS), (GO if c_kind == "go" else RS)
+    SP2P, SRPC, SQ, CRPC, CP2P = free_port(), free_port(), free_port(), free_port(), free_port()
     w = tempfile.mkdtemp(prefix="qlight-")
     ds, dc = os.path.join(w, "s"), os.path.join(w, "c")
     for b, d in ((S, ds), (C, dc)):
@@ -74,7 +76,7 @@ def pair(s_kind, c_kind):
         nodeid = rpc(SRPC, "admin_nodeInfo")["enode"].split("//")[1].split("@")[0]
         enode = f"enode://{nodeid}@127.0.0.1:{SQ}?discport=0"
         lc = open(os.path.join(w, "c.log"), "w")
-        pc = subprocess.Popen([C, "--datadir", dc, "--port", "30397", "--http.port", str(CRPC), "--http.api", "eth,net,admin,personal,web3,qlight", "--qlight.client", "--qlight.client.serverNode", enode,
+        pc = subprocess.Popen([C, "--datadir", dc, "--port", str(CP2P), "--http.port", str(CRPC), "--http.api", "eth,net,admin,personal,web3,qlight", "--qlight.client", "--qlight.client.serverNode", enode,
                                "--qlight.client.serverNodeRPC", f"http://127.0.0.1:{SRPC}", "--qlight.client.psi", "private"] + common, env=ENV, stdout=lc, stderr=subprocess.STDOUT)
         t0 = time.time()
         ok = wait(lambda: head(CRPC) >= 6, 60)

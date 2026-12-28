@@ -12,7 +12,7 @@ use quorum_p2p::enode::{self, LocalNode, DB};
 use quorum_p2p::nat;
 use quorum_p2p::netutil::Netlist;
 use std::io::Write;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 /// Go `utils.Fatalf`: writes `Fatal: msg` to stdout and stderr (only once when both are the
@@ -129,6 +129,14 @@ fn split_host_port(hostport: &str) -> Result<(String, String), String> {
     Ok((host, rest.to_string()))
 }
 
+/// Text of Go's resolver error for a getaddrinfo code: the platform's `gai_strerror`.
+fn gai_error(rc: libc::c_int) -> String {
+    unsafe {
+        let p = libc::gai_strerror(rc);
+        if p.is_null() { "unknown error".to_string() } else { std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned() }
+    }
+}
+
 /// Go `net.LookupPort`: numeric ports or service names of the system database.
 fn lookup_port(port: &str) -> Result<u16, String> {
     // Go's parsePort (net/port.go): an optional sign and decimal digits; the empty string is port 0.
@@ -154,14 +162,40 @@ fn lookup_port(port: &str) -> Result<u16, String> {
         }
         return Ok(n as u16);
     }
+    // Go resolves a service name through getaddrinfo (the system resolver), and its error
+    // text is the platform's gai_strerror (e.g. "Servname not supported for ai_socktype" on
+    // Linux, "nodename nor servname provided, or not known" on macOS), not the Rust
+    // ToSocketAddrs "unknown port" text.
     let name = std::ffi::CString::new(port).map_err(|_| "unknown port".to_string())?;
-    let proto = std::ffi::CString::new("udp").unwrap();
-    let ent = unsafe { libc::getservbyname(name.as_ptr(), proto.as_ptr()) };
-    if ent.is_null() {
-        return Err("unknown port".into());
+    let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+    hints.ai_family = libc::AF_UNSPEC;
+    hints.ai_socktype = libc::SOCK_DGRAM;
+    hints.ai_protocol = libc::IPPROTO_UDP;
+    let mut res: *mut libc::addrinfo = std::ptr::null_mut();
+    let rc = unsafe { libc::getaddrinfo(std::ptr::null(), name.as_ptr(), &hints, &mut res) };
+    if rc != 0 {
+        return Err(gai_error(rc));
     }
-    let p = unsafe { (*ent).s_port } as u16;
-    Ok(u16::from_be(p))
+    let mut port_out = None;
+    unsafe {
+        let mut cur = res;
+        while !cur.is_null() {
+            let ai = &*cur;
+            if !ai.ai_addr.is_null() {
+                match ai.ai_family {
+                    libc::AF_INET => port_out = Some(u16::from_be((*(ai.ai_addr as *const libc::sockaddr_in)).sin_port)),
+                    libc::AF_INET6 => port_out = Some(u16::from_be((*(ai.ai_addr as *const libc::sockaddr_in6)).sin6_port)),
+                    _ => {}
+                }
+                if port_out.is_some() {
+                    break;
+                }
+            }
+            cur = ai.ai_next;
+        }
+        libc::freeaddrinfo(res);
+    }
+    port_out.ok_or_else(|| "unknown port".to_string())
 }
 
 /// Go `net.ResolveUDPAddr("udp", addr)`.
@@ -170,10 +204,7 @@ fn resolve_udp_addr(addr: &str) -> Result<UdpAddr, String> {
     let port_n = match lookup_port(&port) {
         Ok(p) => p,
         Err(e) if e.is_empty() => return Err(format!("address {port}: invalid port")),
-        Err(e) => {
-            let text = if cfg!(target_os = "macos") { "nodename nor servname provided, or not known".to_string() } else { e };
-            return Err(format!("lookup udp/{port}: {text}"));
-        }
+        Err(e) => return Err(format!("lookup udp/{port}: {e}")),
     };
     if host.is_empty() {
         return Ok(UdpAddr { ip: None, port: port_n });
@@ -183,17 +214,54 @@ fn resolve_udp_addr(addr: &str) -> Result<UdpAddr, String> {
     if let Ok(ip) = literal.parse::<IpAddr>() {
         return Ok(UdpAddr { ip: Some(ip), port: port_n });
     }
-    match (host.as_str(), port_n).to_socket_addrs() {
-        Ok(addrs) => {
-            let all: Vec<SocketAddr> = addrs.collect();
-            // Go prefers IPv4 addresses.
-            let pick = all.iter().find(|a| a.is_ipv4()).or(all.first());
-            match pick {
-                Some(a) => Ok(UdpAddr { ip: Some(a.ip()), port: port_n }),
-                None => Err(format!("lookup {host}: no suitable address found")),
+    // Resolve through the system resolver exactly as Go does, so a failure carries the
+    // platform's resolver text (e.g. "Temporary failure in name resolution" vs "no such host").
+    let chost = std::ffi::CString::new(host.as_str()).map_err(|_| format!("lookup {host}: no such host"))?;
+    let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+    hints.ai_family = libc::AF_UNSPEC;
+    hints.ai_socktype = libc::SOCK_DGRAM;
+    hints.ai_protocol = libc::IPPROTO_UDP;
+    let mut res: *mut libc::addrinfo = std::ptr::null_mut();
+    let rc = unsafe { libc::getaddrinfo(chost.as_ptr(), std::ptr::null(), &hints, &mut res) };
+    if rc != 0 {
+        return Err(format!("lookup {host}: {}", gai_error(rc)));
+    }
+    let mut v4: Option<IpAddr> = None;
+    let mut any: Option<IpAddr> = None;
+    unsafe {
+        let mut cur = res;
+        while !cur.is_null() {
+            let ai = &*cur;
+            if !ai.ai_addr.is_null() {
+                match ai.ai_family {
+                    libc::AF_INET => {
+                        let sin = &*(ai.ai_addr as *const libc::sockaddr_in);
+                        let b = sin.sin_addr.s_addr.to_ne_bytes();
+                        let ip = IpAddr::V4(Ipv4Addr::new(b[0], b[1], b[2], b[3]));
+                        if v4.is_none() {
+                            v4 = Some(ip);
+                        }
+                        if any.is_none() {
+                            any = Some(ip);
+                        }
+                    }
+                    libc::AF_INET6 => {
+                        let sin6 = &*(ai.ai_addr as *const libc::sockaddr_in6);
+                        let ip = IpAddr::V6(Ipv6Addr::from(sin6.sin6_addr.s6_addr));
+                        if any.is_none() {
+                            any = Some(ip);
+                        }
+                    }
+                    _ => {}
+                }
             }
+            cur = ai.ai_next;
         }
-        Err(_) => Err(format!("lookup {host}: no such host")),
+        libc::freeaddrinfo(res);
+    }
+    match v4.or(any) {
+        Some(ip) => Ok(UdpAddr { ip: Some(ip), port: port_n }),
+        None => Err(format!("lookup {host}: no suitable address found")),
     }
 }
 
@@ -312,7 +380,17 @@ fn main() {
             let (tx, rx) = std::sync::mpsc::channel::<()>();
             _map_guard = Some(tx);
             let m = natm.clone();
-            std::thread::spawn(move || nat::map(&*m, rx, "udp", real_port, real_port, "ethereum discovery"));
+            // Go runs `nat.Map` in a goroutine. For `extip:` the mapping is immediate, and Go's
+            // mapping log normally precedes the local-node log below; wait for it so a slow
+            // thread start under load cannot reverse the order.
+            let wait_mapped = natm.is_ext_ip();
+            let (mapped_tx, mapped_rx) = std::sync::mpsc::channel::<()>();
+            std::thread::spawn(move || {
+                nat::map_with_ready(&*m, rx, "udp", real_port, real_port, "ethereum discovery", Some(mapped_tx))
+            });
+            if wait_mapped {
+                let _ = mapped_rx.recv();
+            }
         }
         if let Ok(ext) = natm.external_ip() {
             real_ip = ext;

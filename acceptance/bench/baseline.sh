@@ -4,7 +4,8 @@
 # hard-codes a 0.0.0.0 listener.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-OUT=${1:-/Users/henry/source/quorum-rs-toolchain/scratch/auditor/baseline}
+SCRATCH=${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}
+OUT=${1:-$SCRATCH/baseline}
 RUNS=${RUNS:-5}
 GO=/Users/henry/source/quorum-rs-toolchain/gobin
 GO_RAFTLO=/Users/henry/source/quorum-rs-toolchain/scratch/auditor/gobin-raftlo

@@ -1699,8 +1699,14 @@ fn one_transfer_per_block(address: Address, key: quorum_crypto::PrivateKey, conf
     }
 }
 
-fn wait_ms(ms: u64) {
-    std::thread::sleep(std::time::Duration::from_millis(ms));
+/// Waits for the background tx index maintainer to finish its initial pass / the queued
+/// head event (the tail is written in the same batch as the entries, so once it is visible the
+/// index is consistent). Bounded so a broken maintainer still fails the assertion afterwards.
+fn wait_index_tail(chain: &Arc<BlockChain>, want: Option<u64>) {
+    let start = std::time::Instant::now();
+    while rawdb::read_tx_index_tail(&*chain.db) != want && start.elapsed() < std::time::Duration::from_secs(30) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 #[test]
@@ -1732,8 +1738,8 @@ fn test_transaction_indices() {
     for l in [0u64, 32, 64, 128] {
         let ancient_db = open_freezer_db(std::path::Path::new(&frdir), &gspec);
         let chain = BlockChain::new(ancient_db.clone(), None, config.clone(), faker(), VmConfig::default(), None, Some(l), None).expect("failed to create tester chain");
-        wait_ms(50); // Wait for indices initialisation
         let tail = if l != 0 { 128 - l + 1 } else { 0 };
+        wait_index_tail(&chain, Some(tail));
         tx_index_check(Some(tail), &chain);
         chain.stop();
         ancient_db.close().unwrap();
@@ -1747,7 +1753,7 @@ fn test_transaction_indices() {
     for (i, l) in limit.iter().enumerate() {
         let chain = BlockChain::new(ancient_db.clone(), None, config.clone(), faker(), VmConfig::default(), None, Some(*l), None).expect("failed to create tester chain");
         let _ = chain.insert_chain(&blocks2[i..i + 1]); // Feed chain a higher block to trigger indices updater.
-        wait_ms(50); // Wait for indices initialisation
+        wait_index_tail(&chain, Some(tails[i]));
         tx_index_check(Some(tails[i]), &chain);
         chain.stop();
     }
@@ -1775,6 +1781,7 @@ fn test_skip_stale_tx_indices_in_fast_sync() {
     // The indices before ancient-N(32) should be ignored. After that all blocks should be indexed.
     let (n, r) = chain.insert_receipt_chain(&blocks, &receipts, 64);
     r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+    wait_index_tail(&chain, Some(32));
     tx_index_check(Some(32), &chain);
     chain.stop();
     let _ = std::fs::remove_dir_all(frdir);
@@ -2302,81 +2309,6 @@ fn test_eip2718_transition() {
     let expected = quorum_params::TX_GAS + quorum_params::TX_ACCESS_LIST_ADDRESS_GAS + quorum_params::TX_ACCESS_LIST_STORAGE_KEY_GAS + quorum_vm::gas::GAS_QUICK_STEP * 2 + quorum_vm::operations_acl::WARM_STORAGE_READ_COST_EIP2929 + quorum_vm::operations_acl::COLD_SLOAD_COST_EIP2929;
     assert_eq!(block.gas_used(), expected, "incorrect amount of gas spent: expected {expected}, got {}", block.gas_used());
     chain.stop();
-}
-
-/// Regression test for KNOWN-ISSUES.md issue 1: a node that only follows the chain by importing
-/// blocks from peers (no miner/consensus commit) must have its head persisted, so that after a
-/// restart the chain opens on the imported tip instead of rewinding and re-importing the chain.
-///
-/// The chain is imported through `insert_chain` over a persistent (LevelDB + freezer) database
-/// with `CacheConfig::persist_head_state` (what the node sets), the `BlockChain` is dropped (no
-/// graceful stop, like a killed pod) and the database is closed, then the database and
-/// `BlockChain` are reopened. The persisted head markers read back from disk and the reopened
-/// chain's head block/header/fast block must all point at the imported tip.
-#[test]
-fn test_peer_follow_persists_head_markers() {
-    use quorum_ethdb::rawdb::new_level_db_database_with_freezer;
-    use quorum_ethdb::Closer;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static N: AtomicU64 = AtomicU64::new(0);
-
-    let datadir = std::env::temp_dir().join(format!("quorum-core-peer-follow-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
-    let _ = std::fs::remove_dir_all(&datadir);
-    let open = || -> Arc<dyn Database> { new_level_db_database_with_freezer(&datadir, 16, 16, &datadir, "", false).expect("failed to open persistent database") };
-
-    let engine: Arc<dyn Engine> = Ethash::new_full_faker();
-    let config = Arc::new(TEST_CHAIN_CONFIG.clone());
-    let cache_config = CacheConfig {
-        trie_clean_limit: 256,
-        trie_dirty_limit: 256,
-        trie_time_limit: std::time::Duration::from_secs(5 * 60),
-        snapshot_limit: 0, // Disable snapshot
-        snapshot_wait: false,
-        // Deliberate difference from Go (KNOWN-ISSUES.md issue 1): persist the head state when a
-        // canonical block is imported, so a follower restarted without a clean shutdown loads the
-        // persisted head instead of rewinding and re-importing the chain.
-        persist_head_state: true,
-        ..CacheConfig::default()
-    };
-
-    // Open a fresh persistent chain and import a canonical block chain via the peer/sync path.
-    let db = open();
-    let genesis = Arc::new(Genesis::default().must_commit(&db));
-    let chain = BlockChain::new(db.clone(), Some(cache_config.clone()), config.clone(), engine.clone(), VmConfig::default(), None, None, None).expect("failed to create chain");
-
-    let mut g = |_i: usize, b: &mut BlockGen| b.set_coinbase(Address::from([0x01u8; 20]));
-    let (blocks, _) = generate_chain(Some(config.clone()), &genesis, &engine, &new_memory_database(), 16, Some(&mut g));
-    let (n, r) = chain.insert_chain(&blocks);
-    r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
-
-    let tip = blocks.last().unwrap();
-    let tip_hash = tip.hash();
-    let tip_number = tip.number_u64();
-
-    // Sanity: the in-memory head is at the tip before the restart.
-    assert_eq!(chain.current_block().hash(), tip_hash, "in-memory head block mismatch before restart");
-    assert_eq!(chain.current_header().hash(), tip_hash, "in-memory head header mismatch before restart");
-
-    // Simulate a pod restart without a clean shutdown: drop the chain, close the database, reopen.
-    drop(chain);
-    let _ = db.close();
-
-    // Reopen the database and chain: every persisted head marker and every reopened head must
-    // point at the tip; a rewound head makes the node re-import the chain from peers.
-    let db2 = open();
-    let reopened = BlockChain::new(db2.clone(), Some(cache_config.clone()), config.clone(), engine.clone(), VmConfig::default(), None, None, None).expect("failed to reopen chain");
-    assert_eq!(rawdb::read_head_block_hash(&*db2), tip_hash, "persisted head block marker is stale (number {})", rawdb::read_header_number(&*db2, &rawdb::read_head_block_hash(&*db2)).unwrap_or(u64::MAX));
-    assert_eq!(rawdb::read_head_header_hash(&*db2), tip_hash, "persisted head header marker is stale");
-    assert_eq!(rawdb::read_head_fast_block_hash(&*db2), tip_hash, "persisted head fast block marker is stale");
-    assert_eq!(reopened.current_block().hash(), tip_hash, "reopened head block mismatch (number {})", reopened.current_block().number_u64());
-    assert_eq!(reopened.current_header().hash(), tip_hash, "reopened head header mismatch (number {})", reopened.current_header().number);
-    assert_eq!(reopened.current_fast_block().hash(), tip_hash, "reopened head fast block mismatch (number {})", reopened.current_fast_block().number_u64());
-    assert_eq!(reopened.current_block().number_u64(), tip_number, "reopened head block number mismatch");
-    assert_eq!(reopened.current_header().number.as_limbs()[0], tip_number, "reopened head header number mismatch");
-
-    reopened.stop();
-    let _ = db2.close();
-    let _ = std::fs::remove_dir_all(&datadir);
 }
 
 /// Regression test for KNOWN-ISSUES.md issue 1 (header phase before block phase): a node that

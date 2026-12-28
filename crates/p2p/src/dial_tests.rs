@@ -10,7 +10,7 @@ use crate::test_util::{new_node, uint_id};
 use crate::conn::NetConn;
 use crate::util::{BoxFuture, Signal};
 use quorum_common::duration::Duration;
-use quorum_common::mclock::Simulated;
+use quorum_common::mclock::{Clock, Simulated};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 use tokio::sync::{mpsc, oneshot};
@@ -614,6 +614,25 @@ impl NodeResolver for ScriptedResolver {
     }
 }
 
+/// A fake dialer that records the simulated start time of every dial, then advances the
+/// simulated clock by `delay` before failing, like a dial that ran into its connect timeout.
+struct SlowDialer {
+    clock: Simulated,
+    delay: Duration,
+    dials: Arc<Mutex<Vec<(i64, Node)>>>,
+}
+
+impl NodeDialer for SlowDialer {
+    fn dial<'a>(&'a self, _ctx: Signal, dest: &'a Node) -> BoxFuture<'a, std::io::Result<NetConn>> {
+        Box::pin(async move {
+            let start = self.clock.now().0;
+            self.dials.lock().unwrap().push((start, dest.clone()));
+            self.clock.run(self.delay);
+            Err(std::io::Error::other("dial timeout"))
+        })
+    }
+}
+
 /// A fake dialer that records every destination and fails immediately (no socket is opened).
 struct RecordingDialer {
     dials: Arc<Mutex<Vec<Node>>>,
@@ -750,6 +769,10 @@ async fn static_dial_unresolved_at_startup_is_retried() {
         }
         advance_sim(&clock, 1000).await;
     }
+    // The clock is now frozen at the end of the 40 s window. Give the scheduler and the
+    // tasks it spawned real CPU time to react to the simulated timers that fired in that
+    // window (they can be starved under host load), without moving simulated time further.
+    let _ = wait_real(|| !dials.lock().unwrap().is_empty()).await;
     let d = dials.lock().unwrap().clone();
     assert!(
         !d.is_empty(),
@@ -796,6 +819,9 @@ async fn static_dial_hostname_failure_resolves_again() {
         }
         advance_sim(&clock, 1000).await;
     }
+    // Allow the tasks to process the timers that fired at the end of the 90 s window; the
+    // simulated clock stays frozen at that deadline.
+    let _ = wait_real(|| dials.lock().unwrap().last().and_then(|n| n.ip()) == Some(ip3)).await;
     let d = dials.lock().unwrap().clone();
     assert_eq!(d.last().and_then(|n| n.ip()), Some(ip3), "hostname static peer was not re-resolved and re-dialed after repeated failures: {d:?}");
     assert_eq!(d[0].ip(), Some(ip1));
@@ -804,6 +830,46 @@ async fn static_dial_hostname_failure_resolves_again() {
     assert!(d.iter().all(|n| n.ip().is_some()), "dialed nodes carry the resolved IP");
     assert!(dns.hosts.lock().unwrap().iter().all(|h| h == "validator-3.test"));
     assert!(dns.call_count() >= 3, "each failed dial must look up the static hostname again");
+    ds.stop().await;
+}
+
+/// KNOWN-ISSUES.md #2: a static DNS peer whose dials keep failing is re-resolved and
+/// redialed on every dial-history cycle (~35 s), not throttled out of every other cycle by
+/// the resolve delay. The regression: after a successful resolve the resolve delay was
+/// reset to Go's 60 s, longer than the 35 s history expiry, so the peer was only dialed
+/// every ~70 s.
+#[tokio::test(flavor = "multi_thread")]
+async fn static_dial_hostname_redials_every_history_cycle() {
+    let clock = Simulated::new();
+    advance_sim(&clock, 1000).await;
+    let ip: std::net::IpAddr = "127.0.0.9".parse().unwrap();
+    let dns = Arc::new(ScriptedResolver::new(vec![Some(ip)], Some(ip)));
+    let dials = Arc::new(Mutex::new(Vec::new()));
+    let ds = Arc::new(DialScheduler::new(
+        static_cfg(dns.clone(), dials.clone(), &clock),
+        Arc::new(EmptyIterator),
+        test_setup(),
+    ));
+    ds.add_static(hostname_node("down.test")).await;
+    assert!(wait_real(|| dials.lock().unwrap().len() >= 2).await, "initial dial and forced re-resolve dial did not happen");
+    let before = dials.lock().unwrap().len();
+    let calls_before = dns.call_count();
+    // One dial-history cycle (35 s) plus 1 s of margin. A static DNS peer must be retried
+    // and re-resolved within it.
+    for _ in 0..36 {
+        if dials.lock().unwrap().len() > before {
+            break;
+        }
+        advance_sim(&clock, 1000).await;
+    }
+    // The last simulated second of the 36 s window may have fired the history timer just
+    // before the loop exited; wait in real time for the scheduler to run it while the
+    // simulated clock stays frozen at 36 s (so a slower, real regression still fails here).
+    let _ = wait_real(|| dials.lock().unwrap().len() > before).await;
+    let after = dials.lock().unwrap().len();
+    assert!(after > before, "static DNS peer was not redialed on the next 35 s dial-history cycle (dials {before} -> {after}, dns calls {calls_before} -> {})", dns.call_count());
+    assert!(dns.call_count() > calls_before, "the static hostname was not re-resolved on the retry");
+    assert!(dials.lock().unwrap().iter().all(|n| n.ip() == Some(ip) && n.host() == "down.test"));
     ds.stop().await;
 }
 
@@ -834,6 +900,7 @@ async fn static_dial_hostname_net_restrict_checks_resolved_ip() {
         }
         advance_sim(&clock, 1000).await;
     }
+    let _ = wait_real(|| !dials_ok.lock().unwrap().is_empty()).await;
     let d = dials_ok.lock().unwrap().clone();
     assert_eq!(d.first().and_then(|n| n.ip()), Some(allowed), "allowed DNS static peer was not dialed after netrestrict deferred check");
     ds_ok.stop().await;
@@ -844,7 +911,7 @@ async fn static_dial_hostname_net_restrict_checks_resolved_ip() {
     let dns_bad = Arc::new(ScriptedResolver::new(vec![None, Some(blocked)], Some(blocked)));
     let dials_bad = Arc::new(Mutex::new(Vec::new()));
     let ds_bad = Arc::new(DialScheduler::new(
-        static_cfg_with_resolver(dns_bad, Some(nr), dials_bad.clone(), &clock2),
+        static_cfg_with_resolver(dns_bad.clone(), Some(nr), dials_bad.clone(), &clock2),
         Arc::new(EmptyIterator),
         test_setup(),
     ));
@@ -855,7 +922,11 @@ async fn static_dial_hostname_net_restrict_checks_resolved_ip() {
     for _ in 0..4 {
         advance_sim(&clock2, 10_000).await;
     }
+    // Wait for the retry cycle's DNS lookup to actually happen (it is followed by the
+    // netrestrict check), so a starved scheduler cannot make an illegal dial go unnoticed.
+    let retried = wait_real(|| dns_bad.call_count() >= 2).await;
     assert!(dials_bad.lock().unwrap().is_empty(), "DNS static peer resolving to a non-whitelisted IP must not be dialed");
+    assert!(retried, "the blocked static peer's retry DNS lookup did not run within the simulated window");
     ds_bad.stop().await;
 }
 
@@ -944,4 +1015,146 @@ async fn dns_wiring_ip_static_peer_uses_discovery_resolver() {
     let got = resolver.resolve(&ip_node).await.expect("discovery answer");
     assert_eq!(got.id(), resolved.id());
     assert_eq!(*seen.lock().unwrap(), vec![ip_node.id()], "an IP static peer must delegate to discovery, not DNS");
+}
+
+
+/// KNOWN-ISSUES.md #2: a static node parsed for the static/trusted peer list keeps its DNS name
+/// and does not do a blocking DNS lookup in `Node::ip()`; the dial scheduler resolves it.
+#[test]
+fn static_node_ip_does_not_resolve_blocking() {
+    let n = Node::parse_static(&format!("enode://{STATIC_PK}@localhost:30303?discport=0")).expect("static hostname parses");
+    assert_eq!(n.host(), "localhost");
+    assert_eq!(n.stored_ip(), None, "the static parser must not resolve the name at parse time");
+    assert_eq!(n.ip(), None, "Node::ip() must not perform a blocking DNS lookup for a static hostname");
+}
+
+/// KNOWN-ISSUES.md #2: a static DNS peer whose first resolution is rejected by netrestrict must
+/// stay in the static pool, be re-resolved, and connect when the name later resolves to an
+/// allowed address.
+#[tokio::test(flavor = "multi_thread")]
+async fn static_dial_hostname_rejected_by_net_restrict_retries_and_connects() {
+    let clock = Simulated::new();
+    advance_sim(&clock, 1000).await;
+    let blocked: std::net::IpAddr = "127.0.3.10".parse().unwrap();
+    let allowed: std::net::IpAddr = "127.0.2.10".parse().unwrap();
+    let mut nr = Netlist::default();
+    nr.add("127.0.2.0/24");
+    let dns = Arc::new(ScriptedResolver::new(vec![Some(blocked), Some(allowed)], Some(allowed)));
+    let dials = Arc::new(Mutex::new(Vec::new()));
+    let ds = Arc::new(DialScheduler::new(
+        static_cfg_with_resolver(dns.clone(), Some(nr), dials.clone(), &clock),
+        Arc::new(EmptyIterator),
+        test_setup(),
+    ));
+    ds.add_static(hostname_node("moved.test")).await;
+    // The first resolution (blocked) must not be dialed; after the dial-history expiry the
+    // static peer is retried and re-resolved through DNS to the allowed address.
+    for _ in 0..80 {
+        if !dials.lock().unwrap().is_empty() {
+            break;
+        }
+        advance_sim(&clock, 1000).await;
+    }
+    let _ = wait_real(|| !dials.lock().unwrap().is_empty()).await;
+    let d = dials.lock().unwrap().clone();
+    assert_eq!(d.first().and_then(|n| n.ip()), Some(allowed), "static DNS peer rejected by netrestrict was not re-resolved and connected when its IP became valid: {d:?}");
+    assert!(d.iter().all(|n| n.ip() != Some(blocked)), "the non-whitelisted address must never be dialed");
+    assert!(dns.call_count() >= 2, "DNS was not looked up again after the rejected address");
+    ds.stop().await;
+}
+
+/// Production `ServerResolver` must rotate through every A record of a static hostname, not
+/// just bounce between two addresses: a name with two blocked addresses followed by an
+/// allowed one must reach the allowed address when the earlier ones are rejected by
+/// netrestrict.
+#[tokio::test(flavor = "multi_thread")]
+async fn dns_wiring_multi_a_net_restrict_reaches_allowed_record() {
+    let clock = Simulated::new();
+    advance_sim(&clock, 1000).await;
+    let blocked1: std::net::IpAddr = "127.0.3.1".parse().unwrap();
+    let blocked2: std::net::IpAddr = "127.0.3.2".parse().unwrap();
+    let allowed: std::net::IpAddr = "127.0.2.10".parse().unwrap();
+    let mut nr = Netlist::default();
+    nr.add("127.0.2.0/24");
+    let node = Node::parse_static(&format!("enode://{STATIC_PK}@multi-blocked.test:30303?discport=0")).unwrap();
+    let lookups = Arc::new(Mutex::new(Vec::<String>::new()));
+    let lookups2 = lookups.clone();
+    let lookup: crate::server::DnsLookupFn = Arc::new(move |host: &str| {
+        lookups2.lock().unwrap().push(host.to_string());
+        Ok(vec![blocked1, blocked2, allowed])
+    });
+    let resolver = crate::server::static_dial_resolver_with_lookup(&[node.clone()], None, lookup)
+        .expect("static DNS hostname must select the production ServerResolver");
+    let dials = Arc::new(Mutex::new(Vec::new()));
+    let ds = Arc::new(DialScheduler::new(
+        static_cfg_with_resolver(resolver, Some(nr), dials.clone(), &clock),
+        Arc::new(EmptyIterator),
+        test_setup(),
+    ));
+    ds.add_static(node).await;
+    // Three 35 s dial-history cycles: two rejected addresses, then the allowed one.
+    for _ in 0..120 {
+        if !dials.lock().unwrap().is_empty() {
+            break;
+        }
+        advance_sim(&clock, 1000).await;
+    }
+    let _ = wait_real(|| !dials.lock().unwrap().is_empty()).await;
+    let d = dials.lock().unwrap().clone();
+    assert_eq!(
+        d.first().and_then(|n| n.ip()),
+        Some(allowed),
+        "static DNS peer with two blocked A records before an allowed one never reached the allowed address: {d:?}"
+    );
+    assert!(d.iter().all(|n| n.ip() != Some(blocked1) && n.ip() != Some(blocked2)), "a non-whitelisted address must never be dialed");
+    assert!(lookups.lock().unwrap().len() >= 3, "the DNS name was not re-resolved once per dial-history cycle: {:?}", lookups.lock().unwrap());
+    ds.stop().await;
+}
+
+/// KNOWN-ISSUES.md #2: a static DNS peer whose dials time out (or whose DNS lookup takes a
+/// while) must still be redialed on the very next 35 s dial-history cycle. The regression:
+/// the forced re-resolve after a failed dial updated `last_resolved` in the middle of the
+/// cycle, and with the resolve delay equal to the history expiration the next cycle was
+/// skipped, redialing every ~70 s.
+#[tokio::test(flavor = "multi_thread")]
+async fn static_dial_hostname_slow_dial_redials_each_history_cycle() {
+    let clock = Simulated::new();
+    advance_sim(&clock, 1000).await;
+    let ip: std::net::IpAddr = "127.0.0.9".parse().unwrap();
+    let dns = Arc::new(ScriptedResolver::new(vec![Some(ip)], Some(ip)));
+    let dials = Arc::new(Mutex::new(Vec::new()));
+    let cfg = DialConfig {
+        self_id: ID::default(),
+        max_dial_peers: 1,
+        max_active_dials: 1,
+        net_restrict: None,
+        resolver: Some(dns.clone()),
+        dialer: Arc::new(SlowDialer { clock: clock.clone(), delay: Duration(15_000_000_000), dials: dials.clone() }),
+        clock: Some(Arc::new(clock.clone())),
+        rand: Some(GoRand::new(0x1111)),
+        history_expiration: None,
+        history_jitter: None,
+    };
+    let ds = Arc::new(DialScheduler::new(cfg, Arc::new(EmptyIterator), test_setup()));
+    ds.add_static(hostname_node("slow.test")).await;
+    // The initial dial times out after 15 s and the forced re-resolve dial after another
+    // 15 s, so the dial task occupies the first 30 s of the 35 s history cycle.
+    assert!(wait_real(|| dials.lock().unwrap().len() >= 2).await, "initial dial and forced re-resolve dial did not happen");
+    let first_start = dials.lock().unwrap()[0].0;
+    assert!(wait_real(|| clock.now().0 >= first_start + 30_000_000_000).await, "the two 15 s dials did not finish");
+    // Advancing at most 20 more simulated seconds (to 50 s after the first dial) covers the
+    // next 35 s history cycle but not the one after it (70 s).
+    for _ in 0..20 {
+        if dials.lock().unwrap().len() > 2 {
+            break;
+        }
+        advance_sim(&clock, 1000).await;
+    }
+    let _ = wait_real(|| dials.lock().unwrap().len() > 2).await;
+    let recs = dials.lock().unwrap().clone();
+    assert!(recs.len() >= 3, "static DNS peer was not redialed on the next 35 s dial-history cycle after slow dials (dials: {})", recs.len());
+    let cycle_ms = (recs[2].0 - first_start) / 1_000_000;
+    assert!(cycle_ms <= 36_000, "next dial started after {cycle_ms} ms; expected within one 35 s history cycle");
+    assert!(recs.iter().all(|(_, n)| n.ip() == Some(ip) && n.host() == "slow.test"), "every dial must target the resolved static peer");
+    ds.stop().await;
 }

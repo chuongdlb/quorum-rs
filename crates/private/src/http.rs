@@ -68,6 +68,26 @@ pub struct Client {
     pub base_url: String,
 }
 
+/// Test support: a unix endpoint served over already-connected AF_UNIX socketpairs. A sandbox
+/// can deny `socket(AF_UNIX)`/`bind` while still allowing `socketpair`; the test servers
+/// register their path here and every dial gets a fresh connected stream.
+type UnixPairFactory = Arc<dyn Fn() -> std::io::Result<UnixStream> + Send + Sync>;
+
+fn unix_pair_factories() -> &'static Mutex<std::collections::HashMap<String, UnixPairFactory>> {
+    static FACTORIES: std::sync::OnceLock<Mutex<std::collections::HashMap<String, UnixPairFactory>>> = std::sync::OnceLock::new();
+    FACTORIES.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Registers `factory` as the connector for `path` (used by [`crate::testutil::MockServer`]).
+pub(crate) fn register_unix_pair(path: &str, factory: UnixPairFactory) {
+    unix_pair_factories().lock().unwrap().insert(path.to_string(), factory);
+}
+
+/// Removes the connector registered for `path`, if any.
+pub(crate) fn unregister_unix_pair(path: &str) {
+    unix_pair_factories().lock().unwrap().remove(path);
+}
+
 fn secs(n: u64) -> Option<Duration> {
     if n == 0 {
         None
@@ -269,6 +289,17 @@ impl Write for Conn {
 fn dial_unix(path: &str, timeout: Option<Duration>) -> Result<UnixStream, String> {
     // std has no connect timeout for unix sockets; a local connect does not block
     let _ = timeout;
+    let factory = unix_pair_factories().lock().unwrap().get(path).cloned();
+    if let Some(factory) = factory {
+        return factory().map_err(|e| format!("dial unix {}: connect: {}", path, cfgmod::go_errno_text(&e)));
+    }
+    // Go's net.DialUnix reports ENOENT for a missing endpoint. Checking first keeps that
+    // error when the sandbox refuses socket(AF_UNIX) before the kernel looks at the path.
+    if let Err(e) = std::fs::symlink_metadata(path) {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            return Err(format!("dial unix {}: connect: no such file or directory", path));
+        }
+    }
     UnixStream::connect(path).map_err(|e| format!("dial unix {}: connect: {}", path, cfgmod::go_errno_text(&e)))
 }
 

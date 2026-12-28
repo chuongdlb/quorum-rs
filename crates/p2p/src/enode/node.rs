@@ -4,6 +4,7 @@ use crate::netutil::{ip_string, is_multicast, is_unspecified, to4};
 use quorum_crypto::PublicKey;
 use std::fmt;
 use std::net::{IpAddr, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// Go `errMissingPrefix`.
@@ -13,6 +14,13 @@ pub(crate) const ERR_MISSING_PREFIX: &str = "missing 'enr:' prefix for base64-en
 pub(crate) fn lookup_ip(host: &str) -> Result<Vec<IpAddr>, Error> {
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Ok(vec![ip]);
+    }
+    // Go's `net.LookupIP` accepts an IPv6 literal with a zone ("fe80::1%eth0") and resolves
+    // it to the address without the zone; `ToSocketAddrs` rejects the zone suffix.
+    if let Some((addr, _)) = host.split_once('%') {
+        if let Ok(ip) = addr.parse::<IpAddr>() {
+            return Ok(vec![ip]);
+        }
     }
     let fail = || Error(format!("lookup {host}: no such host"));
     if host.is_empty() {
@@ -28,6 +36,13 @@ pub(crate) fn lookup_ip(host: &str) -> Result<Vec<IpAddr>, Error> {
 struct NodeInner {
     r: Record,
     id: ID,
+    /// Node-level change (KNOWN-ISSUES.md #2): a node parsed for a static/trusted peer list
+    /// keeps its DNS name and must not block on DNS in `Node::ip()`; the dial scheduler
+    /// resolves it asynchronously through its injected resolver.
+    no_blocking_dns: AtomicBool,
+    /// The address resolved when `enode.Parse` parsed a DNS hostname (Go's `Node.IP()` did
+    /// this lookup; here it is done once at parse time so `Node::ip()` never blocks on DNS).
+    parse_ip: std::sync::OnceLock<IpAddr>,
 }
 
 /// Go `enode.Node`: represents a host on the network. The fields of Node are immutable;
@@ -50,7 +65,7 @@ impl fmt::Debug for Node {
 
 impl Node {
     pub(crate) fn from_parts(r: Record, id: ID) -> Node {
-        Node(Arc::new(NodeInner { r, id }))
+        Node(Arc::new(NodeInner { r, id, no_blocking_dns: AtomicBool::new(false), parse_ip: std::sync::OnceLock::new() }))
     }
 
     /// Go `enode.New`: creates a node from a node record, verifying its signature with the
@@ -76,10 +91,23 @@ impl Node {
     /// node list, keeping a DNS hostname in the record instead of resolving it once. ENR
     /// input is parsed as in `parse`.
     pub fn parse_static(input: &str) -> Result<Node, Error> {
-        if input.starts_with("enode://") {
-            return super::parse_v4_static(input);
-        }
-        Node::parse(super::valid_schemes(), input)
+        let n = if input.starts_with("enode://") {
+            super::parse_v4_static(input)?
+        } else {
+            Node::parse(super::valid_schemes(), input)?
+        };
+        n.mark_static();
+        Ok(n)
+    }
+
+    /// Marks a node parsed for a static/trusted peer list (KNOWN-ISSUES.md #2).
+    pub(crate) fn mark_static(&self) {
+        self.0.no_blocking_dns.store(true, Ordering::SeqCst);
+    }
+
+    /// Records the IP resolved at parse time for a hostname node (see `Node::ip`).
+    pub(crate) fn set_parse_ip(&self, ip: IpAddr) {
+        let _ = self.0.parse_ip.set(ip);
     }
 
     /// Go `enode.Parse`: parses a node designator (`enode://` URL or `enr:` text).
@@ -105,9 +133,18 @@ impl Node {
         self.0.r.seq()
     }
 
-    /// Go `Incomplete`: whether the node is missing the IP address.
+    /// Go `Incomplete`: whether the node is missing the IP address. A node parsed for a
+    /// static/trusted list (`parse_static`) with a DNS hostname has its address in the
+    /// hostname, so it is not incomplete even before the dial scheduler resolves it (its
+    /// URL must keep the name; KNOWN-ISSUES.md #2).
     pub fn incomplete(&self) -> bool {
-        self.ip().is_none() && (!self.has_raft_port() || (self.host().is_empty() && self.has_raft_port()))
+        if self.ip().is_some() {
+            return false;
+        }
+        if self.0.no_blocking_dns.load(Ordering::SeqCst) && !self.host().is_empty() {
+            return false;
+        }
+        !self.has_raft_port() || (self.host().is_empty() && self.has_raft_port())
     }
 
     /// Go `Load`: retrieves an entry from the underlying record.
@@ -115,27 +152,34 @@ impl Node {
         self.0.r.load(k)
     }
 
-    /// Go `IP`: the IP address of the node. A resolved record IP is returned directly; a
-    /// hostname entry is only resolved when the record has no IP yet (so an already resolved
-    /// static node does not perform blocking DNS on every `ip()` call).
+    /// Go `IP`: the IP address of the node. This never does DNS: it returns the address
+    /// stored in the record or the address resolved once when `enode.Parse` parsed the
+    /// hostname. A hostname record with neither (a static/trusted peer kept by
+    /// `parse_static`, an unresolved raft URL) yields `None`; the dial scheduler resolves
+    /// static names through its injected resolver off the async workers
+    /// (KNOWN-ISSUES.md #2).
     pub fn ip(&self) -> Option<IpAddr> {
-        if let Some(ip) = self.load_ip() {
-            return Some(ip);
-        }
+        self.load_ip().or_else(|| self.0.parse_ip.get().copied())
+    }
+
+    /// Go `Node.IP()` for synchronous callers that need the address of a hostname node now
+    /// (raft `newAddress` / `isNodeAlreadyInCluster`, permission node contracts): when the
+    /// record carries a hostname it is looked up here, falling back to `ip()` if the name does
+    /// not resolve, exactly like Go's `IP()`. `Node::ip()` itself never does DNS
+    /// (KNOWN-ISSUES.md #2); async dial paths keep using the dial scheduler's resolver.
+    pub fn resolve_ip(&self) -> Option<IpAddr> {
         let host = self.host();
-        if host.is_empty() {
-            return None;
-        }
-        match lookup_ip(&host) {
-            Err(_) => None,
-            Ok(ips) => {
-                let ip = ips[0];
-                Some(match to4(&ip) {
-                    Some(b) => IpAddr::from(b),
-                    None => ip,
-                })
+        if !host.is_empty() {
+            if let Ok(ips) = lookup_ip(&host) {
+                if let Some(ip) = ips.first() {
+                    return Some(match to4(ip) {
+                        Some(b) => IpAddr::from(b),
+                        None => *ip,
+                    });
+                }
             }
         }
+        self.ip()
     }
 
     /// The IP stored in the record, without resolving a hostname entry: the non-blocking
@@ -215,7 +259,7 @@ impl Node {
         if self.udp() == 0 {
             return Err(Error("missing UDP port".into()));
         }
-        let ip = self.ip().expect("complete node has an IP");
+        let Some(ip) = self.ip() else { return Err(Error("missing IP address".into())) };
         if is_multicast(&ip) || is_unspecified(&ip) {
             return Err(Error("invalid IP (multicast/unspecified)".into()));
         }

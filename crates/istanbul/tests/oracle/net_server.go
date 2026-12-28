@@ -210,6 +210,14 @@ func (n *netNode) insert(block *types.Block) {
 	if cur.NumberU64() == before {
 		return
 	}
+	// Refresh the snapshot cache for the new head before announcing it: the first call
+	// applies the new header on top of the cached snapshot, the second hits the cache and
+	// applies the validator-contract transition at this block, so the consensus core and
+	// every miner see the same validator set for the next block.
+	if bn := rpc.BlockNumber(cur.NumberU64()); bn >= 0 {
+		_, _ = n.api.GetSnapshot(&bn)
+		_, _ = n.api.GetSnapshot(&bn)
+	}
 	n.sb.NewChainHead()
 	author, _ := n.sb.Author(cur.Header())
 	n.out.emit(map[string]interface{}{"ev": "head", "node": n.idx, "number": cur.NumberU64(), "hash": cur.Hash().Hex(), "author": author.Hex(), "qbft": n.sb.IsQBFTConsensusAt(cur.Number())})

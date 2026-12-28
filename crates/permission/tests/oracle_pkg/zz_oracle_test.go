@@ -261,7 +261,18 @@ func (c *oracleCtx) nameOf(a common.Address) string {
 	return strings.ToLower(a.Hex())
 }
 
-func (c *oracleCtx) dump() map[string]interface{} {
+// snapshot reads the permission caches once. The Go caches (hashicorp/golang-lru) are mutated by
+// the watcher goroutines while the test reads them: Get*List takes len(Keys()) and then ranges
+// Keys() again, and the cache entries are type asserted, so a key added or evicted in between
+// panics (index out of range) or yields a zero entry. The read race is in the cache, not in the
+// scenario, so a snapshot that hits it is discarded and retried; the recover keeps the read from
+// killing the whole Go test process.
+func (c *oracleCtx) snapshot() (res map[string]interface{}, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
 	orgs := []map[string]interface{}{}
 	for _, o := range pcore.OrgInfoMap.GetOrgList() {
 		sub := append([]string{}, o.SubOrgList...)
@@ -296,7 +307,22 @@ func (c *oracleCtx) dump() map[string]interface{} {
 	key(roles, "orgId", "roleId")
 	key(nodes, "orgId", "url")
 	key(accts, "acct")
-	return map[string]interface{}{"orgs": orgs, "roles": roles, "nodes": nodes, "accts": accts, "enabled": pcore.PermissionsEnabled()}
+	return map[string]interface{}{"orgs": orgs, "roles": roles, "nodes": nodes, "accts": accts, "enabled": pcore.PermissionsEnabled()}, true
+}
+
+// dump returns a complete cache snapshot, waiting for the watchers to finish a write in progress
+// when a read collides with it.
+func (c *oracleCtx) dump() map[string]interface{} {
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		if res, ok := c.snapshot(); ok {
+			return res
+		}
+		if time.Now().After(deadline) {
+			panic("permission caches did not yield a consistent snapshot")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // settle waits until the caches stop changing after a block was committed (the watchers run on

@@ -25,14 +25,14 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-from common import (ROOT, SCRATCH, FIXTURES, Timed, clean_env, digest, loadavg, top_procs,  # noqa: E402
+from common import (ROOT, SCRATCH, FIXTURES, Timed, clean_env, digest, input_dir, loadavg, top_procs,  # noqa: E402
                     sha256_file, RPC)
 from nodes import Node  # noqa: E402
 import load as loadlib  # noqa: E402
 
 INPUTS = os.path.join(ROOT, "inputs")
 GO_ORACLE = "/Users/henry/source/quorum-rs-toolchain/gobin"
-DEFAULT_GEN = os.path.join(SCRATCH, "inputs", "gen1")
+DEFAULT_GEN = input_dir("inputs/gen1", "BENCH_GEN")
 W2_GAS = {"W2a": "100000000000", "W2b": "200000000000"}
 
 

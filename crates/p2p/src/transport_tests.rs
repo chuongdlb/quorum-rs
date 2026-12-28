@@ -1,6 +1,6 @@
 //! Ports of `p2p/transport_test.go`.
 
-use crate::message::{expect_msg_raw, msg_pipe, send_with_no_encoding, Msg, MsgWriter};
+use crate::message::{expect_msg_raw, msg_pipe, send_with_no_encoding, Msg, MsgReader, MsgWriter};
 use crate::peer::{BASE_PROTOCOL_MAX_MSG_SIZE, DISC_MSG, HANDSHAKE_MSG};
 use crate::peer_error::{DiscReason, Error, PeerError, ERR_INVALID_MSG};
 use crate::protocol::Cap;
@@ -81,4 +81,61 @@ async fn protocol_handshake_errors() {
         assert_eq!(err.to_string(), test.err.to_string(), "test {i}: error mismatch");
         let _ = send_with_no_encoding;
     }
+}
+
+/// A disconnect with a reason sends the DISC frame and then keeps the socket open long
+/// enough to drain input the remote already had in flight. Otherwise dropping the socket
+/// with unread data sends RST, and the remote's in-flight request fails with `broken pipe`
+/// before it sees the disconnect reason (the node_qlight auth refusal path).
+#[tokio::test]
+async fn close_with_disc_drains_inflight_input() {
+    use crate::rlpx::{MacHash, Secrets};
+    use tokio::net::{TcpListener, TcpStream};
+
+    #[derive(Clone)]
+    struct FixedHash;
+    impl MacHash for FixedHash {
+        fn write(&mut self, _b: &[u8]) {}
+        fn sum(&self) -> Vec<u8> {
+            vec![1u8; 32]
+        }
+    }
+
+    fn secrets() -> Secrets {
+        Secrets {
+            aes: vec![0; 16],
+            mac: vec![0; 16],
+            egress_mac: Box::new(FixedHash),
+            ingress_mac: Box::new(FixedHash),
+            remote: None,
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (c, s) = tokio::join!(TcpStream::connect(addr), listener.accept());
+    let client = new_rlpx(Box::new(c.unwrap()) as BoxStream, None);
+    let server = new_rlpx(Box::new(s.unwrap().0) as BoxStream, None);
+    client.init_with_secrets(secrets()).await;
+    server.init_with_secrets(secrets()).await;
+
+    // The client has sent its first request; it is unread in the server's receive queue
+    // because the server's peer read loop stopped when the auth refusal fired `closed`.
+    client.write_msg(Msg::new(23, vec![1, 2, 3])).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    let closing = tokio::spawn(async move {
+        server.close(&Error::Disc(DiscReason::DiscAuthError)).await;
+        drop(server);
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(!closing.is_finished(), "server closed the socket while the client could still be sending");
+
+    // The client reads the disconnect frame and its in-flight write must still succeed
+    // instead of failing with EPIPE/ECONNRESET.
+    let disc = client.read_msg().await.unwrap();
+    assert_eq!(disc.code, DISC_MSG);
+    client.write_msg(Msg::new(24, vec![4, 5, 6])).await.expect("in-flight write failed after disconnect");
+    drop(client);
+    tokio::time::timeout(std::time::Duration::from_secs(3), closing).await.expect("server did not finish draining").unwrap();
 }

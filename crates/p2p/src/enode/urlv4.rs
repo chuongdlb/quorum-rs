@@ -53,11 +53,14 @@ pub fn parse_v4(rawurl: &str) -> Result<Node, Error> {
 /// (and an unresolvable name is not rejected). Used for static/trusted node lists, whose
 /// peers are re-resolved by the dial scheduler.
 pub fn parse_v4_static(rawurl: &str) -> Result<Node, Error> {
-    if let Some(m) = incomplete_node_url(rawurl) {
+    let n = if let Some(m) = incomplete_node_url(rawurl) {
         let id = parse_pubkey(m).map_err(|e| Error(format!("invalid public key ({e})")))?;
-        return Ok(new_v4(&id, None, 0, 0));
-    }
-    parse_complete(rawurl, true)
+        new_v4(&id, None, 0, 0)
+    } else {
+        parse_complete(rawurl, true)?
+    };
+    n.mark_static();
+    Ok(n)
 }
 
 /// Go `enode.NewV4`: creates a node from discovery v4 node information. The record contained
@@ -184,7 +187,13 @@ fn parse_complete(rawurl: &str, keep_hostname: bool) -> Result<Node, Error> {
         if host.is_empty() {
             return Err(Error("empty hostname in raft url".into()));
         }
-        return Ok(new_v4_hostname(&id, &host, tcp_port, udp_port, raft_port));
+        let n = new_v4_hostname(&id, &host, tcp_port, udp_port, raft_port);
+        // The record keeps the hostname only (Go parity); the address resolved at parse
+        // time is cached on the node so `Node::ip()` does not do DNS.
+        if let Some(ip) = ip {
+            n.set_parse_ip(ip);
+        }
+        return Ok(n);
     }
     Ok(new_v4(&id, ip, tcp_port, udp_port))
 }

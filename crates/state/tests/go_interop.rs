@@ -27,7 +27,14 @@ use quorum_types::PrivacyFlagType;
 
 const GO_BIN_DIR: &str = "/Users/henry/source/quorum-rs-toolchain/go1.20/go/bin";
 const GOPATH: &str = "/Users/henry/source/quorum-rs-toolchain/gopath";
-const GOCACHE: &str = "/Users/henry/source/quorum-rs-toolchain/gocache";
+fn gocache_dir() -> std::path::PathBuf {
+    // The toolchain is read-only: never point Go's build cache into it.
+    let d = std::env::var_os("QUORUM_GOCACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("quorum-rs-gocache"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
 
 const ORACLE_MAIN: &str = include_str!("testdata/state_oracle_main.go.txt");
 const ORACLE_MOD: &str = include_str!("testdata/state_oracle_go.mod.txt");
@@ -57,7 +64,7 @@ fn oracle_bin() -> &'static Path {
             .current_dir(&dir)
             .env("PATH", path)
             .env("GOPATH", GOPATH)
-            .env("GOCACHE", GOCACHE)
+            .env("GOCACHE", gocache_dir())
             .env("GOFLAGS", "-mod=mod")
             .output()
             .expect("go toolchain not found");

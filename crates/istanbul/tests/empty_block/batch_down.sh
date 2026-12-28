@@ -1,7 +1,8 @@
 #!/bin/zsh
 # validator 3 down for 40 blocks (10 of its turns), short periods, request timeout 4:  without and with transactions
 cd "$(dirname "$0")"
-EBW=/Users/henry/source/quorum-rs-toolchain/scratch/storage/eb
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 for spec in "go:nox:" "go:tx:--tx"; do
   net=${spec%%:*}; rest=${spec#*:}; kind=${rest%%:*}; flag=${rest#*:}
   tag=down-${net}-${kind}-2-6
