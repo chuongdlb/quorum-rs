@@ -31,8 +31,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import (ARCHIVES, GO, GO_RAFTLO, PASSWORD, PTM, PTM_KEYS, GethProc, default_path, extract, keys,  # noqa: E402
-                 psi_path_for_key, run, sha256_file)
+from lib import (ARCHIVES, WORK, GO, GO_RAFTLO, PASSWORD, PTM, PTM_KEYS, GethProc, default_path, extract,  # noqa: E402
+                 fixed_port_locks, keys, psi_path_for_key, run, sha256_file)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DBVERSION_KEY = "0x" + b"DatabaseVersion".hex()
@@ -373,7 +373,7 @@ def main():
         res["error"] = f"archive sha256 {got} != recorded {want.get(a.id + '.tar.gz')}"
         print(json.dumps(res, indent=1))
         sys.exit(1)
-    work = os.path.join(ARCHIVES, "check", a.id + "-" + str(int(time.time())))
+    work = os.path.join(WORK, "check", f"{a.id}-{os.getpid()}-{int(time.time() * 1000)}")
     os.makedirs(work)
     ph = res["phases"]
 
@@ -399,6 +399,8 @@ def main():
                 ptm.stop()
         return H, out, rc
 
+    locks = fixed_port_locks(spec)
+    locks.__enter__()
     try:
         # A: oracle reference
         rootA, dataA = copy("A")
@@ -503,6 +505,8 @@ def main():
     except Exception as e:
         import traceback
         res["error"] = traceback.format_exc()[-3000:]
+    finally:
+        locks.__exit__(None, None, None)
     if not a.keep:
         shutil.rmtree(work, ignore_errors=True)
     else:

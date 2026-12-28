@@ -2,7 +2,8 @@
 # production shape 10/60, default timeout, --istanbul.blockperiod 5, all nodes restarted once (string order everywhere), validator 1
 # stopped: Go-only baseline, returns as Go (control) / Rust at three moments, one Rust among the remaining three.
 cd "$(dirname "$0")"
-EBW=${EB_WORK:-/work}
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 run() { tag=$1; shift
   [ -f $EBW/results/$tag.json ] && return
   echo "$(date +%T) $tag load: $(cut -d' ' -f1-3 /proc/loadavg)"

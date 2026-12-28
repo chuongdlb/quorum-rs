@@ -14,6 +14,9 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const DISC_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+/// Maximum time to keep draining inbound data after a disconnect frame was written, waiting
+/// for the remote peer to read it and close its side of the connection.
+pub(crate) const DISC_LINGER_TIMEOUT: Duration = Duration::from_secs(1);
 /// Go `frameReadTimeout`: the maximum time a read of a single message may take.
 pub const FRAME_READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Go `frameWriteTimeout`.
@@ -147,14 +150,23 @@ impl Transport for RlpxTransport {
         Box::pin(async move {
             // Tell the remote end why we're disconnecting if possible. We only bother doing
             // this if the underlying connection supports setting a timeout.
+            let mut sent_disc = false;
             if let Error::Disc(r) = err {
                 if *r != DiscReason::DiscNetworkError {
                     let mut payload = Vec::new();
                     quorum_rlp::encode_list(&mut payload, |o| quorum_rlp::Encodable::rlp_append(r, o));
                     let _ = tokio::time::timeout(DISC_WRITE_TIMEOUT, self.conn.write(DISC_MSG, &payload)).await;
+                    sent_disc = true;
                 }
             }
             let _ = self.conn.close().await;
+            if sent_disc {
+                // Half-closing the write side sends the DISC frame followed by FIN, while the
+                // socket stays open to consume any input the remote already had in flight.
+                // Dropping it with unread data would send RST and could make the remote's
+                // in-flight write fail before it reads why it was disconnected.
+                let _ = self.conn.drain(DISC_LINGER_TIMEOUT).await;
+            }
         })
     }
 }

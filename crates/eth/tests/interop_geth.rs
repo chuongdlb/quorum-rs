@@ -428,17 +428,34 @@ async fn pooled_transactions(version: u32) {
         assert_eq!(got.len(), 1, "only the known transaction is returned");
         assert_eq!(quorum_rlp::encode(&*got[0]), quorum_rlp::encode(&*tx1), "pooled tx bytes");
 
-        // 2. Rust -> Go: a transaction in the Rust pool is sent as a Transactions broadcast
+        // 2. Rust -> Go: a transaction in the Rust pool is sent as a Transactions broadcast.
+        // Go drops inbound network transactions until its sync cycle has fully finished
+        // (`handler.acceptTxs` is set after the head is already updated), so keep
+        // broadcasting until the pool has it.
         let r = c.txpool.add_remotes_sync(vec![tx2.clone()]);
         assert!(r[0].is_ok(), "Rust pool rejected tx2: {:?}", r[0]);
-        p.async_send_transactions(vec![tx2.hash()]).await;
-        wait_until(20, "Go pool has tx2 (Transactions)", || !futures_lite_block_rpc(&go, "eth_getTransactionByHash", json!([format!("{:#x}", tx2.hash())])).is_null()).await;
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            if !futures_lite_block_rpc(&go, "eth_getTransactionByHash", json!([format!("{:#x}", tx2.hash())])).is_null() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out after 20s waiting for: Go pool has tx2 (Transactions)");
+            p.async_send_transactions(vec![tx2.hash()]).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
 
         // 3. Rust -> Go: an announcement; Go fetches the transaction from the Rust node
         let r = c.txpool.add_remotes_sync(vec![tx3.clone()]);
         assert!(r[0].is_ok(), "Rust pool rejected tx3: {:?}", r[0]);
-        p.async_send_pooled_transaction_hashes(vec![tx3.hash()]).await;
-        wait_until(20, "Go pool has tx3 (announce + GetPooledTransactions)", || !futures_lite_block_rpc(&go, "eth_getTransactionByHash", json!([format!("{:#x}", tx3.hash())])).is_null()).await;
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            if !futures_lite_block_rpc(&go, "eth_getTransactionByHash", json!([format!("{:#x}", tx3.hash())])).is_null() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "timed out after 20s waiting for: Go pool has tx3 (announce + GetPooledTransactions)");
+            p.async_send_pooled_transaction_hashes(vec![tx3.hash()]).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
         let t3 = go.rpc("eth_getTransactionByHash", json!([format!("{:#x}", tx3.hash())]));
         assert_eq!(hash_of(&t3["hash"]), tx3.hash());
         srv.stop().await;

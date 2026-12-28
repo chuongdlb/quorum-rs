@@ -13,7 +13,12 @@ when the node does not reach block N (default 30) within 150 s.
 """
 import json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
 
-INPUTS = "/Users/henry/source/quorum-rs-toolchain/scratch/auditor/interop-inputs"
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "..", "acceptance", "bench", "lib")))
+from common import free_port  # noqa: E402
+
+from common import input_dir as _input_dir  # noqa: E402
+INPUTS = _input_dir("interop-inputs", "INTEROP_INPUTS")
 NODE0 = "0xcBAd4513dD85131C804fC2B0d494b29aA0073Ac4"
 
 
@@ -22,9 +27,6 @@ def rpc(port, method, params=()):
                                  {"Content-Type": "application/json"})
     return json.load(urllib.request.urlopen(req, timeout=10))
 
-
-def free_port():
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 
 def main():

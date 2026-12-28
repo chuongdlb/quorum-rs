@@ -6,6 +6,7 @@ use aes::{Aes128, Aes192, Aes256};
 use quorum_crypto::{self as crypto, ecies, PrivateKey, PublicKey};
 use quorum_rlp::{RawValue, RlpDecodable, RlpEncodable};
 use std::fmt;
+use std::time::Duration;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tiny_keccak::{Hasher, Keccak};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
@@ -435,6 +436,32 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Conn<T> {
             c.shutdown().await?;
         }
         Ok(())
+    }
+
+    /// Reads and discards raw bytes from the read half until the remote closes the connection
+    /// (EOF or a read error) or `timeout` elapses. Returns true if the remote closed first.
+    ///
+    /// Go's `Peer.readLoop` keeps reading until the socket is closed, so an arriving message
+    /// is consumed even while `rlpxTransport.close` is writing the disconnect frame and
+    /// closing the connection. Rust's peer read loop exits as soon as `closed` fires, leaving
+    /// any in-flight input unread in the kernel receive queue; closing the socket then makes
+    /// Linux send RST instead of a clean FIN, and the peer's in-flight write fails (e.g.
+    /// `broken pipe`) before it observes the disconnect reason. Draining after the DISC frame
+    /// and half-close keeps the socket open until the peer has read the frame and closed.
+    pub async fn drain(&self, timeout: Duration) -> bool {
+        let mut g = self.rd.lock().await;
+        let Some((conn, _)) = g.as_mut() else {
+            return true;
+        };
+        let mut buf = [0u8; 4096];
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            match tokio::time::timeout_at(deadline, conn.read(&mut buf)).await {
+                Ok(Ok(0)) | Ok(Err(_)) => return true,
+                Ok(Ok(_)) => continue,
+                Err(_) => return false,
+            }
+        }
     }
 }
 

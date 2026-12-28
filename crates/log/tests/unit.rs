@@ -236,6 +236,9 @@ fn facade_bridge_routes_log_crate_records_through_the_root_handler() {
     let (out, w) = buf();
     root().set_handler(stream_handler(w, logfmt_format()));
     assert!(init_facade_bridge());
+    // The bridge is process-global: installing it again (another caller, another test in the
+    // same binary) must succeed and keep the same logger instead of failing.
+    assert!(init_facade_bridge(), "init_facade_bridge must be idempotent once the bridge is installed");
     log_facade_info("from a dependency");
     root().set_handler(discard_handler());
     let s = text(&out);
@@ -251,6 +254,29 @@ mod quorum_log_facade_shim {
     pub fn emit(m: &str) {
         ::log_facade::info!("{}", m);
     }
+    pub fn emit_debug(m: &str) {
+        ::log_facade::debug!("{}", m);
+    }
+}
+
+/// `--vmodule` must raise high-level records even when the global verbosity is Info and the
+/// record goes through the `log` facade (the optimization had set the facade max level from
+/// the global verbosity alone, dropping vmodule-matched Debug/Trace before the GlogHandler).
+#[test]
+fn vmodule_raises_log_facade_high_levels() {
+    let _g = ROOT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (out, w) = buf();
+    let g = GlogHandler::new(stream_handler(w, logfmt_format()));
+    g.verbosity(Lvl::Info);
+    g.vmodule("unit.rs=5").unwrap();
+    root().set_handler(g);
+    let _ = init_facade_bridge();
+    set_facade_verbosity_with_vmodule(3, Some("unit.rs=5"));
+    quorum_log_facade_shim::emit_debug("high level from a vmodule-matched file");
+    root().set_handler(discard_handler());
+    set_facade_verbosity(3);
+    let s = squash(&text(&out));
+    assert!(s.contains("lvl=dbug msg=\"high level from a vmodule-matched file\""), "vmodule did not raise the log facade level: {s:?}");
 }
 
 #[test]

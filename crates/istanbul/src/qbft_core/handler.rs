@@ -23,7 +23,7 @@ use quorum_consensus::Error;
 
 use super::core::{BigRound, Core, CoreState};
 use super::errors::*;
-use super::events::{BacklogEvent, StopEvent, TimeoutEvent};
+use super::events::{BacklogEvent, RoundTimeoutEvent, StopEvent, TimeoutEvent};
 use super::types::Request;
 use crate::events::{downcast, AnyEvent, FinalCommittedEvent, MessageEvent, RequestEvent, Subscription};
 use crate::qbft_types::{self, Msg, QbftMessage};
@@ -99,6 +99,7 @@ impl Core {
             // internal events
             TypeId::of::<BacklogEvent>(),
             TypeId::of::<TimeoutEvent>(),
+            TypeId::of::<RoundTimeoutEvent>(),
             TypeId::of::<FinalCommittedEvent>(),
             TypeId::of::<StopEvent>(),
         ])
@@ -189,6 +190,13 @@ impl Core {
             // we received a round change timeout
             let mut st = self.current_mutex.lock().unwrap();
             self.handle_timeout_msg(&mut st);
+        } else if let Some(ev) = downcast::<RoundTimeoutEvent>(event) {
+            // a round change timer fired: only handle it if it is still the current timer
+            // (a stopped or replaced timer whose callback had already started is stale)
+            let mut st = self.current_mutex.lock().unwrap();
+            if st.round_change_timer.as_ref().map(|t| t.id()) == Some(ev.timer_id) {
+                self.handle_timeout_msg(&mut st);
+            }
         } else if downcast::<FinalCommittedEvent>(event).is_some() {
             // our block proposal got committed
             let mut st = self.current_mutex.lock().unwrap();

@@ -97,7 +97,11 @@ def run(geth, tag):
             r = check.call(n.http, "personal_sendTransaction", [p, PASSWORD], "/")
             assert "result" in r, r
         deadline = time.time() + 120
-        while time.time() < deadline and not (out["logs"] and len(out["newHeads"]) >= 2 and len(out["pending"]) >= 2):
+        # The logs event can overtake the newHeads event of the same block: wait for the
+        # tx-bearing header itself before ending the window (the comparison expects it).
+        def has_tx_head():
+            return any(h.get("gasUsed") not in (None, "0x0") for h in out["newHeads"])
+        while time.time() < deadline and not (out["logs"] and len(out["newHeads"]) >= 2 and len(out["pending"]) >= 2 and has_tx_head()):
             try:
                 m = ws.recv(10)
             except Exception:

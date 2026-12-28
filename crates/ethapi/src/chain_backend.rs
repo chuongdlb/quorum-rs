@@ -24,6 +24,7 @@ use quorum_vm::logger::SharedTracer;
 use std::cell::Cell;
 use quorum_core::evm::{new_evm_block_context, new_evm_tx_context};
 use quorum_core::events::{ChainEvent, ChainHeadEvent, ChainSideEvent, NewTxsEvent, RemovedLogsEvent};
+use quorum_core::feed::Subscription;
 use quorum_core::mps::PrivateStateMetadataResolver;
 use quorum_ethdb::{rawdb, Database};
 use quorum_params::ChainConfig;
@@ -58,6 +59,7 @@ pub trait TxPool: Send + Sync {
     /// `Content`: (pending, queued)
     fn content(&self) -> (PoolContent, PoolContent);
     fn subscribe_new_txs_event(&self) -> Option<Sub<NewTxsEvent>>;
+    fn subscribe_new_txs_event_fn(&self, cb: Box<dyn Fn(NewTxsEvent) + Send + Sync>) -> Option<Subscription<NewTxsEvent>>;
 }
 
 /// The miner's pending block and state (Go `Miner.PendingBlock` / `Miner.Pending`).
@@ -487,6 +489,10 @@ impl Backend for ChainBackend {
         self.pool.as_ref().and_then(|p| p.subscribe_new_txs_event())
     }
 
+    fn subscribe_new_txs_event_fn(&self, cb: Box<dyn Fn(NewTxsEvent) + Send + Sync>) -> Option<Subscription<NewTxsEvent>> {
+        self.pool.as_ref().and_then(|p| p.subscribe_new_txs_event_fn(cb))
+    }
+
     /// `BloomStatus`: (`params.BloomBitsBlocks`, sections indexed by the bloom indexer; none
     /// without one).
     fn bloom_status(&self) -> (u64, u64) {
@@ -768,5 +774,8 @@ impl TxPool for CoreTxPool {
     }
     fn subscribe_new_txs_event(&self) -> Option<Sub<NewTxsEvent>> {
         self.0.subscribe_new_txs_event()
+    }
+    fn subscribe_new_txs_event_fn(&self, cb: Box<dyn Fn(NewTxsEvent) + Send + Sync>) -> Option<Subscription<NewTxsEvent>> {
+        self.0.subscribe_new_txs_event_fn(cb)
     }
 }

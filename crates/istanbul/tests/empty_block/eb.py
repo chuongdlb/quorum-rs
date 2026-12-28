@@ -29,15 +29,19 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 INTEROP = os.path.join(REPO, "acceptance", "interop")
-TOOL = "/Users/henry/source/quorum-rs-toolchain"
+TOOL = os.environ.get("QUORUM_TOOLCHAIN", "/Users/henry/source/quorum-rs-toolchain")
 BASE_INPUTS = os.environ.get("EB_BASE_INPUTS", f"{TOOL}/scratch/auditor/interop-inputs")
-WORK = os.environ.get("EB_WORK", f"{TOOL}/scratch/storage/eb")
+# The toolchain (TOOL) is an input only and may be read-only. Run dirs, inputs, results and the
+# cold-start ledger live under the writable scratch, as in acceptance/bench/lib/common.py.
+SCRATCH = os.environ.get("ACCEPTANCE_SCRATCH") or os.path.join(tempfile.gettempdir(), "quorum-rs-acceptance")
+WORK = os.environ.get("EB_WORK", os.path.join(SCRATCH, "eb"))
 GO_BIN = os.environ.get("GO_GETH", f"{TOOL}/gobin/geth")
 RUST_BIN = os.environ.get("RUST_GETH", f"{TOOL}/scratch/storage/target-geth/debug/geth")
 

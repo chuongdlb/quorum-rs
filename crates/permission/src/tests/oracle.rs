@@ -30,7 +30,14 @@ use crate::hooks::{install_core_hooks, remove_core_hooks};
 
 const GO_BIN_DIR: &str = "/Users/henry/source/quorum-rs-toolchain/go1.20/go/bin";
 const GOPATH: &str = "/Users/henry/source/quorum-rs-toolchain/gopath";
-const GOCACHE: &str = "/Users/henry/source/quorum-rs-toolchain/gocache";
+fn gocache_dir() -> std::path::PathBuf {
+    // The toolchain is read-only: never point Go's build cache into it.
+    let d = std::env::var_os("QUORUM_GOCACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("quorum-rs-gocache"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
 const GOQUORUM: &str = "/Users/henry/source/quorum";
 
 pub const NAMES: [&str; 6] = ["g", "a1", "a2", "a3", "a4", "a5"];
@@ -80,7 +87,7 @@ fn go_oracle_bin() -> &'static Path {
             .current_dir(GOQUORUM)
             .env("PATH", path)
             .env("GOPATH", GOPATH)
-            .env("GOCACHE", GOCACHE)
+            .env("GOCACHE", gocache_dir())
             .env("GOFLAGS", "-mod=readonly")
             .env("GOPROXY", "off")
             .output()
@@ -255,7 +262,14 @@ fn run_rust(sc: &Value) -> Value {
     install_core_hooks(fx.core());
     let _hooks = HooksGuard;
     let chain = sim.backend.chain.clone();
-    let pool = TxPool::new(TxPoolConfig::default(), chain.config().clone(), chain.clone() as Arc<dyn TxPoolChain>);
+    // The default journal path is relative to the current directory (which is the crate
+    // directory under `cargo test`); Go resolves it inside the node datadir. Give every
+    // scenario its own temporary journal so tests never write into the repository and
+    // parallel oracle tests cannot share or rotate one file.
+    let journal = std::env::temp_dir().join(format!("permission-oracle-journal-{}-{:x}", std::process::id(), rand_u64()));
+    let mut pool_cfg = TxPoolConfig::default();
+    pool_cfg.journal = journal.to_string_lossy().into_owned();
+    let pool = TxPool::new(pool_cfg, chain.config().clone(), chain.clone() as Arc<dyn TxPoolChain>);
     let signer = latest_signer_for_chain_id(Some(sim.chain_id));
 
     let datadir = std::env::temp_dir().join(format!("permission-oracle-datadir-{}-{:x}", std::process::id(), rand_u64()));
@@ -349,6 +363,8 @@ fn run_rust(sc: &Value) -> Value {
         results.push(r);
     }
     let _ = std::fs::remove_dir_all(&datadir);
+    let _ = std::fs::remove_file(&journal);
+    let _ = std::fs::remove_file(format!("{}.new", journal.display()));
     json!({"results": results})
 }
 

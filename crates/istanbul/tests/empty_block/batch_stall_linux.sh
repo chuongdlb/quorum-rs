@@ -3,7 +3,8 @@
 # for 40 s, then silence. Go-only, one Rust validator, Rust-only (HEAD image binary) and the mutant E build (Rust does not restart the
 # round-change timer on a repeated request, QUORUM_MUTANT=E; RUST_GETH must point at the mutant build for those two).
 cd "$(dirname "$0")"
-EBW=${EB_WORK:-/work}
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 run() { tag=$1; shift
   [ -f $EBW/results/$tag.json ] && return
   echo "$(date +%T) $tag load: $(cut -d' ' -f1-3 /proc/loadavg)"

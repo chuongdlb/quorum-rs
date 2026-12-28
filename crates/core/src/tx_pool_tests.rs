@@ -415,30 +415,30 @@ fn test_invalid_transactions() {
     let from = derive_sender(&tx);
 
     pool.add_balance(&from, 1);
-    assert_err(pool.add_remote(tx.clone()), &Error::InsufficientFunds);
+    assert_err(pool.add_remote_sync(tx.clone()), &Error::InsufficientFunds);
 
     let balance = tx.value() + U256::from(tx.gas()) * tx.gas_price();
     pool.all_states(&|s| s.add_balance(&from, &balance));
-    assert_err(pool.add_remote(tx.clone()), &Error::IntrinsicGas);
+    assert_err(pool.add_remote_sync(tx.clone()), &Error::IntrinsicGas);
 
     pool.set_nonce(&from, 1);
     pool.add_balance(&from, 0xffffffffffffff);
     let tx = transaction(0, 100000, &key);
-    assert_err(pool.add_remote(tx), &Error::NonceTooLow);
+    assert_err(pool.add_remote_sync(tx), &Error::NonceTooLow);
 
     let tx = transaction(1, 100000, &key);
     pool.mu.lock().unwrap().gas_price = U256::from(1000u64);
-    assert_err(pool.add_remote(tx.clone()), &Error::Underpriced);
+    assert_err(pool.add_remote_sync(tx.clone()), &Error::Underpriced);
     assert_ok(pool.add_local(tx), "AddLocal");
 
     let too_much_gas = pool.mu.lock().unwrap().current_max_gas + 1;
     let tx1 = transaction(2, too_much_gas, &key);
-    assert_err(pool.add_remote(tx1), &Error::GasLimit);
+    assert_err(pool.add_remote_sync(tx1), &Error::GasLimit);
 
     let data = vec![0u8; 64 * 1024 + 1];
     let tx2 = Transaction::new_transaction(2, Address::default(), U256::from(100u64), 100000, U256::from(1u64), data);
     let tx2 = Arc::new(sign_tx(&tx2, &HomesteadSigner, &key).unwrap());
-    assert_err(pool.add_remote(tx2), &Error::OversizedData);
+    assert_err(pool.add_remote_sync(tx2), &Error::OversizedData);
 
     // Quorum
     let mut quorum_config = QUORUM_TEST_CHAIN_CONFIG.clone();
@@ -449,11 +449,11 @@ fn test_invalid_transactions() {
     let data2 = vec![0u8; 127 * 1024];
 
     let tx3 = Transaction::new_transaction(2, Address::default(), U256::from(100u64), 100000, U256::ZERO, data2);
-    assert_err(pool2.add_remote(Arc::new(sign_tx(&tx3, &HomesteadSigner, &key).unwrap())), &Error::IntrinsicGas);
+    assert_err(pool2.add_remote_sync(Arc::new(sign_tx(&tx3, &HomesteadSigner, &key).unwrap())), &Error::IntrinsicGas);
 
     let data3 = vec![0u8; 128 * 1024 + 1];
     let tx4 = Transaction::new_transaction(2, Address::default(), U256::from(100u64), 100000, U256::ZERO, data3);
-    assert_err(pool2.add_remote(Arc::new(sign_tx(&tx4, &HomesteadSigner, &key).unwrap())), &Error::OversizedData);
+    assert_err(pool2.add_remote_sync(Arc::new(sign_tx(&tx4, &HomesteadSigner, &key).unwrap())), &Error::OversizedData);
 
     let tx5 = Transaction::new_transaction(1, Address::default(), U256::from(100u64), 0, U256::ZERO, Vec::new());
     let mut tx5 = sign_tx(&tx5, &HomesteadSigner, &key).unwrap();
@@ -462,7 +462,7 @@ fn test_invalid_transactions() {
     let from = derive_sender(&tx5);
     pool2.all_states(&|s| s.add_balance(&from, &balance));
     tx5.set_private();
-    assert_err(pool2.add_remote(Arc::new(tx5)), &Error::EtherValueUnsupported);
+    assert_err(pool2.add_remote_sync(Arc::new(tx5)), &Error::EtherValueUnsupported);
 }
 
 /// Test for transactions that are only invalid on Quorum
@@ -471,7 +471,7 @@ fn test_quorum_invalid_transactions() {
     let (pool, key) = TestPool::setup_quorum();
 
     let tx = transaction(0, 0, &key);
-    assert_err(pool.add_remote(tx), &Error::InvalidGasPrice);
+    assert_err(pool.add_remote_sync(tx), &Error::InvalidGasPrice);
 }
 
 /// Test for transactions that are only invalid on Quorum.
@@ -485,12 +485,12 @@ fn test_quorum_transaction_size_limit_transition() {
     let data = vec![0u8; 64 * 1024 + 1];
     let tx = Transaction::new_transaction(2, Address::default(), U256::ZERO, 283148, U256::ZERO, data);
     let tx = Arc::new(sign_tx(&tx, &HomesteadSigner, &key).unwrap());
-    assert_err(pool.add_remote(tx.clone()), &Error::OversizedData);
+    assert_err(pool.add_remote_sync(tx.clone()), &Error::OversizedData);
 
     let mut config = QUORUM_TEST_CHAIN_CONFIG.clone();
     config.transitions = vec![quorum_params::Transition { block: Some(U256::ZERO), transaction_size_limit: 128, ..Default::default() }];
     let (pool, _) = TestPool::setup_with(config);
-    assert_ok(pool.add_remote(tx), "expected no error");
+    assert_ok(pool.add_remote_sync(tx), "expected no error");
 }
 
 fn new_private_transaction(value: u64, data: Vec<u8>, key: &PrivateKey) -> (Arc<Transaction>, U256, Address) {
@@ -509,7 +509,7 @@ fn test_validate_tx_when_value_zero_transfer_for_private_transaction() {
     let mut tx = sign_tx(&tx, &HomesteadSigner, &key).unwrap();
     tx.set_private();
 
-    assert_err(pool.add_remote(Arc::new(tx)), &Error::EtherValueUnsupported);
+    assert_err(pool.add_remote_sync(Arc::new(tx)), &Error::EtherValueUnsupported);
 }
 
 #[test]
@@ -518,7 +518,7 @@ fn test_validate_tx_when_value_non_zero_transfer_for_private_transaction() {
     let (tx, balance, from) = new_private_transaction(3, Vec::new(), &key);
     pool.all_states(&|s| s.add_balance(&from, &balance));
 
-    assert_err(pool.add_remote(tx), &Error::EtherValueUnsupported);
+    assert_err(pool.add_remote_sync(tx), &Error::EtherValueUnsupported);
 }
 
 #[test]
@@ -527,7 +527,7 @@ fn test_validate_tx_when_value_non_zero_with_smart_contract_for_private_transact
     let (tx, balance, from) = new_private_transaction(3, b"arbitrary bytecode".to_vec(), &key);
     pool.all_states(&|s| s.add_balance(&from, &balance));
 
-    assert_err(pool.add_remote(tx), &Error::EtherValueUnsupported);
+    assert_err(pool.add_remote_sync(tx), &Error::EtherValueUnsupported);
 }
 
 #[test]
@@ -671,7 +671,7 @@ fn test_transaction_nonce_recovery() {
     pool.reset();
 
     let tx = transaction(N, 100000, &key);
-    assert_ok(pool.add_remote(tx), "AddRemote");
+    assert_ok(pool.add_remote_sync(tx), "AddRemote");
     // simulate some weird re-order of transactions and missing nonce(s)
     pool.set_nonce(&address, N - 1);
     pool.reset();
@@ -967,7 +967,7 @@ fn test_transaction_queue_time_limiting_impl(nolocals: bool) {
 
     // Add the two transactions and ensure they both are queued up
     assert_ok(pool.add_local(priced_transaction(1, 100000, 1, &local)), "failed to add local transaction");
-    assert_ok(pool.add_remote(priced_transaction(1, 100000, 1, &remote)), "failed to add remote transaction");
+    assert_ok(pool.add_remote_sync(priced_transaction(1, 100000, 1, &remote)), "failed to add remote transaction");
     check_stats(&pool, 0, 2);
     check_internals(&pool);
 
@@ -1132,7 +1132,7 @@ fn test_transaction_cap_clears_from_all() {
 
     let txs: Vec<_> = (0..config.global_slots * 2).map(|j| transaction(j, 100000, &key)).collect();
     // Import the batch and verify that limits have been enforced
-    pool.add_remotes(txs);
+    pool.add_remotes_sync(txs);
     check_internals(&pool);
 }
 
@@ -1214,9 +1214,9 @@ fn test_transaction_pool_repricing() {
     check_events(&events, 0, "reprice event firing failed");
     check_internals(&pool);
     // Check that we can't add the old transactions back
-    assert_err(pool.add_remote(priced_transaction(1, 100000, 1, &keys[0])), &Error::Underpriced);
-    assert_err(pool.add_remote(priced_transaction(0, 100000, 1, &keys[1])), &Error::Underpriced);
-    assert_err(pool.add_remote(priced_transaction(2, 100000, 1, &keys[2])), &Error::Underpriced);
+    assert_err(pool.add_remote_sync(priced_transaction(1, 100000, 1, &keys[0])), &Error::Underpriced);
+    assert_err(pool.add_remote_sync(priced_transaction(0, 100000, 1, &keys[1])), &Error::Underpriced);
+    assert_err(pool.add_remote_sync(priced_transaction(2, 100000, 1, &keys[2])), &Error::Underpriced);
     check_events(&events, 0, "post-reprice event firing failed");
     check_internals(&pool);
     // However we can add local underpriced transactions
@@ -1226,9 +1226,9 @@ fn test_transaction_pool_repricing() {
     check_events(&events, 1, "post-reprice local event firing failed");
     check_internals(&pool);
     // And we can fill gaps with properly priced transactions
-    assert_ok(pool.add_remote(priced_transaction(1, 100000, 2, &keys[0])), "failed to add pending transaction");
-    assert_ok(pool.add_remote(priced_transaction(0, 100000, 2, &keys[1])), "failed to add pending transaction");
-    assert_ok(pool.add_remote(priced_transaction(2, 100000, 2, &keys[2])), "failed to add queued transaction");
+    assert_ok(pool.add_remote_sync(priced_transaction(1, 100000, 2, &keys[0])), "failed to add pending transaction");
+    assert_ok(pool.add_remote_sync(priced_transaction(0, 100000, 2, &keys[1])), "failed to add pending transaction");
+    assert_ok(pool.add_remote_sync(priced_transaction(2, 100000, 2, &keys[2])), "failed to add queued transaction");
     check_events(&events, 5, "post-reprice event firing failed");
     check_internals(&pool);
 }
@@ -1297,21 +1297,21 @@ fn test_transaction_pool_underpricing() {
     let ltx = priced_transaction(0, 100000, 1, &keys[2]);
 
     // Import the batch and that both pending and queued transactions match up
-    pool.add_remotes(txs);
+    pool.add_remotes_sync(txs);
     let _ = pool.add_local(ltx);
 
     check_stats(&pool, 3, 1);
     check_events(&events, 3, "original event firing failed");
     check_internals(&pool);
     // Ensure that adding an underpriced transaction on block limit fails
-    assert_err(pool.add_remote(priced_transaction(0, 100000, 1, &keys[1])), &Error::Underpriced);
+    assert_err(pool.add_remote_sync(priced_transaction(0, 100000, 1, &keys[1])), &Error::Underpriced);
     // Ensure that adding high priced transactions drops cheap ones, but not own
     // +K1:0 => -K1:1 => Pend K0:0, K0:1, K1:0, K2:0; Que -
-    assert_ok(pool.add_remote(priced_transaction(0, 100000, 3, &keys[1])), "failed to add well priced transaction");
+    assert_ok(pool.add_remote_sync(priced_transaction(0, 100000, 3, &keys[1])), "failed to add well priced transaction");
     // +K1:2 => -K0:0 => Pend K1:0, K2:0; Que K0:1 K1:2
-    assert_ok(pool.add_remote(priced_transaction(2, 100000, 4, &keys[1])), "failed to add well priced transaction");
+    assert_ok(pool.add_remote_sync(priced_transaction(2, 100000, 4, &keys[1])), "failed to add well priced transaction");
     // +K1:3 => -K0:1 => Pend K1:0, K2:0; Que K1:2 K1:3
-    assert_ok(pool.add_remote(priced_transaction(3, 100000, 5, &keys[1])), "failed to add well priced transaction");
+    assert_ok(pool.add_remote_sync(priced_transaction(3, 100000, 5, &keys[1])), "failed to add well priced transaction");
     check_stats(&pool, 2, 2);
     check_events(&events, 1, "additional event firing failed");
     check_internals(&pool);
@@ -1413,24 +1413,24 @@ fn test_transaction_replacement() {
     let threshold = (price * (100 + test_tx_pool_config().price_bump)) / 100;
 
     assert_ok(pool.add_remote_sync(priced_transaction(0, 100000, 1, &key)), "failed to add original cheap pending transaction");
-    assert_err(pool.add_remote(priced_transaction(0, 100001, 1, &key)), &Error::ReplaceUnderpriced);
-    assert_ok(pool.add_remote(priced_transaction(0, 100000, 2, &key)), "failed to replace original cheap pending transaction");
+    assert_err(pool.add_remote_sync(priced_transaction(0, 100001, 1, &key)), &Error::ReplaceUnderpriced);
+    assert_ok(pool.add_remote_sync(priced_transaction(0, 100000, 2, &key)), "failed to replace original cheap pending transaction");
     check_events(&events, 2, "cheap replacement event firing failed");
 
     assert_ok(pool.add_remote_sync(priced_transaction(0, 100000, price, &key)), "failed to add original proper pending transaction");
-    assert_err(pool.add_remote(priced_transaction(0, 100001, threshold - 1, &key)), &Error::ReplaceUnderpriced);
-    assert_ok(pool.add_remote(priced_transaction(0, 100000, threshold, &key)), "failed to replace original proper pending transaction");
+    assert_err(pool.add_remote_sync(priced_transaction(0, 100001, threshold - 1, &key)), &Error::ReplaceUnderpriced);
+    assert_ok(pool.add_remote_sync(priced_transaction(0, 100000, threshold, &key)), "failed to replace original proper pending transaction");
     check_events(&events, 2, "proper replacement event firing failed");
 
     // Add queued transactions, ensuring the minimum price bump is enforced for replacement (for
     // ultra low prices too)
-    assert_ok(pool.add_remote(priced_transaction(2, 100000, 1, &key)), "failed to add original cheap queued transaction");
-    assert_err(pool.add_remote(priced_transaction(2, 100001, 1, &key)), &Error::ReplaceUnderpriced);
-    assert_ok(pool.add_remote(priced_transaction(2, 100000, 2, &key)), "failed to replace original cheap queued transaction");
+    assert_ok(pool.add_remote_sync(priced_transaction(2, 100000, 1, &key)), "failed to add original cheap queued transaction");
+    assert_err(pool.add_remote_sync(priced_transaction(2, 100001, 1, &key)), &Error::ReplaceUnderpriced);
+    assert_ok(pool.add_remote_sync(priced_transaction(2, 100000, 2, &key)), "failed to replace original cheap queued transaction");
 
-    assert_ok(pool.add_remote(priced_transaction(2, 100000, price, &key)), "failed to add original proper queued transaction");
-    assert_err(pool.add_remote(priced_transaction(2, 100001, threshold - 1, &key)), &Error::ReplaceUnderpriced);
-    assert_ok(pool.add_remote(priced_transaction(2, 100000, threshold, &key)), "failed to replace original proper queued transaction");
+    assert_ok(pool.add_remote_sync(priced_transaction(2, 100000, price, &key)), "failed to add original proper queued transaction");
+    assert_err(pool.add_remote_sync(priced_transaction(2, 100001, threshold - 1, &key)), &Error::ReplaceUnderpriced);
+    assert_ok(pool.add_remote_sync(priced_transaction(2, 100000, threshold, &key)), "failed to replace original proper queued transaction");
 
     check_events(&events, 0, "queued replacement event firing failed");
     check_internals(&pool);
@@ -1603,4 +1603,27 @@ fn test_homestead_signer_on_tx_pool() {
         let pool = setup_new_tx_pool(hs, eip155);
         assert!(pool.signer.chain_id().is_none(), "{name}: the pool should have a Homestead signer");
     }
+}
+
+
+/// The callback subscriber of `subscribe_new_txs_event_fn` runs in the pool's reorg thread while
+/// the event is sent, so it has already seen the transaction when `add_local` returns (the filter
+/// API's event system relies on this: a poll right after `eth_sendTransaction` sees the hash).
+#[test]
+fn test_subscribe_new_txs_event_fn_runs_before_add_local_returns() {
+    let (pool, key) = TestPool::setup();
+    let tx = transaction(0, 100000, &key);
+    let from = derive_sender(&tx);
+    pool.add_balance(&from, 1_000_000);
+    let seen: Arc<Mutex<Vec<Hash>>> = Arc::new(Mutex::new(Vec::new()));
+    let s = seen.clone();
+    let sub = pool
+        .subscribe_new_txs_event_fn(move |ev| {
+            s.lock().unwrap().extend(ev.txs.iter().map(|t| t.hash()));
+        })
+        .expect("subscription");
+    assert_ok(pool.add_local(tx.clone()), "AddLocal");
+    // read immediately, without waiting for any thread: the callback already ran
+    assert_eq!(*seen.lock().unwrap(), vec![tx.hash()]);
+    drop(sub);
 }

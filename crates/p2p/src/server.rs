@@ -158,6 +158,8 @@ struct PeerDrop {
     peer: Arc<Peer>,
     err: Error,
     requested: bool,
+    /// Signalled by the main loop once the peer has been removed from the peer set.
+    removed: Option<oneshot::Sender<()>>,
 }
 
 type PeerMap = HashMap<ID, Arc<Peer>>;
@@ -713,7 +715,11 @@ impl Server {
             })
         });
         let dialer: Arc<dyn NodeDialer> = cfg.dialer.clone().unwrap_or_else(|| Arc::new(TcpDialer { timeout: DEFAULT_DIAL_TIMEOUT }));
-        let resolver: Option<Arc<dyn NodeResolver>> = ntab.clone().map(|t| Arc::new(UdpResolver(t)) as Arc<dyn NodeResolver>);
+        let discovery: Option<Arc<dyn NodeResolver>> = ntab.clone().map(|t| Arc::new(UdpResolver(t)) as Arc<dyn NodeResolver>);
+        // Static hostname peers are resolved through DNS (node-level difference from Go,
+        // KNOWN-ISSUES.md #2): wrap the discovery resolver so hostname nodes use DNS and
+        // other nodes keep using discovery.
+        let resolver = static_dial_resolver(&cfg.static_nodes, discovery);
         let dcfg = DialConfig {
             self_id: ln.id(),
             max_dial_peers: self.max_dialed_conns() as i64,
@@ -848,17 +854,20 @@ impl Server {
                     }
                 },
 
-                Some(pd) = delpeer_rx.recv() => {
+                Some(mut pd) = delpeer_rx.recv() => {
                     // A peer disconnected.
                     let d = mclock::now().sub(pd.peer.created());
                     peers.remove(&pd.peer.id());
                     crate::log::debug_v("Removing p2p peer", &[
                         ("peercount", (peers.len().to_string()).into()), ("id", crate::log::LogVal::id(&pd.peer.id())),
                         ("duration", d.go_string().into()), ("req", pd.requested.to_string().into()), ("err", pd.err.to_string().into())]);
-                    st.dialsched.peer_removed(&pd.peer.rw).await;
                     if pd.peer.inbound() {
                         inbound_count -= 1;
                     }
+                    if let Some(removed) = pd.removed.take() {
+                        let _ = removed.send(());
+                    }
+                    st.dialsched.peer_removed(&pd.peer.rw).await;
                 }
             }
         }
@@ -880,9 +889,12 @@ impl Server {
         // will terminate soon-ish because quit is closed.
         while !peers.is_empty() {
             match delpeer_rx.recv().await {
-                Some(p) => {
+                Some(mut p) => {
                     crate::log::trace_v("<-delpeer (spindown)", &[]);
                     peers.remove(&p.peer.id());
+                    if let Some(removed) = p.removed.take() {
+                        let _ = removed.send(());
+                    }
                 }
                 None => break,
             }
@@ -1204,8 +1216,14 @@ impl Server {
 
         // Announce disconnect on the main loop to update the peer set. The main loop waits for
         // existing peers to be sent on delpeer before returning, so this send does not select
-        // on quit.
-        let _ = st.delpeer_tx.send(PeerDrop { peer: p.clone(), err: err.clone(), requested: remote_requested });
+        // on quit. Wait until the main loop has actually removed the peer from the set: the
+        // channel is buffered here (Go's is unbuffered, where the receive happens before the
+        // event is sent), so without the acknowledgement a subscriber could observe the DROP
+        // event while the peer is still listed.
+        let (removed_tx, removed_rx) = oneshot::channel();
+        if st.delpeer_tx.send(PeerDrop { peer: p.clone(), err: err.clone(), requested: remote_requested, removed: Some(removed_tx) }).is_ok() {
+            let _ = removed_rx.await;
+        }
 
         // Broadcast peer drop to external subscribers. This needs to be after the send to
         // delpeer so subscribers have a consistent view of the peer set (i.e. peers() doesn't
@@ -1227,7 +1245,7 @@ impl Server {
             name: self.config.name.clone(),
             enode: node.url_v4(),
             id: node.id().to_string(),
-            ip: node.ip().map(|i| i.to_string()).unwrap_or_else(|| "<nil>".into()),
+            ip: node.stored_ip().map(|i| i.to_string()).unwrap_or_else(|| "<nil>".into()),
             listen_addr,
             protocols: BTreeMap::new(),
             ports: NodeInfoPorts { discovery: node.udp() as i64, listener: node.tcp() as i64 },
@@ -1263,6 +1281,79 @@ fn node_from_conn(pubkey: &PublicKey, remote: &Addr) -> Node {
         Addr::Pipe => (None, 0),
     };
     new_v4(pubkey, ip, port, port)
+}
+
+/// DNS lookup used by [`ServerResolver`]. Production uses the system resolver
+/// (`crate::enode::lookup_ip`); tests substitute a deterministic closure.
+pub(crate) type DnsLookupFn = Arc<dyn Fn(&str) -> Result<Vec<IpAddr>, String> + Send + Sync>;
+
+/// Build the dial-scheduler resolver for a node's static node list: production wiring
+/// (`parse_static` -> `cfg.static_nodes` -> `has_static_hostname` -> `ServerResolver`).
+pub(crate) fn static_dial_resolver(
+    static_nodes: &[Node],
+    discovery: Option<Arc<dyn NodeResolver>>,
+) -> Option<Arc<dyn NodeResolver>> {
+    static_dial_resolver_with_lookup(
+        static_nodes,
+        discovery,
+        Arc::new(|host| crate::enode::lookup_ip(host).map_err(|e| e.to_string())),
+    )
+}
+
+/// Same wiring as [`static_dial_resolver`], with the DNS lookup injected so a test can run
+/// without real DNS.
+pub(crate) fn static_dial_resolver_with_lookup(
+    static_nodes: &[Node],
+    discovery: Option<Arc<dyn NodeResolver>>,
+    lookup: DnsLookupFn,
+) -> Option<Arc<dyn NodeResolver>> {
+    let has_static_hostname = static_nodes.iter().any(|n| {
+        let h = n.host();
+        !h.is_empty() && h.parse::<std::net::IpAddr>().is_err()
+    });
+    if has_static_hostname {
+        Some(Arc::new(ServerResolver { discovery, lookup }))
+    } else {
+        discovery
+    }
+}
+
+struct ServerResolver {
+    discovery: Option<Arc<dyn NodeResolver>>,
+    lookup: DnsLookupFn,
+}
+
+impl NodeResolver for ServerResolver {
+    fn resolve<'a>(&'a self, n: &'a Node) -> BoxFuture<'a, Option<Node>> {
+        Box::pin(async move {
+            let host = n.host();
+            if !host.is_empty() && host.parse::<std::net::IpAddr>().is_err() {
+                let lookup = self.lookup.clone();
+                let current = n.stored_ip();
+                let ips = tokio::task::spawn_blocking(move || lookup(&host)).await;
+                return match ips {
+                    Ok(Ok(ips)) if !ips.is_empty() => {
+                        // Advance to the A record after the address that just failed, wrapping
+                        // around at the end of the list, so every record of a multi-address name
+                        // is tried in turn (a name with two dead addresses followed by a live
+                        // one must reach the live one instead of alternating between the dead
+                        // pair). If the stored address is not in the current answer, start over
+                        // at the first record.
+                        let ip = match current.and_then(|cur| ips.iter().position(|ip| *ip == cur)) {
+                            Some(idx) => ips[(idx + 1) % ips.len()],
+                            None => ips[0],
+                        };
+                        crate::enode::node_with_resolved_ip(n, ip)
+                    }
+                    _ => None,
+                };
+            }
+            match &self.discovery {
+                Some(r) => r.resolve(n).await,
+                None => None,
+            }
+        })
+    }
 }
 
 struct UdpResolver(UdpV4);

@@ -460,6 +460,13 @@ impl TxPool {
         self.scope.track(self.tx_feed.subscribe())
     }
 
+    /// `SubscribeNewTxsEvent` with a callback that runs in the pool's reorg thread while the
+    /// event is being sent (before `AddLocal` returns), so a poll issued right after a send sees
+    /// the transaction without waiting for another thread to be scheduled.
+    pub fn subscribe_new_txs_event_fn(&self, f: impl Fn(NewTxsEvent) + Send + Sync + 'static) -> Option<Subscription<NewTxsEvent>> {
+        self.scope.track_sub(self.tx_feed.subscribe_fn(f))
+    }
+
     /// GasPrice returns the current gas price enforced by the transaction pool.
     pub fn gas_price(&self) -> U256 {
         self.mu.lock().unwrap().gas_price

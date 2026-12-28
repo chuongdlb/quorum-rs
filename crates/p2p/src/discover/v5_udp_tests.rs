@@ -88,7 +88,7 @@ fn start_localhost_v5(bootnodes: Vec<Node>) -> impl std::future::Future<Output =
         let sock = TokioUdp::bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
         let realaddr = UdpConn::local_addr(&sock);
         ln.set_static_ip(realaddr.ip());
-        ln.set(&enr::Udp(realaddr.port()));
+        ln.set_fallback_udp(realaddr.port());
         listen_v5(Arc::new(sock), ln, Config { private_key: Some(key), bootnodes, ..Default::default() }).unwrap()
     }
 }
@@ -120,10 +120,23 @@ async fn udpv5_lookup_e2e_body(targets: Arc<std::sync::Mutex<WatchTargets>>) {
     let mut expected: Vec<Node> = nodes[..N - 1].iter().map(|n| n.self_node()).collect();
     expected.sort_by(|a, b| dist_cmp(&target.id(), &a.id(), &b.id()).cmp(&0));
 
-    // Wait for the small network to converge (every table knows all other nodes).
+    // Wait for the small network to converge (every table knows all other nodes), asking the
+    // nodes whose table is still incomplete to refresh: a node's one-shot startup refresh may
+    // run before the nodes started after it exist, and the periodic refresh is 30 min away.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     while nodes.iter().any(|n| n.table().len() < N - 1) && tokio::time::Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        // nodes[0] is the bootnode: every other node pings it on startup, so its table
+        // fills without a refresh (and its own first refresh waits out the 1 s empty-table
+        // slowdown).
+        for n in nodes.iter().skip(1) {
+            if n.table().len() < N - 1 {
+                n.table().refresh().await;
+            }
+        }
+        if nodes.iter().all(|n| n.table().len() >= N - 1) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
     // Do the lookup.

@@ -1,7 +1,8 @@
 #!/bin/zsh
 # kill the proposer of the next block 3 s into the empty-block delay (P=2, E=6, request timeout 4)
 cd "$(dirname "$0")"
-EBW=/Users/henry/source/quorum-rs-toolchain/scratch/storage/eb
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 for spec in go:g:ka go:g:kb mix1:r:kc mix1:g:kd mix1:r:ke mix1:g:kf rust:r:kg rust:r:kh; do
   net=${spec%%:*}; rest=${spec#*:}; victim=${rest%%:*}; tag=kill-${net}-${victim}-${rest##*:}
   [ -f $EBW/results/$tag.json ] && continue

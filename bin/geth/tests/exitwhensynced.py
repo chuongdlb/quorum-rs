@@ -7,6 +7,8 @@ static peer and --exitwhensynced, downloads the chain and must leave with exit c
   GO_GETH=... RUST_GETH=... INPUTS=.../interop-inputs python3 exitwhensynced.py [A=go|rust,B=go|rust ...]
 """
 import json, os, shutil, subprocess, sys, tempfile, time, urllib.request
+sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "acceptance", "bench", "lib")))
+from common import free_port
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GO = os.environ.get("GO_GETH", "/Users/henry/source/quorum-rs-toolchain/gobin/geth")
@@ -39,24 +41,25 @@ def pair(a_kind, b_kind):
     pw = os.path.join(INPUTS, "password.txt")
     common = ["--networkid", "1337", "--syncmode", "full", "--nodiscover", "--nat", "none", "--ipcdisable", "--verbosity", "3", "--nousb"]
     la = open(os.path.join(w, "a.log"), "w")
-    pa = subprocess.Popen([A, "--datadir", da, "--port", "30391", "--http", "--http.port", "28591", "--http.api", "admin,eth", "--mine", "--miner.etherbase", "0x" + SIGNER, "--unlock", "0x" + SIGNER,
+    port_a, http_a, port_b = free_port(), free_port(), free_port()
+    pa = subprocess.Popen([A, "--datadir", da, "--port", str(port_a), "--http", "--http.port", str(http_a), "--http.api", "admin,eth", "--mine", "--miner.etherbase", "0x" + SIGNER, "--unlock", "0x" + SIGNER,
                            "--password", pw, "--allow-insecure-unlock"] + common, env=ENV, stdout=la, stderr=subprocess.STDOUT)
     res = {"pair": f"A={a_kind} B={b_kind}"}
     try:
         t0 = time.time()
         while time.time() - t0 < 60:
             try:
-                if int(rpc(28591, "eth_blockNumber"), 16) >= 8:
+                if int(rpc(http_a, "eth_blockNumber"), 16) >= 8:
                     break
             except Exception:
                 pass
             time.sleep(0.5)
-        enode = rpc(28591, "admin_nodeInfo")["enode"].replace("[::]", "127.0.0.1").split("?")[0].replace(":30391", ":30391")
-        res["a-head"] = int(rpc(28591, "eth_blockNumber"), 16)
+        enode = rpc(http_a, "admin_nodeInfo")["enode"].replace("[::]", "127.0.0.1").split("?")[0].replace(f":{port_a}", f":{port_a}")
+        res["a-head"] = int(rpc(http_a, "eth_blockNumber"), 16)
         json.dump([enode], open(os.path.join(db, "static-nodes.json"), "w"))
         lb = open(os.path.join(w, "b.log"), "w")
         t1 = time.time()
-        pb = subprocess.Popen([B, "--datadir", db, "--port", "30392", "--exitwhensynced"] + common, env=ENV, stdout=lb, stderr=subprocess.STDOUT)
+        pb = subprocess.Popen([B, "--datadir", db, "--port", str(port_b), "--exitwhensynced"] + common, env=ENV, stdout=lb, stderr=subprocess.STDOUT)
         try:
             rc = pb.wait(90)
         except subprocess.TimeoutExpired:

@@ -108,9 +108,153 @@ pub struct LevelDb {
 /// "read only" open still writes the directory (writes through the handle are refused by
 /// `check_writable`). Two of them at once, or one beside a goleveldb reader, would corrupt each
 /// other; before the single lock LevelDB's exclusive fcntl lock kept that from happening.
+/// Who holds the `LOCK` file when a non-blocking `flock` failed.
+#[cfg(target_os = "linux")]
+enum LockHolder {
+    /// A just-forked child of this process that still holds an inherited copy of the LOCK
+    /// descriptor and has not exec'd yet.
+    UnexecedChild,
+    /// Real contention: another handle of this process, or another process/node/database.
+    Other,
+    /// No descriptor to the file was visible (the holder may be exiting, or its /proc
+    /// entries are not readable).
+    NoneVisible,
+}
+
+/// Classify the holder of the lock on `lock_path`, ignoring the descriptor `own_fd` we just
+/// opened for this attempt.
+///
+/// `fork(2)` copies the descriptor table and an `flock` lock belongs to the open file
+/// description, so a child created by another thread while the database is open keeps the
+/// lock after the parent closes the database, until the child calls `execve` (every
+/// descriptor here is close-on-exec) or exits. A concurrent process spawn in another thread
+/// would otherwise make the next open of a just-closed database fail with EWOULDBLOCK, so
+/// that case is waited for; genuine contention is reported immediately.
+#[cfg(target_os = "linux")]
+fn holder_is_own_unexeced_child(me: u32, ppid: Option<u32>, exe: Option<&Path>, self_exe: Option<&Path>) -> bool {
+    ppid == Some(me)
+        && match exe {
+            // `/proc/<pid>/exe` becomes unreadable as the child tears down its mm on the
+            // way out, while its inherited descriptor is still open (exit_mm precedes
+            // exit_files). Only a direct child of ours qualifies; genuine holders of
+            // another ppid or another executable remain contention.
+            None => true,
+            Some(e) => self_exe == Some(e),
+        }
+}
+
+#[cfg(target_os = "linux")]
+fn lock_holder(lock_path: &Path, own_fd: c_int) -> LockHolder {
+    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::io::RawFd;
+
+    let target = match std::fs::metadata(lock_path) {
+        Ok(m) => (m.dev(), m.ino()),
+        Err(_) => return LockHolder::NoneVisible,
+    };
+    let me = std::process::id();
+    let self_exe = std::fs::read_link("/proc/self/exe").ok();
+    let pids = match std::fs::read_dir("/proc") {
+        Ok(rd) => rd,
+        Err(_) => return LockHolder::NoneVisible,
+    };
+    let mut inherited = false;
+    let mut visible = false;
+    for e in pids.flatten() {
+        let pid: u32 = match e.file_name().to_str().and_then(|s| s.parse().ok()) {
+            Some(p) => p,
+            None => continue,
+        };
+        let fds = match std::fs::read_dir(format!("/proc/{pid}/fd")) {
+            Ok(rd) => rd,
+            Err(_) => continue,
+        };
+        let mut holds = false;
+        for f in fds.flatten() {
+            if pid == me {
+                let fd: Option<RawFd> = f.file_name().to_str().and_then(|s| s.parse().ok());
+                if fd == Some(own_fd) {
+                    continue;
+                }
+            }
+            if let Ok(m) = std::fs::metadata(f.path()) {
+                if (m.dev(), m.ino()) == target {
+                    holds = true;
+                    break;
+                }
+            }
+        }
+        if !holds {
+            continue;
+        }
+        visible = true;
+        if pid == me {
+            // another open handle of this process holds the database
+            return LockHolder::Other;
+        }
+        let ppid = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|s| {
+                let rest = s.rsplit_once(')')?.1.trim_start();
+                rest.split_whitespace().nth(1)?.parse::<u32>().ok()
+            });
+        let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
+        if !holder_is_own_unexeced_child(me, ppid, exe.as_deref(), self_exe.as_deref()) {
+            return LockHolder::Other;
+        }
+        inherited = true;
+    }
+    if inherited {
+        LockHolder::UnexecedChild
+    } else if visible {
+        LockHolder::Other
+    } else {
+        LockHolder::NoneVisible
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn flock_dir(file: &std::fs::File, path: &Path) -> std::io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    let fd = file.as_raw_fd();
+    let start = std::time::Instant::now();
+    let child_deadline = start + std::time::Duration::from_secs(2);
+    // The inherited copy may be in the middle of being closed (the child is exiting and its
+    // /proc entry disappears), so give the kernel a moment from the first invisible scan
+    // before treating an invisible holder as gone. Measuring from the first invisible scan
+    // (not from the start of the open) keeps that grace even when the child exited only
+    // after a long wait.
+    let mut none_since: Option<std::time::Instant> = None;
+    loop {
+        if unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(());
+        }
+        let err = std::io::Error::last_os_error();
+        if err.kind() != std::io::ErrorKind::WouldBlock {
+            return Err(err);
+        }
+        let now = std::time::Instant::now();
+        match lock_holder(path, fd) {
+            LockHolder::Other => return Err(err),
+            LockHolder::UnexecedChild => {
+                none_since = None;
+                if now >= child_deadline {
+                    return Err(err);
+                }
+            }
+            LockHolder::NoneVisible => {
+                let first = *none_since.get_or_insert(now);
+                if now.duration_since(first) >= std::time::Duration::from_millis(100) {
+                    return Err(err);
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn lock_dir(dir: &Path, read_only: bool) -> Result<Option<std::fs::File>> {
-    use std::os::unix::io::AsRawFd;
     let _ = read_only;
     let path = dir.join("LOCK");
     let file = match std::fs::OpenOptions::new().read(true).write(true).create(true).open(&path) {
@@ -121,8 +265,8 @@ fn lock_dir(dir: &Path, read_only: bool) -> Result<Option<std::fs::File>> {
         }
         Err(e) => return Err(Error::other(format!("{e}"))),
     };
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err(Error::other(format!("{}", std::io::Error::last_os_error())));
+    if let Err(e) = flock_dir(&file, &path) {
+        return Err(Error::other(format!("{e}")));
     }
     Ok(Some(file))
 }
@@ -746,6 +890,26 @@ mod tests {
         assert_eq!(bytes_prefix_limit(&[1, 0xff, 0xff]), Some(vec![2]));
         assert_eq!(bytes_prefix_limit(&[0xff]), None);
         assert_eq!(bytes_prefix_limit(&[]), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn holder_classification_accepts_own_child_with_unreadable_exe() {
+        let me = 4242;
+        let self_exe = Path::new("/proc/4242/exe");
+        let other_exe = Path::new("/usr/bin/other");
+        // an own child whose /proc/<pid>/exe is unreadable while it exits (old code
+        // classified this as contention and failed the open with EAGAIN)
+        assert!(holder_is_own_unexeced_child(me, Some(me), None, Some(self_exe)));
+        // an own unexeced child still has our executable
+        assert!(holder_is_own_unexeced_child(me, Some(me), Some(self_exe), Some(self_exe)));
+        // a child that exec'd another program is a real holder
+        assert!(!holder_is_own_unexeced_child(me, Some(me), Some(other_exe), Some(self_exe)));
+        // someone else's process is real contention, readable exe or not
+        assert!(!holder_is_own_unexeced_child(me, Some(1), None, Some(self_exe)));
+        assert!(!holder_is_own_unexeced_child(me, None, None, Some(self_exe)));
+        // unreadable self exe: only a matching readable exe is provably ours (old policy)
+        assert!(!holder_is_own_unexeced_child(me, Some(me), Some(self_exe), None));
     }
 
     #[test]

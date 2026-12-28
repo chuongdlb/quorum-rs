@@ -184,6 +184,7 @@ impl BlockTest {
             snapshot_limit: 0,
             preimages: false,
             snapshot_wait: false,
+            persist_head_state: false,
         };
         if snapshotter {
             cache.snapshot_limit = 1;

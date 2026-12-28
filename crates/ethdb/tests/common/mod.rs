@@ -7,12 +7,19 @@ use std::sync::OnceLock;
 
 pub const GO_BIN_DIR: &str = "/Users/henry/source/quorum-rs-toolchain/go1.20/go/bin";
 pub const GOPATH: &str = "/Users/henry/source/quorum-rs-toolchain/gopath";
-pub const GOCACHE: &str = "/Users/henry/source/quorum-rs-toolchain/gocache";
+fn gocache_dir() -> std::path::PathBuf {
+    // The toolchain is read-only: never point Go's build cache into it.
+    let d = std::env::var_os("QUORUM_GOCACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("quorum-rs-gocache"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
 pub const GETH: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/geth";
 
 pub fn go_env(cmd: &mut Command) -> &mut Command {
     let path = format!("{}:{}", GO_BIN_DIR, std::env::var("PATH").unwrap_or_default());
-    cmd.env("PATH", path).env("GOPATH", GOPATH).env("GOCACHE", GOCACHE).env("GOFLAGS", "-mod=mod")
+    cmd.env("PATH", path).env("GOPATH", GOPATH).env("GOCACHE", gocache_dir()).env("GOFLAGS", "-mod=mod")
 }
 
 /// Builds the Go oracle in `tests/oracle` once and returns the binary path.

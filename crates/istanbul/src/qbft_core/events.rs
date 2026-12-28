@@ -12,8 +12,21 @@ pub struct BacklogEvent {
 }
 
 /// Go `timeoutEvent`: the ROUND-CHANGE timer expired.
+///
+/// Explicit timeouts (differential tests and Go's injected `timeoutEvent`) are always handled.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TimeoutEvent;
+
+/// Rust only: the ROUND-CHANGE timer callback carrying the identity of the timer that fired.
+/// A timer that was stopped or replaced after its callback already started (Go's
+/// `time.Timer.Stop` returns false then) can still deliver this event; the handler ignores it
+/// when it no longer belongs to the current round-change timer, instead of advancing the round
+/// a second time (a stale timeout queued behind the F+1 ROUND-CHANGE messages that already
+/// started the next round).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RoundTimeoutEvent {
+    pub(crate) timer_id: u64,
+}
 
 /// Rust only: wakes the handler thread of a stopping core. Go's `Stop` closes the handler's
 /// subscriptions, which the Rust `Subscription` (owned by the handler thread) cannot do from

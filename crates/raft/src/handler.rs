@@ -424,13 +424,19 @@ impl ProtocolManager {
             if peer_node.id() == node.id() {
                 return err(format!("node with this enode has already been added to the cluster: {}", node.id()));
             }
-            if ip_equal(peer_node.ip(), node.ip()) {
+            // Go compares `peerNode.IP().Equal(node.IP())`, which resolves hostname peers on
+            // both sides (several peers can share a resolved IP; an unresolvable name has no
+            // IP and never clashes). The explicit lookup happens here and in `newAddress`,
+            // not in `Node::ip()` (KNOWN-ISSUES.md #2).
+            let peer_ip = peer_node.resolve_ip();
+            let node_ip = node.resolve_ip();
+            if ip_equal(peer_ip, node_ip) {
                 if peer_node.tcp() == node.tcp() {
                     return err(format!(
                         "existing node {} with raft ID {} is already using eth p2p at {}:{}",
                         peer_node.id(),
                         peer_raft_id,
-                        ip_str(node.ip()),
+                        ip_str(node_ip),
                         node.tcp()
                     ));
                 } else if peer.address.raft_port == node.raft_port() {
@@ -438,7 +444,7 @@ impl ProtocolManager {
                         "existing node {} with raft ID {} is already using raft at {}:{}",
                         peer_node.id(),
                         peer_raft_id,
-                        ip_str(node.ip()),
+                        ip_str(node_ip),
                         node.raft_port()
                     ));
                 }
@@ -1522,7 +1528,7 @@ fn ip_str(ip: Option<std::net::IpAddr>) -> String {
 pub fn new_address(raft_id: u16, raft_port: u16, node: &EnodeNode, use_dns: bool) -> Address {
     // derive 64 byte nodeID from 128 byte enodeID
     let id = enode::raft_hex_id(&node.enode_id()).unwrap_or_else(|e| panic!("{}", e));
-    let hostname = if use_dns && !node.host().is_empty() { node.host() } else { ip_str(node.ip()) };
+    let hostname = if use_dns && !node.host().is_empty() { node.host() } else { ip_str(node.resolve_ip()) };
     Address { raft_id, node_id: id.0, ip: Vec::new(), p2p_port: node.tcp(), raft_port, hostname: hostname.into_bytes(), rest: Vec::new() }
 }
 

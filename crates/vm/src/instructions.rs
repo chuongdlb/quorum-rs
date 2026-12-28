@@ -174,6 +174,7 @@ pub fn op_addmod(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) ->
     ok()
 }
 
+#[inline(always)]
 pub fn op_mulmod(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let x = scope.stack.pop();
     let y = scope.stack.pop();
@@ -236,12 +237,7 @@ pub fn op_sha3(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> Op
     let offset = scope.stack.pop();
     let size = scope.stack.peek();
     let data = scope.memory.get_ptr(low_u64(&offset), low_u64(size));
-    let hash = {
-        use keccak_asm::Digest;
-        let mut k = keccak_asm::Keccak256::new();
-        k.update(data);
-        quorum_common::Hash(k.finalize().into())
-    };
+    let hash = quorum_common::keccak256(data);
 
     if evm.vm_config.enable_preimage_recording {
         evm.state_db.add_preimage(&hash, data);
@@ -260,7 +256,7 @@ pub fn op_address(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -
 pub fn op_balance(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let slot = scope.stack.peek();
     let address = to_address(slot);
-    *slot = evm.get_dual_state(&address).get_balance(&address); // Quorum: get public/private state db based on addr
+    *slot = evm.get_dual_state_ref(&address).get_balance(&address); // Quorum: get public/private state db based on addr
     ok()
 }
 
@@ -488,6 +484,7 @@ pub fn op_mload(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> 
     ok()
 }
 
+#[inline(always)]
 pub fn op_mstore(_pc: &mut u64, _evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     // pop value of the stack
     let m_start = scope.stack.pop();
@@ -507,17 +504,18 @@ pub fn op_sload(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> O
     let caddr = scope.contract.address();
     let loc = scope.stack.peek();
     let hash = to_hash(loc);
-    let val = evm.get_dual_state(&caddr).get_state(&caddr, &hash); // Quorum: get public/private state db based on addr
+    let val = evm.get_dual_state_ref(&caddr).get_state(&caddr, &hash); // Quorum: get public/private state db based on addr
     *loc = from_hash(&val);
     ok()
 }
 
+#[inline(always)]
 pub fn op_sstore(_pc: &mut u64, evm: &mut Evm, scope: &mut ScopeContext<'_>) -> OpResult {
     let loc = scope.stack.pop();
     let val = scope.stack.pop();
     // Quorum: get public/private state db based on addr
     let caddr = scope.contract.address();
-    evm.get_dual_state(&caddr).set_state(&caddr, &to_hash(&loc), &to_hash(&val));
+    evm.get_dual_state_ref(&caddr).set_state(&caddr, &to_hash(&loc), &to_hash(&val));
     ok()
 }
 

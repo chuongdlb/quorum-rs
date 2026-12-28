@@ -96,6 +96,32 @@ fn toml_of_the_harness_and_dumpconfig_roundtrip() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// KNOWN-ISSUES.md #2: `dumpconfig` must keep the hostname of a static DNS peer (no raft
+/// port), and reading the dump back keeps it. It used to be written as an incomplete URL
+/// (`enode://<id>`) because the node had no stored IP.
+#[test]
+fn dumpconfig_keeps_static_dns_hostname() {
+    let dir = std::env::temp_dir().join(format!("geth-static-dns-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let pk = "ac6b1096ca56b9f6d004b779ae3728bf83f8e22453404cc3cef16a3d9b96608bc67c4b30db88e0a5a6c6390213f7acbe1153ff6d23ce57380104288ae19373ef";
+    let url = format!("enode://{pk}@validator-0.invalid.svc.cluster.local:30303?discport=0");
+    let f = dir.join("c.toml");
+    std::fs::write(&f, format!("[Node.P2P]\nStaticNodes = [\"{url}\" ]\n")).unwrap();
+    let mut cfg = GethConfig::new();
+    load_config(f.to_str().unwrap(), &mut cfg).unwrap();
+    assert_eq!(cfg.node.p2p.static_nodes.len(), 1);
+    assert_eq!(cfg.node.p2p.static_nodes[0].host(), "validator-0.invalid.svc.cluster.local");
+    let dumped = dump_config(&cfg);
+    assert!(dumped.contains("validator-0.invalid.svc.cluster.local"), "dumpconfig dropped the static hostname: {dumped}");
+    let f2 = dir.join("d.toml");
+    std::fs::write(&f2, &dumped).unwrap();
+    let mut back = GethConfig::new();
+    load_config(f2.to_str().unwrap(), &mut back).unwrap();
+    assert_eq!(back.node.p2p.static_nodes.len(), 1);
+    assert_eq!(back.node.p2p.static_nodes[0].to_string(), url, "the dumped static node URL must round-trip");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Keys of the TOML file that this node does not read are ignored but logged (Go would reject
 /// them), and the miner keys it does read are applied.
 #[test]

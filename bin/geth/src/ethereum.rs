@@ -366,6 +366,34 @@ fn err<E: std::fmt::Display>(e: E) -> NodeError {
     NodeError::Other(e.to_string())
 }
 
+/// The blockchain `CacheConfig` of a real node, built from the `EthConfig` exactly as
+/// `ethereum.New` does. Kept as a function so the node configuration (including the
+/// KNOWN-ISSUES.md #1 `persist_head_state` setting) is testable without constructing a full
+/// node stack.
+pub fn cache_config_from_eth(config: &EthConfig, trie_clean_journal: String) -> CacheConfig {
+    CacheConfig {
+        trie_clean_limit: config.trie_clean_cache,
+        trie_clean_journal,
+        trie_clean_rejournal: config.trie_clean_cache_rejournal,
+        trie_clean_no_prefetch: config.no_prefetch,
+        trie_dirty_limit: config.trie_dirty_cache,
+        trie_dirty_disabled: config.no_pruning,
+        trie_time_limit: config.trie_timeout,
+        snapshot_limit: config.snapshot_cache,
+        preimages: config.preimages,
+        // Go `eth.New` builds the CacheConfig without `SnapshotWait` (false): a snapshot that has to
+        // be (re)generated is built in the background; waiting for it would keep the node (RPC, p2p,
+        // sealing) down for as long as the generation takes
+        snapshot_wait: false,
+        // Deliberate difference from Go (KNOWN-ISSUES.md issue 1): persist the head state on
+        // canonical import so a node that only follows the chain from peers (non-validator)
+        // loads its persisted head after a restart instead of rewinding and re-importing the
+        // chain. Go leaves the head state in memory until a periodic flush or a clean stop.
+        persist_head_state: true,
+        ..CacheConfig::default()
+    }
+}
+
 impl Ethereum {
     /// Go `eth.New`. `genesis` is the `--config` genesis (none when the database has one).
     pub fn new(node: &Arc<Node>, config: &EthConfig, genesis: Option<Genesis>) -> Result<Arc<Ethereum>, String> {
@@ -482,22 +510,7 @@ impl Ethereum {
             let clique = consensus.clique.is_some();
             Arc::new(move |b: &quorum_types::Block| !clique && is_local(b))
         };
-        let cache_config = CacheConfig {
-            trie_clean_limit: config.trie_clean_cache,
-            trie_clean_journal: node.resolve_path(&config.trie_clean_cache_journal),
-            trie_clean_rejournal: config.trie_clean_cache_rejournal,
-            trie_clean_no_prefetch: config.no_prefetch,
-            trie_dirty_limit: config.trie_dirty_cache,
-            trie_dirty_disabled: config.no_pruning,
-            trie_time_limit: config.trie_timeout,
-            snapshot_limit: config.snapshot_cache,
-            preimages: config.preimages,
-            // Go `eth.New` builds the CacheConfig without `SnapshotWait` (false): a snapshot that has to
-            // be (re)generated is built in the background; waiting for it would keep the node (RPC, p2p,
-            // sealing) down for as long as the generation takes
-            snapshot_wait: false,
-            ..CacheConfig::default()
-        };
+        let cache_config = cache_config_from_eth(&config, node.resolve_path(&config.trie_clean_cache_journal));
         let qcfg = QuorumChainConfig::new(config.multitenancy, config.revert_reason, config.privacy_marker, config.private_trie_cache);
         let blockchain = BlockChain::new(
             chain_db.clone(),

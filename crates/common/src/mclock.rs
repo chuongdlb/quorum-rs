@@ -760,7 +760,9 @@ mod tests {
         // many timers fire in deadline order
         let (tx, rx) = std::sync::mpsc::channel();
         let mut keep = vec![];
-        for (i, ms) in [50i64, 10, 30, 20, 40].iter().enumerate() {
+        // Deadline gaps are kept wide (100-200 ms) so coarse timer wake-ups / scheduler jitter
+        // cannot reorder two adjacent timers on a loaded machine.
+        for (i, ms) in [600i64, 100, 400, 200, 500].iter().enumerate() {
             let tx = tx.clone();
             keep.push(c.after_func(Duration::MILLISECOND * *ms, Box::new(move || tx.send(i).unwrap())));
         }

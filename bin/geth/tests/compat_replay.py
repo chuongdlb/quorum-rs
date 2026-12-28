@@ -16,7 +16,7 @@ COMPAT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "
 COMPAT = os.path.normpath(os.path.join(HERE, "..", "..", "..", "acceptance", "compat"))
 sys.path.insert(0, COMPAT)
 import check  # noqa: E402
-from lib import ARCHIVES, GO, PTM, GethProc, extract, run, sha256_file  # noqa: E402
+from lib import ARCHIVES, WORK, GO, PTM, GethProc, extract, run, sha256_file  # noqa: E402
 
 # Answers excused from the comparison: none (admin_nodeInfo is compared with its protocols).
 OTHER_OWNERS = ()
@@ -48,7 +48,7 @@ def main():
     if sha256_file(arch) != want.get(a.id + ".tar.gz"):
         fail("archive sha256 differs from compat/ARCHIVES.sha256")
     exp = json.load(open(expf))["answers"]
-    work = os.path.join(ARCHIVES, "check", "rust-" + a.id + "-" + str(int(time.time())))
+    work = os.path.join(WORK, "check", f"rust-{a.id}-{os.getpid()}-{int(time.time() * 1000)}")
     os.makedirs(work)
     res = {"id": a.id, "phases": {}, "pass": True, "diffs": []}
 

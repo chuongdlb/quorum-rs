@@ -2,7 +2,8 @@
 # validator 3 down, short periods (P=2 E=6 T=4): recovery when the load stops, the validator coming back as Go / Rust in
 # the middle of a round change, and a Rust validator among the three that remain
 cd "$(dirname "$0")"
-EBW=/Users/henry/source/quorum-rs-toolchain/scratch/storage/eb
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 run() { tag=$1; shift
   [ -f $EBW/results/$tag.json ] && return
   echo "$(date +%T) $tag uptime: $(uptime | sed 's/.*load/load/')"

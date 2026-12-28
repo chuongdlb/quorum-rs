@@ -8,11 +8,13 @@ mod watchdog;
 pub use watchdog::{register as watch_register, register_for as watch_register_for, unregister as watch_unregister};
 
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 pub const GETH: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/geth";
 pub const BOOTNODE: &str = "/Users/henry/source/quorum-rs-toolchain/gobin/bootnode";
@@ -38,13 +40,75 @@ pub fn bootnode_path() -> String {
     std::env::var("QUORUM_BOOTNODE").unwrap_or_else(|_| BOOTNODE.to_string())
 }
 
-/// A free TCP port on 127.0.0.1 (best effort: it is released before use).
+/// A port on 127.0.0.1 that no other caller in this test process has been given.
+///
+/// The probe socket has to be closed before the server binds, so `bind(0)` alone is not
+/// enough when many servers start concurrently: two callers can be handed the same
+/// ephemeral port while it is free, and the second server then fails to start with
+/// "Address already in use". It is also not enough to reserve an ephemeral port only:
+/// outgoing connections use source ports from that same ephemeral range, so a connection
+/// can occupy a port between our probe and the server's bind. Listen ports therefore come
+/// from a range below the Linux ephemeral range (16384..32767) and are reserved for the
+/// life of the process.
+static RESERVED_PORTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<u16>>> = std::sync::OnceLock::new();
+static NEXT_PORT: AtomicU32 = AtomicU32::new(0);
+
+const PORT_BASE: u32 = 16384;
+const PORT_COUNT: u32 = 16384;
+
+fn free_port(udp: bool) -> u16 {
+    let reserved = RESERVED_PORTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+    // Start at a per-process offset so concurrently running test binaries do not scan the
+    // same sequence of ports in lock step.
+    static SALT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let salt = *SALT.get_or_init(|| {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        (std::process::id().wrapping_mul(2654435761) ^ nanos) % PORT_COUNT
+    });
+    let mut set = reserved.lock().unwrap();
+    for _ in 0..PORT_COUNT {
+        let idx = NEXT_PORT.fetch_add(1, Ordering::Relaxed) % PORT_COUNT;
+        let port = (PORT_BASE + (salt + idx) % PORT_COUNT) as u16;
+        if set.contains(&port) {
+            continue;
+        }
+        let free = if udp {
+            std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok()
+        } else {
+            std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+        };
+        if free {
+            set.insert(port);
+            return port;
+        }
+    }
+    panic!("no free {} port in {PORT_BASE}..{}", if udp { "UDP" } else { "TCP" }, PORT_BASE + PORT_COUNT);
+}
+
+/// A free TCP port on 127.0.0.1 from the non-ephemeral test range.
 pub fn free_tcp_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    free_port(false)
 }
 
 pub fn free_udp_port() -> u16 {
-    std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    free_port(true)
+}
+
+/// Whether this process can bind a filesystem unix socket. The goal sandbox denies
+/// `socket(AF_UNIX)`, so the Go oracle is then driven over HTTP RPC instead of IPC.
+pub fn unix_sockets_available() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(|| {
+        let p = format!("/tmp/qrs-probe-{}-{}", std::process::id(), free_tcp_port());
+        match std::os::unix::net::UnixListener::bind(&p) {
+            Ok(l) => {
+                drop(l);
+                let _ = std::fs::remove_file(&p);
+                true
+            }
+            Err(_) => false,
+        }
+    })
 }
 
 /// A short unique scratch directory (IPC socket paths are limited to ~104 bytes on macOS).
@@ -88,12 +152,52 @@ fn register_cleanup(d: &std::path::Path) {
     CLEANUP_DIRS.lock().unwrap().push(d.to_path_buf());
 }
 
+fn dechunk(mut b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    loop {
+        let Some(p) = b.windows(2).position(|w| w == b"\r\n") else { break };
+        let n = usize::from_str_radix(std::str::from_utf8(&b[..p]).unwrap().split(';').next().unwrap().trim(), 16).unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&b[p + 2..p + 2 + n]);
+        b = &b[p + 2 + n + 2..];
+    }
+    out
+}
+
+fn http_rpc(port: u16, method: &str, params: Value) -> Value {
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).to_string();
+    let mut s = TcpStream::connect(("127.0.0.1", port)).expect("http connect");
+    let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
+    let head = format!(
+        "POST / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        port,
+        body.len()
+    );
+    s.write_all(head.as_bytes()).unwrap();
+    s.write_all(body.as_bytes()).unwrap();
+    s.flush().unwrap();
+    let mut raw = Vec::new();
+    s.read_to_end(&mut raw).unwrap();
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("http response head") + 4;
+    let head = String::from_utf8_lossy(&raw[..split]).into_owned();
+    let body = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") { dechunk(&raw[split..]) } else { raw[split..].to_vec() };
+    let mut resp: Value = serde_json::from_slice(&body)
+        .unwrap_or_else(|e| panic!("rpc {method}: invalid JSON response {:?}: {e}", String::from_utf8_lossy(&body)));
+    if let Some(e) = resp.get("error") {
+        panic!("rpc {method} failed: {e}");
+    }
+    resp["result"].clone()
+}
+
 pub struct Geth {
     child: Child,
     pub pid: u32,
     pub dir: PathBuf,
     pub port: u16,
-    pub ipc: PathBuf,
+    ipc: Option<PathBuf>,
+    http: Option<u16>,
     pub nodekey_hex: Option<String>,
 }
 
@@ -162,52 +266,97 @@ impl Geth {
             std::fs::create_dir_all(&inst).unwrap();
             std::fs::write(inst.join(name), content).unwrap();
         }
+        let use_ipc = unix_sockets_available();
+        let ipc = dir.join("g.ipc");
+        let http_port = free_tcp_port();
         let mut cmd = Command::new(geth_path());
         cmd.env("PRIVATE_CONFIG", "ignore")
             .args(["--config", cfg.to_str().unwrap(), "--datadir", dir.join("d").to_str().unwrap()])
-            .args(["--ipcpath", ipc.to_str().unwrap(), "--nat", "none", "--maxpeers", "10", "--verbosity", "4"])
-            .args(extra)
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
+            .args(["--nat", "none", "--maxpeers", "10", "--verbosity", "4"]);
+        if use_ipc {
+            cmd.args(["--ipcpath", ipc.to_str().unwrap()]);
+        } else {
+            // The sandbox forbids AF_UNIX sockets; expose the admin/eth APIs over HTTP instead.
+            cmd.args([
+                "--ipcdisable",
+                "--http",
+                "--http.addr",
+                "127.0.0.1",
+                "--http.port",
+                &http_port.to_string(),
+                "--http.api",
+                "admin,eth,net,web3,debug,personal,txpool",
+                "--http.vhosts",
+                "*",
+            ]);
+        }
+        cmd.args(extra).stdout(Stdio::null()).stderr(Stdio::piped());
         let mut child = cmd.spawn().expect("cannot start the Go oracle geth");
         let pid = child.id();
         watch_register(pid, "child");
         let stderr = child.stderr.take().unwrap();
-        let mut rd = BufReader::new(stderr);
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let n = rd.read_line(&mut line).expect("geth stderr");
-            if n == 0 {
-                let _ = child.wait();
-                panic!("geth exited before opening IPC");
-            }
-            if line.contains("IPC endpoint opened") {
-                break;
-            }
-            if line.starts_with("Fatal:") {
-                let _ = child.kill();
-                panic!("geth: {line}");
-            }
-        }
-        // keep draining so geth never blocks on a full pipe, and keep the log for diagnostics
         let logpath = dir.join("geth.log");
+        let mut logf = std::fs::File::create(&logpath).ok();
+        let mut rd = BufReader::new(stderr);
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        // keep draining so geth never blocks on a full pipe, and keep the log for diagnostics
         std::thread::spawn(move || {
-            let mut f = std::fs::File::create(logpath).ok();
             let mut l = String::new();
             while rd.read_line(&mut l).map(|n| n > 0).unwrap_or(false) {
-                if let Some(f) = f.as_mut() {
+                if let Some(f) = logf.as_mut() {
                     let _ = f.write_all(l.as_bytes());
                 }
+                let _ = tx.send(l.clone());
                 l.clear();
             }
         });
-        Geth { child, pid, dir, port, ipc, nodekey_hex: None }
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some(st) = child.try_wait().expect("wait geth") {
+                panic!("geth exited before opening RPC ({}): {}: {}", st, if use_ipc { "IPC" } else { "HTTP" }, std::fs::read_to_string(&logpath).unwrap_or_default());
+            }
+            while let Ok(line) = rx.try_recv() {
+                if line.starts_with("Fatal:") {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("geth: {line}");
+                }
+            }
+            let ready = if use_ipc { UnixStream::connect(&ipc).is_ok() } else { TcpStream::connect(("127.0.0.1", http_port)).is_ok() };
+            if ready {
+                break;
+            }
+            if Instant::now() > deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("geth did not open RPC in 60s: {}", std::fs::read_to_string(&logpath).unwrap_or_default());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Geth {
+            child,
+            pid,
+            dir,
+            port,
+            ipc: if use_ipc { Some(ipc) } else { None },
+            http: if use_ipc { None } else { Some(http_port) },
+            nodekey_hex: None,
+        }
+    }
+
+    /// JSON-RPC request over IPC (or HTTP when the sandbox forbids unix sockets).
+    pub fn rpc(&self, method: &str, params: Value) -> Value {
+        if let Some(port) = self.http {
+            return http_rpc(port, method, params);
+        }
+        self.rpc_ipc(method, params)
     }
 
     /// JSON-RPC request over IPC.
-    pub fn rpc(&self, method: &str, params: Value) -> Value {
-        let mut s = UnixStream::connect(&self.ipc).expect("ipc connect");
+    fn rpc_ipc(&self, method: &str, params: Value) -> Value {
+        let ipc = self.ipc.as_ref().expect("geth IPC endpoint");
+        let _ = ipc;
+        let mut s = UnixStream::connect(ipc).expect("ipc connect");
         let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         s.write_all(req.to_string().as_bytes()).unwrap();
         let mut it = serde_json::Deserializer::from_reader(&s).into_iter::<Value>();

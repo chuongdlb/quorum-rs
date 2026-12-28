@@ -1699,8 +1699,14 @@ fn one_transfer_per_block(address: Address, key: quorum_crypto::PrivateKey, conf
     }
 }
 
-fn wait_ms(ms: u64) {
-    std::thread::sleep(std::time::Duration::from_millis(ms));
+/// Waits for the background tx index maintainer to finish its initial pass / the queued
+/// head event (the tail is written in the same batch as the entries, so once it is visible the
+/// index is consistent). Bounded so a broken maintainer still fails the assertion afterwards.
+fn wait_index_tail(chain: &Arc<BlockChain>, want: Option<u64>) {
+    let start = std::time::Instant::now();
+    while rawdb::read_tx_index_tail(&*chain.db) != want && start.elapsed() < std::time::Duration::from_secs(30) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 #[test]
@@ -1732,8 +1738,8 @@ fn test_transaction_indices() {
     for l in [0u64, 32, 64, 128] {
         let ancient_db = open_freezer_db(std::path::Path::new(&frdir), &gspec);
         let chain = BlockChain::new(ancient_db.clone(), None, config.clone(), faker(), VmConfig::default(), None, Some(l), None).expect("failed to create tester chain");
-        wait_ms(50); // Wait for indices initialisation
         let tail = if l != 0 { 128 - l + 1 } else { 0 };
+        wait_index_tail(&chain, Some(tail));
         tx_index_check(Some(tail), &chain);
         chain.stop();
         ancient_db.close().unwrap();
@@ -1747,7 +1753,7 @@ fn test_transaction_indices() {
     for (i, l) in limit.iter().enumerate() {
         let chain = BlockChain::new(ancient_db.clone(), None, config.clone(), faker(), VmConfig::default(), None, Some(*l), None).expect("failed to create tester chain");
         let _ = chain.insert_chain(&blocks2[i..i + 1]); // Feed chain a higher block to trigger indices updater.
-        wait_ms(50); // Wait for indices initialisation
+        wait_index_tail(&chain, Some(tails[i]));
         tx_index_check(Some(tails[i]), &chain);
         chain.stop();
     }
@@ -1775,6 +1781,7 @@ fn test_skip_stale_tx_indices_in_fast_sync() {
     // The indices before ancient-N(32) should be ignored. After that all blocks should be indexed.
     let (n, r) = chain.insert_receipt_chain(&blocks, &receipts, 64);
     r.unwrap_or_else(|e| panic!("block {n}: failed to insert into chain: {e}"));
+    wait_index_tail(&chain, Some(32));
     tx_index_check(Some(32), &chain);
     chain.stop();
     let _ = std::fs::remove_dir_all(frdir);
@@ -2301,5 +2308,47 @@ fn test_eip2718_transition() {
     // access list
     let expected = quorum_params::TX_GAS + quorum_params::TX_ACCESS_LIST_ADDRESS_GAS + quorum_params::TX_ACCESS_LIST_STORAGE_KEY_GAS + quorum_vm::gas::GAS_QUICK_STEP * 2 + quorum_vm::operations_acl::WARM_STORAGE_READ_COST_EIP2929 + quorum_vm::operations_acl::COLD_SLOAD_COST_EIP2929;
     assert_eq!(block.gas_used(), expected, "incorrect amount of gas spent: expected {expected}, got {}", block.gas_used());
+    chain.stop();
+}
+
+/// Regression test for KNOWN-ISSUES.md issue 1 (header phase before block phase): a node that
+/// follows the chain in two phases, first importing headers (`insert_header_chain`, which writes
+/// the canonical hashes and the head header marker) and then importing the blocks from peers
+/// (`insert_chain`), must advance the head fast marker to the imported head as well. Before the
+/// fix `write_head_block` only updated the header/fast markers when the canonical hash for the
+/// block was not yet known, so the fast head marker stayed at genesis after a header sync.
+#[test]
+fn test_peer_follow_header_sync_then_blocks_advances_head_markers() {
+    let engine: Arc<dyn Engine> = Ethash::new_full_faker();
+    let config = Arc::new(TEST_CHAIN_CONFIG.clone());
+    let db = new_memory_database();
+    let genesis = Arc::new(Genesis::default().must_commit(&db));
+    let cache_config = CacheConfig { snapshot_limit: 0, ..CacheConfig::default() };
+    let chain = BlockChain::new(db.clone(), Some(cache_config), config.clone(), engine.clone(), VmConfig::default(), None, None, None).expect("failed to create chain");
+
+    let mut g = |_i: usize, b: &mut BlockGen| b.set_coinbase(Address::from([0x01u8; 20]));
+    let (blocks, _) = generate_chain(Some(config.clone()), &genesis, &engine, &new_memory_database(), 16, Some(&mut g));
+    let tip = blocks.last().unwrap();
+    let tip_hash = tip.hash();
+
+    // Header phase: writes canonical hashes (and the head header marker) for the whole chain.
+    let headers: Vec<Arc<Header>> = blocks.iter().map(|b| Arc::new(b.header())).collect();
+    let (n, r) = chain.insert_header_chain(&headers, 1);
+    r.unwrap_or_else(|e| panic!("header {n}: failed to insert header chain: {e}"));
+    assert_eq!(chain.current_header().hash(), tip_hash, "head header did not advance during header sync");
+
+    // Block phase: the canonical hashes are already known, the blocks still have to advance the
+    // head markers.
+    let (n, r) = chain.insert_chain(&blocks);
+    r.unwrap_or_else(|e| panic!("block {n}: failed to insert chain: {e}"));
+
+    assert_eq!(rawdb::read_head_block_hash(&*db), tip_hash, "persisted head block marker is stale after header sync then block import");
+    assert_eq!(rawdb::read_head_header_hash(&*db), tip_hash, "persisted head header marker is stale after header sync then block import");
+    assert_eq!(rawdb::read_head_fast_block_hash(&*db), tip_hash, "persisted head fast block marker is stale after header sync then block import");
+    assert_eq!(chain.current_block().hash(), tip_hash, "in-memory head block mismatch after header sync then block import");
+    assert_eq!(chain.current_header().hash(), tip_hash, "in-memory head header mismatch after header sync then block import");
+    assert_eq!(chain.current_fast_block().hash(), tip_hash, "in-memory head fast block mismatch after header sync then block import");
+    assert_eq!(chain.current_fast_block().number_u64(), tip.number_u64(), "in-memory head fast block number mismatch after header sync then block import");
+
     chain.stop();
 }

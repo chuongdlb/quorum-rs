@@ -1211,12 +1211,16 @@ async fn interrupted_sync_persists_go_json_and_resumes() {
     // are chunked into subtasks
     let src = make_account_trie_with_storage(3, 3000, true, false);
 
-    // the first run stops after the second storage request
-    let storage_requests = Arc::new(AtomicUsize::new(0));
-    let (c, cx) = (storage_requests.clone(), ctx.clone());
+    // The first run is cancelled while a chunked contract's storage is in progress: the
+    // initial range request is answered (which splits the contract into subtasks), and the
+    // first subtask request is never answered. Request numbering alone would depend on when
+    // the answers are processed relative to the cancellation, so key on the subtask request
+    // (it carries a 32-byte origin; whole-account range requests do not).
+    let (c, cx) = (Arc::new(AtomicUsize::new(0)), ctx.clone());
     let mut p = mk_source("first", &ctx, &src);
     p.storage_request_handler = Arc::new(move |t: &Arc<TestPeer>, id, accounts: Vec<Hash>, origin: Vec<u8>, limit: Vec<u8>, max| {
-        if c.fetch_add(1, Ordering::SeqCst) >= 2 {
+        if !origin.is_empty() {
+            c.fetch_add(1, Ordering::SeqCst);
             cx.term();
             return; // never answers, the sync is cancelled
         }

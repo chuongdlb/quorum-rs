@@ -28,6 +28,11 @@ impl From<std::io::Error> for HandlerError {
 /// append to its context), like Go's `*Record`.
 pub trait Handler: Send + Sync {
     fn log(&self, r: &mut Record) -> Result<(), HandlerError>;
+    /// Whether a record of `lvl` can be emitted at all. Handlers that drop records by level
+    /// override this so callers may skip building the message (the `log` facade bridge does).
+    fn enabled(&self, _lvl: Lvl) -> bool {
+        true
+    }
 }
 
 /// Go `FuncHandler`.

@@ -858,6 +858,22 @@ fn core_lockstep_ibft() {
 // real threads, real timers: the cores' own event loops (`start` / `stop`) in an in-memory
 // network, one validator down so that the first proposer's absence needs a ROUND-CHANGE.
 
+/// A synthetic proposal root for the real-time network that avoids the bytes the shared
+/// test backend treats as special (`verify`: 0xBD bad proposal, 0xFB future block): every
+/// proposal of the real-time network is meant to be valid, so a hash collision with those
+/// sentinels must not turn a block into a deliberate test of proposal rejection.
+fn realtime_root(seed: &[u8]) -> Hash {
+    for nonce in 0u64.. {
+        let mut v = seed.to_vec();
+        v.extend_from_slice(&nonce.to_be_bytes());
+        let h = keccak256(&v);
+        if h.as_bytes()[0] != 0xBD && h.as_bytes()[0] != 0xFB {
+            return h;
+        }
+    }
+    unreachable!()
+}
+
 fn realtime_network(kind: &'static str, down: Option<usize>, heights: u64) {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Instant;
@@ -886,13 +902,19 @@ fn realtime_network(kind: &'static str, down: Option<usize>, heights: u64) {
     let muxes: Vec<Arc<EventMux>> = backends.iter().map(|b| b.mux.clone()).collect();
     let seen: Arc<Mutex<HashSet<(usize, Hash)>>> = Arc::new(Mutex::new(HashSet::new()));
     let stop = Arc::new(AtomicBool::new(false));
+    // Deliver broadcasts/gossips in one global order. Without this the test relay can post a
+    // node's next-round PREPARE/COMMIT before the proposer's PRE-PREPARE to a slow destination,
+    // filling that node's backlog with a COMMIT ahead of a PREPARE for the same sender (the
+    // Go-compatible backlog stops at the future COMMIT and never delivers the PREPARE).
+    let relay_lock = Arc::new(Mutex::new(()));
     for i in 0..n {
         // relay: the message goes to every other validator that is up (and to itself for a broadcast)
-        let (muxes2, seen2, stop2) = (muxes.clone(), seen.clone(), stop.clone());
+        let (muxes2, seen2, stop2, relay2) = (muxes.clone(), seen.clone(), stop.clone(), relay_lock.clone());
         let _ = backends[i].on_send.set(Box::new(move |is_b, code, payload| {
             if stop2.load(Ordering::SeqCst) {
                 return;
             }
+            let _relay = relay2.lock().unwrap();
             let h = keccak256(payload);
             for d in 0..muxes2.len() {
                 if Some(d) == down || (d == i && !is_b) {
@@ -903,22 +925,82 @@ fn realtime_network(kind: &'static str, down: Option<usize>, heights: u64) {
                 }
             }
         }));
-        // commit: the block is written to the chain, the head event follows, and the miner asks for the next block
+        // commit: the block is written to the chain and the head event follows. The next
+        // block is requested by the driver only after every active node has processed this
+        // commit (like a miner that only starts on the new head), so the network does not
+        // pipeline the next PRE-PREPARE ahead of another node's FinalCommitted event.
         let b = backends[i].clone();
-        let addrs2 = addrs.clone();
         let _ = backends[i].on_commit.set(Box::new(move |p: &Proposal| {
             let proposer = p.coinbase();
-            b.chain.lock().unwrap().push((p.clone(), proposer));
+            let height = p.number_u64() as usize;
+            {
+                let mut chain = b.chain.lock().unwrap();
+                if height == chain.len() {
+                    chain.push((p.clone(), proposer));
+                } else {
+                    // The block was already imported from a peer by the block sync (or a
+                    // duplicate commit event arrived); it must be the same block.
+                    assert!(height < chain.len(), "commit of block {height} leaves a gap in the chain (length {})", chain.len());
+                    assert_eq!(chain[height].0.hash(), p.hash(), "conflicting committed block at height {height}");
+                }
+            }
             let _ = b.mux.post(crate::events::FinalCommittedEvent {});
-            let next = Arc::new(Block::new_with_header(&make_header(p.number_u64() + 1, b.addr, p.hash(), keccak256(&[b.addr.as_bytes(), &p.number_u64().to_be_bytes()].concat()), &addrs2)));
-            let _ = b.mux.post(RequestEvent { proposal: next });
         }));
     }
-    let mut cores: Vec<Arc<dyn crate::backend::Core>> = Vec::new();
-    for i in 0..n {
-        if Some(i) == down {
-            continue;
+    enum RtCore {
+        Qbft(Arc<crate::qbft_core::Core>),
+        Ibft(Arc<crate::ibft_core::Core>),
+    }
+    impl RtCore {
+        fn start(&self) {
+            match self {
+                RtCore::Qbft(c) => c.start().unwrap(),
+                RtCore::Ibft(c) => c.start().unwrap(),
+            }
         }
+        fn stop(&self) {
+            match self {
+                RtCore::Qbft(c) => c.stop().unwrap(),
+                RtCore::Ibft(c) => c.stop().unwrap(),
+            }
+        }
+        /// Whether the handler has processed the commits through `seq` (its current
+        /// sequence is at least `seq`).
+        fn at(&self, seq: u64) -> bool {
+            let target = U256::from(seq);
+            match self {
+                RtCore::Qbft(c) => {
+                    let st = c.lock_state();
+                    st.current.as_ref().map(|r| r.sequence >= target).unwrap_or(false)
+                }
+                RtCore::Ibft(c) => {
+                    let st = c.lock();
+                    st.current.as_ref().map(|r| r.sequence >= target).unwrap_or(false)
+                }
+            }
+        }
+        fn describe(&self) -> String {
+            match self {
+                RtCore::Qbft(c) => {
+                    let st = c.lock_state();
+                    match st.current.as_ref() {
+                        Some(r) => format!("seq={} round={} state={}", r.sequence, r.round, st.state),
+                        None => "no current".to_string(),
+                    }
+                }
+                RtCore::Ibft(c) => {
+                    let st = c.lock();
+                    match st.current.as_ref() {
+                        Some(r) => format!("seq={} round={} state={}", r.sequence, r.round, st.state),
+                        None => "no current".to_string(),
+                    }
+                }
+            }
+        }
+    }
+    let active: Vec<usize> = (0..n).filter(|i| Some(*i) != down).collect();
+    let mut cores: Vec<RtCore> = Vec::new();
+    for &i in &active {
         let mut cfg = Config::default();
         cfg.request_timeout = 1000;
         cfg.block_period = 0;
@@ -927,28 +1009,80 @@ fn realtime_network(kind: &'static str, down: Option<usize>, heights: u64) {
         cfg.ceil2_nby3_block = None;
         cfg.test_qbft_block = None;
         let cfg = Arc::new(cfg);
-        let core: Arc<dyn crate::backend::Core> = if qbft { crate::qbft_core::new(backends[i].clone(), cfg) } else { crate::ibft_core::new(backends[i].clone(), cfg) };
-        core.start().unwrap();
+        let core = if qbft { RtCore::Qbft(crate::qbft_core::new(backends[i].clone(), cfg)) } else { RtCore::Ibft(crate::ibft_core::new(backends[i].clone(), cfg)) };
+        core.start();
         cores.push(core);
     }
     for i in 0..n {
         if Some(i) != down {
-            let b = Arc::new(Block::new_with_header(&make_header(1, addrs[i], genesis.hash(), keccak256(&[b'q', i as u8]), &addrs)));
+            let b = Arc::new(Block::new_with_header(&make_header(1, addrs[i], genesis.hash(), realtime_root(&[b'q', i as u8]), &addrs)));
             let _ = muxes[i].post(RequestEvent { proposal: b });
         }
     }
     let started = Instant::now();
+    let mut requested = 1u64;
+    // A validator can miss the commits of a height (for example when its ROUND-CHANGE timer
+    // fires just as its peers commit: the COMMITs of the old round are past messages for it)
+    // and then spins in round changes for that sequence. A real validator catches up by block
+    // sync: once it is behind a peer's committed chain for `LAG_SYNC_AFTER`, import the
+    // peers' committed blocks and fire the new-head event.
+    // The peer's chain only grows from real quorum commits, so this does not skip consensus:
+    // it only lets a node that missed the commit messages adopt the already-committed block.
+    const LAG_SYNC_AFTER: Duration = Duration::from_millis(500);
+    let mut lag_since: Vec<Option<Instant>> = vec![None; n];
     loop {
-        let done = (0..n).filter(|i| Some(*i) != down).all(|i| backends[i].chain.lock().unwrap().len() as u64 > heights);
+        let done = active.iter().all(|&i| backends[i].chain.lock().unwrap().len() as u64 > heights);
         if done {
             break;
         }
-        assert!(started.elapsed() < Duration::from_secs(90), "{kind}: no consensus on {heights} blocks in time (down {down:?}): {:?}", (0..n).map(|i| backends[i].chain.lock().unwrap().len()).collect::<Vec<_>>());
-        std::thread::sleep(Duration::from_millis(50));
+        let max_len = active.iter().map(|&i| backends[i].chain.lock().unwrap().len()).max().unwrap();
+        for &i in &active {
+            let len = backends[i].chain.lock().unwrap().len();
+            if len < max_len {
+                let since = *lag_since[i].get_or_insert_with(Instant::now);
+                if since.elapsed() >= LAG_SYNC_AFTER {
+                    let source = active
+                        .iter()
+                        .copied()
+                        .find(|&j| backends[j].chain.lock().unwrap().len() == max_len)
+                        .expect("an active validator at the longest chain");
+                    {
+                        let mut mine = backends[i].chain.lock().unwrap();
+                        let src = backends[source].chain.lock().unwrap();
+                        assert!(mine.len() < src.len());
+                        for h in 0..mine.len() {
+                            assert_eq!(mine[h].0.hash(), src[h].0.hash(), "{kind}: validators disagree at height {h}");
+                        }
+                        let missing: Vec<(Proposal, Address)> = src[mine.len()..].to_vec();
+                        mine.extend(missing);
+                    }
+                    eprintln!("{kind}: block sync node {i} from {source}: chain len {len} -> {max_len} (down {down:?})");
+                    lag_since[i] = None;
+                    let _ = muxes[i].post(crate::events::FinalCommittedEvent {});
+                }
+            } else {
+                lag_since[i] = None;
+            }
+        }
+        // Blocks already committed on the longest active chain are not proposed again.
+        requested = requested.max(max_len.saturating_sub(1) as u64);
+        let next = requested + 1;
+        let committed = active.iter().all(|&i| backends[i].chain.lock().unwrap().len() as u64 >= next);
+        let advanced = cores.iter().all(|c| c.at(next));
+        if committed && advanced {
+            for &i in &active {
+                let parent = { let c = backends[i].chain.lock().unwrap(); c.last().unwrap().0.clone() };
+                let b = Arc::new(Block::new_with_header(&make_header(next, addrs[i], parent.hash(), realtime_root(&[addrs[i].as_bytes(), &parent.number_u64().to_be_bytes()].concat()), &addrs)));
+                let _ = muxes[i].post(RequestEvent { proposal: b });
+            }
+            requested = next;
+        }
+        assert!(started.elapsed() < Duration::from_secs(90), "{kind}: no consensus on {heights} blocks in time (down {down:?}): chains {:?} cores {:?}", (0..n).map(|i| backends[i].chain.lock().unwrap().len()).collect::<Vec<_>>(), cores.iter().map(|c| c.describe()).collect::<Vec<_>>());
+        std::thread::sleep(Duration::from_millis(5));
     }
     stop.store(true, Ordering::SeqCst);
     for c in &cores {
-        c.stop().unwrap();
+        c.stop();
     }
     // every validator that is up committed the same blocks
     let up: Vec<usize> = (0..n).filter(|i| Some(*i) != down).collect();

@@ -134,7 +134,7 @@ impl DataDir {
             if url.is_empty() {
                 continue;
             }
-            match Node::parse(valid_schemes(), &url) {
+            match Node::parse_static(&url) {
                 Ok(n) => nodes.push(n),
                 Err(e) => crate::log::error_v(&format!("Node URL {url}: {e}\n"), &[]),
             }

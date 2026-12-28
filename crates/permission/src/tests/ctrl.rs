@@ -137,6 +137,24 @@ fn after_start() {
     });
 }
 
+/// KNOWN-ISSUES.md #2: a static peer named by DNS still bootstraps the permission network;
+/// the concrete address is resolved in the permission service (not by `Node::ip()`).
+#[test]
+fn after_start_with_static_dns_node() {
+    both(|v2| {
+        let fx = permission_ctrl(v2);
+        let url = NODE1.replace("@127.0.0.1", "@localhost");
+        let node = quorum_p2p::enode::Node::parse_static(&url).expect("static DNS node parses");
+        assert_eq!(node.host(), "localhost");
+        assert_eq!(node.ip(), None, "Node::ip() must not resolve the hostname");
+        fx.node.static_nodes.lock().unwrap().push(node);
+        fx.ctrl.after_start().expect("AfterStart with a DNS static node");
+        let nodes = fx.core().node_info_map().get_node_list();
+        let want = NODE1.split("&raftport").next().unwrap();
+        assert!(nodes.iter().any(|n| n.url == want), "static DNS node was not added with its resolved address: {:?}", nodes.iter().map(|n| &n.url).collect::<Vec<_>>());
+    });
+}
+
 #[test]
 fn populate_init_permissions_after_network_is_initialized() {
     both(|v2| {

@@ -212,3 +212,108 @@ pub fn block<F: std::future::Future>(f: F) -> F::Output {
     static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()).block_on(f)
 }
+
+/// A TCP port on 127.0.0.1 that no concurrently running test process will also be handed.
+///
+/// `bind(0)` + close cannot be used here: the socket is gone before the Go/Rust node binds it,
+/// so two tests in the same binary (or two concurrent test binaries/compat checks) can be handed
+/// the same port and the second node fails to start with "address already in use". Listen ports
+/// therefore come from the non-ephemeral range 16384..32767 (below the Linux ephemeral range
+/// used for outgoing connections) and are leased to this process in a lock-protected file under
+/// a shared writable directory (`QUORUM_PORT_LEASE_DIR` or /tmp/quorum-rs-port-leases, never the
+/// read-only toolchain). The Python compat/interop harness uses the same files, so Rust tests
+/// and compat checks do not compete for ports. Leases of dead processes are dropped, and every
+/// candidate is bind-probed before it is returned.
+pub fn free_port() -> u16 {
+    use std::collections::{HashMap, HashSet};
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{Mutex, OnceLock};
+
+    const BASE: u32 = 16384;
+    const COUNT: u32 = 16384;
+
+    static RESERVED: OnceLock<Mutex<HashSet<u16>>> = OnceLock::new();
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let reserved = RESERVED.get_or_init(|| Mutex::new(HashSet::new()));
+
+    fn lease_dir() -> std::path::PathBuf {
+        let d = std::env::var_os("QUORUM_PORT_LEASE_DIR")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("/tmp/quorum-rs-port-leases"));
+        let tc = std::env::var_os("QUORUM_TOOLCHAIN")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("/Users/henry/source/quorum-rs-toolchain"));
+        assert!(!d.starts_with(&tc), "port lease directory {} is inside the read-only toolchain {}", d.display(), tc.display());
+        std::fs::create_dir_all(&d).expect("create port lease directory");
+        d
+    }
+
+    fn lock_exclusive(f: &std::fs::File) {
+        loop {
+            let r = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) };
+            if r == 0 {
+                return;
+            }
+            let e = std::io::Error::last_os_error();
+            if e.kind() != std::io::ErrorKind::Interrupted {
+                panic!("flock on the port lease file failed: {e}");
+            }
+        }
+    }
+
+    fn pid_alive(pid: i32) -> bool {
+        pid > 0 && unsafe { libc::kill(pid, 0) } == 0
+    }
+
+    let mut set = reserved.lock().unwrap();
+    let dir = lease_dir();
+    let lock_path = dir.join("port-leases.lock");
+    let leases_path = dir.join("port-leases.json");
+    let lock = std::fs::OpenOptions::new().create(true).read(true).write(true).open(&lock_path).expect("open port lease lock");
+    lock_exclusive(&lock);
+
+    let mut leases: HashMap<String, i32> = std::fs::read_to_string(&leases_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<HashMap<String, i32>>(&s).ok())
+        .unwrap_or_default();
+    let me = std::process::id() as i32;
+    leases.retain(|k, pid| {
+        let port = k.parse::<u16>().ok();
+        // An entry owned by this pid is stale only if this process does not hold the port.
+        if *pid == me {
+            port.map(|p| set.contains(&p)).unwrap_or(false)
+        } else {
+            pid_alive(*pid)
+        }
+    });
+
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    let salt = std::process::id().wrapping_mul(2654435761) ^ nanos ^ NEXT.fetch_add(1, Ordering::SeqCst).wrapping_mul(40503);
+    let mut chosen = None;
+    for i in 0..COUNT {
+        let port = (BASE + (salt.wrapping_add(i)) % COUNT) as u16;
+        if set.contains(&port) || leases.contains_key(&port.to_string()) {
+            continue;
+        }
+        match std::net::TcpListener::bind(("127.0.0.1", port)) {
+            Ok(l) => {
+                drop(l);
+                chosen = Some(port);
+                break;
+            }
+            Err(_) => continue,
+        }
+    }
+    let port = chosen.unwrap_or_else(|| panic!("no free TCP port in {BASE}..{}", BASE + COUNT));
+    leases.insert(port.to_string(), me);
+    let tmp = dir.join(format!("port-leases.json.{}.tmp", std::process::id()));
+    let mut f = std::fs::File::create(&tmp).expect("write port leases");
+    f.write_all(serde_json::to_string(&leases).unwrap().as_bytes()).expect("write port leases");
+    drop(f);
+    std::fs::rename(&tmp, &leases_path).expect("replace port leases");
+    set.insert(port);
+    port
+}

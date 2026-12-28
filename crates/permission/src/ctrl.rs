@@ -359,7 +359,10 @@ impl PermissionCtrl {
     /// it into the contract.
     fn populate_static_nodes_to_contract(&self, c: &Contracts) -> Result<(), String> {
         for node in self.node.static_nodes() {
-            let ip = node.ip().map(|i| i.to_string()).unwrap_or_else(|| "<nil>".to_string());
+            // Static peers may be named by DNS (KNOWN-ISSUES.md #2); the permission
+            // contract needs the concrete address, resolved here explicitly (not in
+            // Node::ip(), which never does blocking DNS).
+            let ip = node_ip_string(&node);
             let url = get_node_url(&node.enode_id(), &ip, node.tcp(), node.raft_port(), self.is_raft());
             c.add_admin_node(&url).map_err(|e| {
                 log::warn!("Failed to propose node err={e} enode={}", node.enode_id());
@@ -598,7 +601,7 @@ pub fn is_node_permissioned(core: &PermissionCore, ctrl: Option<&PermissionCtrl>
                     return false;
                 }
             };
-            let ip = node.ip().map(|i| i.to_string()).unwrap_or_else(|| "<nil>".to_string());
+            let ip = node_ip_string(node);
             match ctrl.connection_allowed(&node.enode_id(), &ip, node.tcp(), node.raft_port()) {
                 Ok(allowed) => allowed,
                 Err(e) => {

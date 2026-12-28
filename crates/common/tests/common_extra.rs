@@ -348,10 +348,13 @@ fn write_cfg(name: &str, content: &str) -> String {
 
 #[test]
 fn go_config_default_timeouts_with_socket() {
-    use std::os::unix::net::UnixListener;
+    // Only the socket file type is needed here (fetch_config stats the path). `mknod(S_IFSOCK)`
+    // creates that inode even in sandboxes that deny `socket(AF_UNIX)`/`bind`.
     let socket_file = std::env::temp_dir().join(format!("socket-file-{}.ipc", std::process::id()));
     let _ = std::fs::remove_file(&socket_file);
-    let _l = UnixListener::bind(&socket_file).unwrap();
+    let c_path = std::ffi::CString::new(socket_file.to_str().unwrap()).unwrap();
+    let rc = unsafe { libc::mknod(c_path.as_ptr(), libc::S_IFSOCK | 0o600, 0) };
+    assert_eq!(rc, 0, "mknod socket file: {}", std::io::Error::last_os_error());
     let cfg = fetch_config(socket_file.to_str().unwrap()).unwrap();
     assert!(is_socket_configured(&cfg));
     assert_eq!(path::join(&[&cfg.work_dir, &cfg.socket]), socket_file.to_str().unwrap());

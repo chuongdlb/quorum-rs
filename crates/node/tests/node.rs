@@ -420,11 +420,6 @@ fn register_handler_unsuccessful() {
     node.close().unwrap();
 }
 
-fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
-}
-
 #[test]
 fn websocket_http_on_same_port_websocket_request() {
     let node = start_http(0, 0);
@@ -731,4 +726,23 @@ fn example_lifecycle() {
     assert_eq!(*log.lock().unwrap(), vec!["Service starting...", "Service stopping..."]);
     assert!(flag.load(Ordering::SeqCst));
     let _ = default_ipc_endpoint("geth");
+}
+
+/// KNOWN-ISSUES #2: static-nodes.json entries named by DNS keep their hostname through node
+/// config parsing and are not dropped when the name cannot be resolved at start-up.
+#[test]
+fn static_nodes_keep_dns_names() {
+    let dir = TempDir::new("static-dns-");
+    let geth_dir = dir.0.join("geth");
+    std::fs::create_dir_all(&geth_dir).unwrap();
+    let pk = "c2b5eb3f5dde05f815b63777809ee3e7e0cbb20035a6b00ce327191e6eaa8f26a8d461c9112b7ab94698e7361fa19fd647e603e73239002946d76085b6f928d6";
+    let url = format!("enode://{pk}@validator-0.invalid.svc.cluster.local:30303?discport=0");
+    std::fs::write(geth_dir.join("static-nodes.json"), serde_json::to_string(&vec![url.clone()]).unwrap()).unwrap();
+    let mut c = Config::default();
+    c.name = "geth".into();
+    c.data_dir = dir.path();
+    let got = c.static_nodes();
+    assert_eq!(got.len(), 1, "unresolvable DNS static peer must not be dropped");
+    assert_eq!(got[0].host(), "validator-0.invalid.svc.cluster.local");
+    assert_eq!(got[0].tcp(), 30303);
 }

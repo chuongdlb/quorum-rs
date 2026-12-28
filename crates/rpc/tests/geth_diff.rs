@@ -28,7 +28,7 @@ struct Geth {
     dir: std::path::PathBuf,
     http: SocketAddr,
     ws: SocketAddr,
-    ipc: String,
+    ipc: Option<String>,
 }
 
 impl Drop for Geth {
@@ -36,7 +36,9 @@ impl Drop for Geth {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_file(&self.pid_file);
-        let _ = std::fs::remove_file(&self.ipc);
+        if let Some(ipc) = &self.ipc {
+            let _ = std::fs::remove_file(ipc);
+        }
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -62,27 +64,34 @@ async fn start_geth() -> Geth {
     let dir = std::path::PathBuf::from(format!("/tmp/qrpc-geth-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
     std::fs::create_dir_all(&dir).unwrap();
     let (hp, wp) = (free_port(), free_port());
-    let ipc = format!("{}/geth.ipc", dir.display());
+    // The goal sandbox denies socket(AF_UNIX): geth is then started with IPC disabled and the
+    // HTTP/WS transports are compared; on hosts that allow unix sockets IPC is included too.
+    let ipc = if unix_sockets_available() { Some(format!("{}/geth.ipc", dir.display())) } else { None };
     let log = std::fs::File::create(dir.join("geth.log")).unwrap();
-    let child = std::process::Command::new(&bin)
-        .args(["--dev", "--dev.period", "1", "--nousb", "--maxpeers", "0", "--nodiscover", "--port", "0"])
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.args(["--dev", "--dev.period", "1", "--nousb", "--maxpeers", "0", "--nodiscover", "--port", "0"])
         .args(["--http", "--http.addr", "127.0.0.1", "--http.port", &hp.to_string(), "--http.api", "eth,net,web3,rpc,admin", "--http.vhosts", "*"])
-        .args(["--ws", "--ws.addr", "127.0.0.1", "--ws.port", &wp.to_string(), "--ws.api", "eth,net,web3,rpc,admin", "--ws.origins", "*"])
-        .args(["--ipcpath", &ipc, "--verbosity", "2"])
-        .stdout(log.try_clone().unwrap())
-        .stderr(log)
-        .spawn()
-        .expect("spawn geth");
+        .args(["--ws", "--ws.addr", "127.0.0.1", "--ws.port", &wp.to_string(), "--ws.api", "eth,net,web3,rpc,admin", "--ws.origins", "*"]);
+    match &ipc {
+        Some(p) => {
+            cmd.args(["--ipcpath", p, "--verbosity", "2"]);
+        }
+        None => {
+            cmd.args(["--ipcdisable", "--verbosity", "2"]);
+        }
+    }
+    let child = cmd.stdout(log.try_clone().unwrap()).stderr(log).spawn().expect("spawn geth");
     let pid_file = dir.join("geth.pid");
     std::fs::write(&pid_file, child.id().to_string()).unwrap();
     let g = Geth { child, pid_file, dir, http: format!("127.0.0.1:{hp}").parse().unwrap(), ws: format!("127.0.0.1:{wp}").parse().unwrap(), ipc };
-    // wait until all three endpoints answer
+    // wait until the configured endpoints answer
     within(60, "geth startup", async {
         loop {
-            if tokio::net::TcpStream::connect(g.http).await.is_ok()
-                && tokio::net::TcpStream::connect(g.ws).await.is_ok()
-                && tokio::net::UnixStream::connect(&g.ipc).await.is_ok()
-            {
+            let ipc_up = match &g.ipc {
+                Some(p) => tokio::net::UnixStream::connect(p).await.is_ok(),
+                None => true,
+            };
+            if tokio::net::TcpStream::connect(g.http).await.is_ok() && tokio::net::TcpStream::connect(g.ws).await.is_ok() && ipc_up {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -192,10 +201,12 @@ async fn geth_roundtrip() {
     subscription_checks(&ws, "ws").await;
     ws.close().await;
 
-    let ipc = quorum_rpc::dial(&geth.ipc).await.unwrap();
-    client_checks(&ipc, "ipc").await;
-    subscription_checks(&ipc, "ipc").await;
-    ipc.close().await;
+    if let Some(ipc_path) = &geth.ipc {
+        let ipc = quorum_rpc::dial(ipc_path).await.unwrap();
+        client_checks(&ipc, "ipc").await;
+        subscription_checks(&ipc, "ipc").await;
+        ipc.close().await;
+    }
 }
 
 // ----- raw requests against geth and the Rust server -----
@@ -285,12 +296,17 @@ async fn geth_raw_requests_match_rust_server() {
     let rust = Arc::new(Server::new());
     let rust_http = http_test_server(rpc_http_handler(&rust)).await;
     let rust_ws = http_test_server(rust.websocket_handler(&["*".to_string()])).await;
-    let rust_ipc_path = ipc_endpoint();
-    let rust_ipc = Arc::new(quorum_rpc::ipc::ipc_listen(&rust_ipc_path).unwrap());
-    let (s, l) = (rust.clone(), rust_ipc.clone());
-    tokio::spawn(async move {
-        let _ = s.serve_listener(&*l).await;
-    });
+    let rust_ipc = if unix_sockets_available() {
+        let path = ipc_endpoint();
+        let l = Arc::new(quorum_rpc::ipc::ipc_listen(&path).unwrap());
+        let (s, l2) = (rust.clone(), l.clone());
+        tokio::spawn(async move {
+            let _ = s.serve_listener(&*l2).await;
+        });
+        Some((path, l))
+    } else {
+        None
+    };
 
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/replay");
     let all: Vec<String> = serde_json::from_slice(&std::fs::read(format!("{dir}/requests.json")).unwrap()).unwrap();
@@ -301,20 +317,20 @@ async fn geth_raw_requests_match_rust_server() {
     assert!(reqs.len() > 100, "{} requests", reqs.len());
 
     let (geth_http, geth_ws, geth_ipc) = (geth.http, geth.ws, geth.ipc.clone());
+    let rust_ipc_path = rust_ipc.as_ref().map(|(p, _)| p.clone());
     let (rust_http_addr, rust_ws_addr) = (rust_http.addr(), rust_ws.addr());
     let results: Vec<Option<String>> = futures_util::stream::iter(reqs.iter().map(|req| {
         let (req, geth_ipc, rust_ipc_path) = (req.to_string(), geth_ipc.clone(), rust_ipc_path.clone());
         async move {
-            let ((g_http, r_http), (g_ws, r_ws), (g_ipc, r_ipc)) = tokio::join!(
-                async { tokio::join!(raw_http(geth_http, &req), raw_http(rust_http_addr, &req)) },
-                async { tokio::join!(raw_ws(geth_ws, &req), raw_ws(rust_ws_addr, &req)) },
-                async {
-                    tokio::join!(
-                        async { raw_stream(tokio::net::UnixStream::connect(&geth_ipc).await.unwrap(), &req).await },
-                        async { raw_stream(tokio::net::UnixStream::connect(&rust_ipc_path).await.unwrap(), &req).await }
-                    )
-                }
-            );
+            let (g_http, r_http) = tokio::join!(raw_http(geth_http, &req), raw_http(rust_http_addr, &req));
+            let (g_ws, r_ws) = tokio::join!(raw_ws(geth_ws, &req), raw_ws(rust_ws_addr, &req));
+            let (g_ipc, r_ipc) = match (geth_ipc, rust_ipc_path) {
+                (Some(gp), Some(rp)) => tokio::join!(
+                    async { Some(raw_stream(tokio::net::UnixStream::connect(&gp).await.unwrap(), &req).await) },
+                    async { Some(raw_stream(tokio::net::UnixStream::connect(&rp).await.unwrap(), &req).await) }
+                ),
+                _ => (None, None),
+            };
             (g_http != r_http || g_ws != r_ws || g_ipc != r_ipc).then(|| {
                 format!("MISMATCH {req:?}\n http geth {g_http:?}\n http rust {r_http:?}\n ws geth {g_ws:?}\n ws rust {r_ws:?}\n ipc geth {g_ipc:?}\n ipc rust {r_ipc:?}")
             })
@@ -330,6 +346,8 @@ async fn geth_raw_requests_match_rust_server() {
     }
     eprintln!("{} raw requests x HTTP/WS/IPC compared with geth, {} mismatching", reqs.len(), bad);
     assert_eq!(bad, 0);
-    rust_ipc.close();
+    if let Some((_, l)) = &rust_ipc {
+        l.close();
+    }
     rust.stop();
 }

@@ -282,6 +282,9 @@ fn d4_rust_restarts_from_go_then_go_from_rust() {
         println!("skipped: QUORUM_NO_GO_ORACLE=1");
         return;
     }
+    // The D4 datadir pins 127.0.0.1:62150 (p2p) and 62149 (raft); serialize with the compat
+    // D4-raft check and other runs of this test that bind the same ports.
+    let _ports = lock_fixed_ports(&[RAFT_PORT, 62150]);
     assert!(Path::new(GO_RAFTLO_GETH).exists(), "the Go geth that wrote D4 is missing: {GO_RAFTLO_GETH}");
     let dir = extract_datadir("D4-raft").unwrap();
     let key = quorum_crypto::load_ecdsa(dir.join("geth/nodekey")).unwrap();

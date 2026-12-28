@@ -7,8 +7,8 @@ mod watchdog;
 pub use watchdog::{register as watch_register, register_for as watch_register_for, unregister as watch_unregister};
 
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -59,8 +59,39 @@ pub fn short_dir(tag: &str) -> PathBuf {
     d
 }
 
+/// A port on 127.0.0.1 that no other caller in this test process has been given.
+///
+/// `bind(0)` alone is not enough: the probe socket is closed before the server binds, so two
+/// tests running in parallel can be handed the same ephemeral port, and a port from the
+/// ephemeral range can also be taken by an outgoing connection's source port before the
+/// server binds. Listen ports therefore come from a range below the Linux ephemeral range
+/// (16384..32767) and are reserved for the life of the process; the per-process salt keeps
+/// concurrently running test binaries from scanning the same sequence in lock step.
+static RESERVED_PORTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<u16>>> = std::sync::OnceLock::new();
+static NEXT_PORT: AtomicU32 = AtomicU32::new(0);
+const PORT_BASE: u32 = 16384;
+const PORT_COUNT: u32 = 16384;
+
 pub fn free_tcp_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    let reserved = RESERVED_PORTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+    static SALT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let salt = *SALT.get_or_init(|| {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        (std::process::id().wrapping_mul(2654435761) ^ nanos) % PORT_COUNT
+    });
+    let mut set = reserved.lock().unwrap();
+    for _ in 0..PORT_COUNT {
+        let idx = NEXT_PORT.fetch_add(1, Ordering::Relaxed) % PORT_COUNT;
+        let port = (PORT_BASE + (salt + idx) % PORT_COUNT) as u16;
+        if set.contains(&port) {
+            continue;
+        }
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            set.insert(port);
+            return port;
+        }
+    }
+    panic!("no free TCP port in {PORT_BASE}..{}", PORT_BASE + PORT_COUNT);
 }
 
 pub fn copy_tree(from: &Path, to: &Path) {
@@ -97,7 +128,7 @@ pub struct Geth {
     pub root: PathBuf,
     pub datadir: PathBuf,
     pub port: u16,
-    pub ipc: PathBuf,
+    pub http_port: u16,
 }
 
 impl Geth {
@@ -111,7 +142,26 @@ impl Geth {
     /// is removed from the environment instead of being `ignore`.
     pub fn start_on_ptm(datadir: &Path, root: PathBuf, extra: &[&str], ptm_url: Option<&str>) -> Geth {
         let port = free_tcp_port();
-        let ipc = root.join("g.ipc");
+        // The test sandbox forbids AF_UNIX sockets, so the RPC endpoint is HTTP on 127.0.0.1
+        // (IPC disabled); a caller that already chose an HTTP port (--http.port/--http.port=)
+        // keeps it and Geth::rpc talks to that port.
+        let mut explicit_http = false;
+        let mut caller_http_port: Option<u16> = None;
+        let mut i = 0;
+        while i < extra.len() {
+            let a = extra[i];
+            if a == "--http" {
+                explicit_http = true;
+            } else if a == "--http.port" && i + 1 < extra.len() {
+                explicit_http = true;
+                caller_http_port = extra[i + 1].parse().ok();
+            } else if let Some(v) = a.strip_prefix("--http.port=") {
+                explicit_http = true;
+                caller_http_port = v.parse().ok();
+            }
+            i += 1;
+        }
+        let http_port = caller_http_port.unwrap_or_else(free_tcp_port);
         let mut cmd = Command::new(geth_path());
         match ptm_url {
             Some(u) => {
@@ -122,14 +172,19 @@ impl Geth {
             }
         }
         cmd.args(["--datadir", datadir.to_str().unwrap(), "--nodiscover", "--nat", "none", "--maxpeers", "10", "--verbosity", "4"])
-            .args(["--port", &port.to_string(), "--ipcpath", ipc.to_str().unwrap()])
-            .args(extra)
+            .args(["--port", &port.to_string(), "--ipcdisable"]);
+        if !explicit_http {
+            cmd.args(["--http", "--http.addr", "127.0.0.1", "--http.port", &http_port.to_string(), "--http.api", "admin,eth,net,web3,debug,personal,txpool,istanbul"]);
+        }
+        cmd.args(extra)
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
         let mut child = cmd.spawn().expect("cannot start the Go oracle geth");
         let pid = child.id();
         watch_register(pid, "geth");
         let mut rd = BufReader::new(child.stderr.take().unwrap());
+        let logpath = root.join("geth.log");
+        let mut logf = std::fs::File::create(&logpath).ok();
         let mut line = String::new();
         let mut seen = String::new();
         loop {
@@ -137,10 +192,13 @@ impl Geth {
             if rd.read_line(&mut line).expect("geth stderr") == 0 {
                 let _ = child.wait();
                 watch_unregister(pid);
-                panic!("geth exited before opening IPC; output:\n{seen}");
+                panic!("geth exited before opening HTTP RPC; output:\n{seen}");
             }
             seen.push_str(&line);
-            if line.contains("IPC endpoint opened") {
+            if let Some(f) = logf.as_mut() {
+                let _ = f.write_all(line.as_bytes());
+            }
+            if line.contains("HTTP server started") || line.contains("IPC endpoint opened") {
                 break;
             }
             if line.starts_with("Fatal:") {
@@ -150,18 +208,16 @@ impl Geth {
                 panic!("geth: {line}");
             }
         }
-        let logpath = root.join("geth.log");
         std::thread::spawn(move || {
-            let mut f = std::fs::File::create(logpath).ok();
             let mut l = String::new();
             while rd.read_line(&mut l).map(|n| n > 0).unwrap_or(false) {
-                if let Some(f) = f.as_mut() {
+                if let Some(f) = logf.as_mut() {
                     let _ = f.write_all(l.as_bytes());
                 }
                 l.clear();
             }
         });
-        Geth { child, pid, root, datadir: datadir.to_path_buf(), port, ipc }
+        Geth { child, pid, root, datadir: datadir.to_path_buf(), port, http_port }
     }
 
     /// `geth init <genesis>` on a fresh datadir, then starts it.
@@ -174,11 +230,32 @@ impl Geth {
     }
 
     pub fn rpc(&self, method: &str, params: Value) -> Value {
-        let mut s = UnixStream::connect(&self.ipc).expect("ipc connect");
-        let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        s.write_all(req.to_string().as_bytes()).unwrap();
-        let mut it = serde_json::Deserializer::from_reader(&s).into_iter::<Value>();
-        let resp = it.next().expect("ipc response").expect("ipc json");
+        let mut s = TcpStream::connect(("127.0.0.1", self.http_port)).expect("http connect");
+        let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).to_string();
+        write!(s, "POST / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", self.http_port, req.len(), req).unwrap();
+        let mut raw = Vec::new();
+        s.read_to_end(&mut raw).expect("http response");
+        let raw = String::from_utf8_lossy(&raw).into_owned();
+        let (head, mut body) = raw.split_once("\r\n\r\n").unwrap_or(("", raw.as_str()));
+        if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+            let mut dec = String::new();
+            let mut rest = body;
+            loop {
+                let Some((size, r)) = rest.split_once("\r\n") else { break };
+                let n = usize::from_str_radix(size.trim(), 16).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                if r.len() < n {
+                    dec.push_str(r);
+                    break;
+                }
+                dec.push_str(&r[..n]);
+                rest = r.get(n + 2..).unwrap_or("");
+            }
+            body = Box::leak(dec.into_boxed_str());
+        }
+        let resp: Value = serde_json::from_str(body).unwrap_or_else(|e| panic!("rpc {method}: bad json ({e}): {raw}"));
         if let Some(e) = resp.get("error") {
             panic!("rpc {method} failed: {e}");
         }

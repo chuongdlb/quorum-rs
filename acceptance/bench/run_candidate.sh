@@ -28,7 +28,8 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 GO=${1:?GO_BINDIR}
 RUST=${2:?RUST_BINDIR}
-OUT=${3:-/Users/henry/source/quorum-rs-toolchain/scratch/auditor/bench-candidate-$(date +%Y%m%d-%H%M%S)}
+SCRATCH=${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}
+OUT=${3:-$SCRATCH/bench-candidate-$(date +%Y%m%d-%H%M%S)}
 RUNS=${RUNS:-5}
 LOAD_MAX=${LOAD_MAX:-2.0}
 WORKLOADS=${WORKLOADS:-"W2a W2b W1 W4 W3-clique W3-ibft W3-qbft"}
@@ -38,24 +39,27 @@ for d in "$GO" "$RUST"; do
     [ -x "$d/$b" ] || { echo "missing $d/$b" >&2; exit 2; }
   done
 done
-load1=$(sysctl -n vm.loadavg | awk '{print $2}')
+load_now() { if [ -r /proc/loadavg ]; then awk '{print $1}' /proc/loadavg; else sysctl -n vm.loadavg | awk '{print $2}'; fi; }
+load_all() { if [ -r /proc/loadavg ]; then cat /proc/loadavg; else sysctl -n vm.loadavg; fi; }
+sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -c1-16; else sha256sum "$1" | cut -c1-16; fi; }
+load1=$(load_now)
 if awk -v l="$load1" -v m="$LOAD_MAX" 'BEGIN{exit !(l>m)}' && [ "${FORCE:-0}" != 1 ]; then
   echo "REFUSED: 1-min load average $load1 > $LOAD_MAX; pause the other agents first (or FORCE=1 for an indicative run)" >&2
   exit 3
 fi
 mkdir -p "$OUT"
 {
-  echo "go=$GO $(shasum -a 256 "$GO/geth" | cut -c1-16) $(shasum -a 256 "$GO/evm" | cut -c1-16)"
-  echo "rust=$RUST $(shasum -a 256 "$RUST/geth" | cut -c1-16) $(shasum -a 256 "$RUST/evm" | cut -c1-16)"
-  echo "start $(date '+%F %T') load $(sysctl -n vm.loadavg)"
+  echo "go=$GO $(sha "$GO/geth") $(sha "$GO/evm")"
+  echo "rust=$RUST $(sha "$RUST/geth") $(sha "$RUST/evm")"
+  echo "start $(date '+%F %T') load $(load_all)"
 } | tee "$OUT/session.txt"
 files=()
 for w in $WORKLOADS; do
-  echo "== $w $(date +%T) load $(sysctl -n vm.loadavg)"
+  echo "== $w $(date +%T) load $(load_all)"
   python3 "$HERE/run.py" --workload "$w" --bin go="$GO" --bin rust="$RUST" --oracle "$GO" --runs "$RUNS" --out "$OUT/$w.json"
   files+=("$OUT/$w.json")
 done
-echo "end $(date '+%F %T') load $(sysctl -n vm.loadavg)" | tee -a "$OUT/session.txt"
+echo "end $(date '+%F %T') load $(load_all)" | tee -a "$OUT/session.txt"
 python3 "$HERE/compare.py" --oracle-label go --candidate-label rust "${files[@]}" > "$OUT/verdicts.json"
 rc=$?
 python3 "$HERE/verdict_table.py" "$OUT/verdicts.json" "${files[@]}" | tee "$OUT/verdicts.md"

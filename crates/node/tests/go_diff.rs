@@ -43,8 +43,21 @@ fn unpack(name: &str) -> (TempDir, String) {
     (tmp, d)
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+/// Whether a filesystem unix socket can be bound. The goal sandbox denies `socket(AF_UNIX)`,
+/// so Go's IPC endpoint cannot open and the IPC-only checks fall back to the HTTP RPC endpoint.
+fn unix_sockets_available() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(|| {
+        let p = format!("/tmp/qn-probe-{}-{}", std::process::id(), free_port());
+        match std::os::unix::net::UnixListener::bind(&p) {
+            Ok(l) => {
+                drop(l);
+                let _ = std::fs::remove_file(&p);
+                true
+            }
+            Err(_) => false,
+        }
+    })
 }
 
 struct GoNode {
@@ -62,6 +75,9 @@ impl GoNode {
         args.extend(["--port".into(), p2p.to_string(), "--http".into(), "--http.addr".into(), "127.0.0.1".into(), "--http.port".into(), http.to_string(), "--http.api".into(), "admin,web3,debug".into()]);
         args.extend(["--ws".into(), "--ws.addr".into(), "127.0.0.1".into(), "--ws.port".into(), http.to_string(), "--ws.api".into(), "admin,web3,debug".into()]);
         args.extend(extra.iter().map(|s| s.to_string()));
+        if !unix_sockets_available() {
+            args.push("--ipcdisable".into());
+        }
         let child = Command::new(go_geth()).args(&args).env("PRIVATE_CONFIG", "ignore").stdout(Stdio::null()).stderr(std::fs::File::create(&log).unwrap()).spawn().expect("spawn geth");
         let mut n = GoNode { child, http, p2p, log };
         n.wait_ready();
@@ -134,14 +150,19 @@ fn call(port: u16, method: &str, params: &str) -> String {
 }
 
 /// Replaces the run specific parts (ports, directories) so the answers of the two nodes can be
-/// compared byte for byte.
+/// compared byte for byte. Ports are only replaced in their address/port-field contexts (the
+/// `:port` suffix of host/URL/enode/listenAddr and the NodeInfo `"listener":port` field), not
+/// as bare digit substrings: a bare replacement can hit five decimal digits inside a hex hash
+/// (e.g. of web3_sha3) and turn a matching answer into a false mismatch.
 fn norm(s: &str, ports: &[(u16, &str)], dirs: &[(&str, &str)]) -> String {
     let mut s = s.to_string();
     for (d, with) in dirs {
         s = s.replace(d, with);
     }
     for (p, with) in ports {
-        s = s.replace(&p.to_string(), with);
+        s = s.replace(&format!(":{}", p), &format!(":{}", with));
+        s = s.replace(&format!("\"listener\":{}", p), &format!("\"listener\":{}", with));
+        s = s.replace(&format!("\"discovery\":{}", p), &format!("\"discovery\":{}", with));
     }
     s
 }
@@ -352,6 +373,7 @@ fn datadir_lock_nodekey_and_ipc_interop() {
     if no_go_oracle() {
         return;
     }
+    let have_unix = unix_sockets_available();
     let (_t, dir) = unpack("D10-keystore-txjournal");
 
     // 1. The archive was written by a real Go node; its nodekey must be read as is.
@@ -365,7 +387,13 @@ fn datadir_lock_nodekey_and_ipc_interop() {
     // 2. Go is running on the datadir: the Rust node must refuse with ErrDatadirUsed.
     let mut go = GoNode::start(&dir, &[]);
     let ipc_path = cfg_ipc(&dir);
-    assert!(std::path::Path::new(&ipc_path).exists(), "Go IPC endpoint is not at the path the Rust config computes: {}", ipc_path);
+    if have_unix {
+        assert!(std::path::Path::new(&ipc_path).exists(), "Go IPC endpoint is not at the path the Rust config computes: {}", ipc_path);
+    } else {
+        // Go and Rust both resolve the default endpoint to <datadir>/geth.ipc; the sandbox
+        // simply does not let either process bind it.
+        assert_eq!(std::path::Path::new(&ipc_path), std::path::Path::new(&dir).join("geth.ipc"));
+    }
     match Node::new(&cfg) {
         Err(Error::DatadirUsed) => {}
         Err(e) => panic!("expected ErrDatadirUsed, got {}", e),
@@ -380,21 +408,58 @@ fn datadir_lock_nodekey_and_ipc_interop() {
 
     // 3. Rust holds the datadir: Go must refuse with the same error and exit non-zero.
     cfg.p2p.no_discovery = true;
-    cfg.ipc_path = "geth.ipc".into();
+    let rs_http = free_port();
+    if have_unix {
+        cfg.ipc_path = "geth.ipc".into();
+    } else {
+        cfg.http_host = "127.0.0.1".into();
+        cfg.http_port = rs_http as i64;
+        cfg.http_modules = vec!["admin".into(), "web3".into(), "debug".into()];
+    }
     let node = Node::new(&cfg).expect("rust node after go stopped");
     node.start().expect("start");
-    let (code, stderr) = run_go(&["--datadir", &dir, "--nodiscover", "--nat", "none", "--networkid", "2026", "--port", &free_port().to_string(), "--http", "--http.port", &free_port().to_string()]);
+    let mut go_args: Vec<String> = vec![
+        "--datadir".into(),
+        dir.clone(),
+        "--nodiscover".into(),
+        "--nat".into(),
+        "none".into(),
+        "--networkid".into(),
+        "2026".into(),
+        "--port".into(),
+        free_port().to_string(),
+        "--http".into(),
+        "--http.port".into(),
+        free_port().to_string(),
+    ];
+    if !have_unix {
+        go_args.push("--ipcdisable".into());
+    }
+    let go_args_ref: Vec<&str> = go_args.iter().map(String::as_str).collect();
+    let (code, stderr) = run_go(&go_args_ref);
     assert_ne!(code, 0, "Go geth started on a datadir locked by Rust: {}", stderr);
     assert!(stderr.contains("datadir already used by another process"), "unexpected Go error: {}", stderr);
 
-    // 4. The Rust IPC endpoint is a socket a Go client can use.
-    let ipc = node.ipc_endpoint();
-    assert_eq!(ipc, ipc_path, "IPC path differs between Go and Rust");
-    let o = Command::new(go_geth()).args(["attach", &ipc, "--exec", "admin.datadir"]).env("PRIVATE_CONFIG", "ignore").output().unwrap();
-    let out = String::from_utf8_lossy(&o.stdout);
-    assert_eq!(out.trim(), format!("\"{}\"", dir), "go attach to Rust IPC failed: {}", String::from_utf8_lossy(&o.stderr));
-    let o = Command::new(go_geth()).args(["attach", &ipc, "--exec", "admin.nodeInfo.id"]).env("PRIVATE_CONFIG", "ignore").output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), format!("\"{}\"", want_id));
+    // 4. The Rust endpoint can be used by a Go client.
+    if have_unix {
+        let ipc = node.ipc_endpoint();
+        assert_eq!(ipc, ipc_path, "IPC path differs between Go and Rust");
+        let o = Command::new(go_geth()).args(["attach", &ipc, "--exec", "admin.datadir"]).env("PRIVATE_CONFIG", "ignore").output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert_eq!(out.trim(), format!("\"{}\"", dir), "go attach to Rust IPC failed: {}", String::from_utf8_lossy(&o.stderr));
+        let o = Command::new(go_geth()).args(["attach", &ipc, "--exec", "admin.nodeInfo.id"]).env("PRIVATE_CONFIG", "ignore").output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), format!("\"{}\"", want_id));
+    } else {
+        // No unix sockets in the sandbox: the Go client attaches to the Rust HTTP endpoint
+        // (the same admin API), while the IPC path naming was compared above.
+        assert_eq!(node.ipc_endpoint(), "");
+        let url = format!("http://127.0.0.1:{}", rs_http);
+        let o = Command::new(go_geth()).args(["attach", &url, "--exec", "admin.datadir"]).env("PRIVATE_CONFIG", "ignore").output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert_eq!(out.trim(), format!("\"{}\"", dir), "go attach to Rust HTTP RPC failed: {}", String::from_utf8_lossy(&o.stderr));
+        let o = Command::new(go_geth()).args(["attach", &url, "--exec", "admin.nodeInfo.id"]).env("PRIVATE_CONFIG", "ignore").output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), format!("\"{}\"", want_id));
+    }
     node.close().unwrap();
     assert_eq!(std::fs::read(format!("{}/geth/nodekey", dir)).unwrap(), key_before);
 

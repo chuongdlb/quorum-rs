@@ -145,6 +145,16 @@ async fn ws(req: &str) -> Vec<String> {
     out
 }
 
+/// Requests written back-to-back to one stream (whether `}{` or separated by whitespace,
+/// e.g. a batch followed by another value) are served concurrently by Go, which answers
+/// them in scheduling order. Normalize that order for the response lines; the same set of
+/// complete lines is still required.
+fn sort_concurrent_stream(s: &str) -> String {
+    let mut l: Vec<&str> = s.split_inclusive('\n').collect();
+    l.sort();
+    l.concat()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn replay_matches_go() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/replay");
@@ -161,8 +171,12 @@ async fn replay_matches_go() {
         assert!(std::path::Path::new(&bin).exists(), "Go replay oracle {bin} is missing");
         let out = std::process::Command::new(&bin).arg(format!("{dir}/requests.json")).output().expect("run oracle");
         assert!(out.status.success());
-        let live: Vec<Golden> = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(live, golden, "golden.json is stale, rerun the oracle");
+        let mut live: Vec<Golden> = serde_json::from_slice(&out.stdout).unwrap();
+        let mut expected = golden.clone();
+        for g in live.iter_mut().chain(expected.iter_mut()) {
+            g.stream = sort_concurrent_stream(&g.stream);
+        }
+        assert_eq!(live, expected, "golden.json is stale, rerun the oracle");
     }
 
     let sem = Arc::new(tokio::sync::Semaphore::new(16));
@@ -184,16 +198,9 @@ async fn replay_matches_go() {
             *m = "CLOSE".into();
         }
         let mut got = got;
-        // Two requests in one stream are served concurrently; Go answers in scheduling order.
-        if want.req.contains("}{") {
-            let sort = |s: &str| {
-                let mut l: Vec<&str> = s.split_inclusive('\n').collect();
-                l.sort();
-                l.concat()
-            };
-            got.stream = sort(&got.stream);
-            want.stream = sort(&want.stream);
-        }
+        // Requests in one stream are served concurrently; Go answers in scheduling order.
+        got.stream = sort_concurrent_stream(&got.stream);
+        want.stream = sort_concurrent_stream(&want.stream);
         let want = &want;
         if let Some(why) = known_divergence(&want.req) {
             assert_ne!(&got, want, "the divergence for {:?} is gone, remove it from the list", want.req);

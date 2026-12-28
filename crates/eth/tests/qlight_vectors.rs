@@ -18,11 +18,20 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 const ORACLE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/oracle");
 const GO_ROOT: &str = "/Users/henry/source/quorum-rs-toolchain/go1.20/go";
 const GO_TOOLCHAIN: &str = "/Users/henry/source/quorum-rs-toolchain";
+
+fn gocache_dir() -> std::path::PathBuf {
+    // The toolchain is read-only: never point Go's build cache into it.
+    let d = std::env::var_os("QUORUM_GOCACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("quorum-rs-gocache"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
 
 fn source_hash() -> String {
     let mut all = Vec::new();
@@ -40,32 +49,40 @@ fn oracle_version(bin: &Path) -> String {
 }
 
 fn oracle() -> Option<String> {
-    if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
-        eprintln!("QUORUM_NO_GO_ORACLE=1: SKIPPING the live Go qlightvec comparison (only the fixed vector file was checked)");
-        return None;
-    }
-    let want = source_hash();
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("qlightvec-{want}"));
-    let bin = dir.join("qlightvec");
-    if !bin.is_file() {
-        std::fs::create_dir_all(&dir).unwrap();
-        let go = std::env::var("QUORUM_GO").unwrap_or_else(|_| format!("{GO_ROOT}/bin/go"));
-        let st = Command::new(&go)
-            .current_dir(ORACLE_DIR)
-            .env("GOROOT", GO_ROOT)
-            .env("GOPATH", format!("{GO_TOOLCHAIN}/gopath"))
-            .env("GOCACHE", format!("{GO_TOOLCHAIN}/gocache"))
-            .env("GOFLAGS", "-mod=mod")
-            .env("GOPROXY", "off")
-            .args(["build", "-ldflags", &format!("-X main.srcHash={want}"), "-o"])
-            .arg(&bin)
-            .arg("./qlightvec")
-            .output()
-            .unwrap_or_else(|e| panic!("cannot run the Go toolchain {go}: {e} (set QUORUM_GO, or QUORUM_NO_GO_ORACLE=1 to opt out)"));
-        assert!(st.status.success(), "building the qlightvec oracle failed:\n{}", String::from_utf8_lossy(&st.stderr));
-    }
-    assert_eq!(oracle_version(&bin), want, "built oracle reports another source version");
-    Some(bin.to_string_lossy().into_owned())
+    // Build the shared oracle once per process and install it with an atomic rename, so no
+    // thread can exec a binary that is still being written (ETXTBSY).
+    static BIN: OnceLock<Option<String>> = OnceLock::new();
+    BIN.get_or_init(|| {
+        if std::env::var("QUORUM_NO_GO_ORACLE").as_deref() == Ok("1") {
+            eprintln!("QUORUM_NO_GO_ORACLE=1: SKIPPING the live Go qlightvec comparison (only the fixed vector file was checked)");
+            return None;
+        }
+        let want = source_hash();
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("qlightvec-{want}"));
+        let bin = dir.join("qlightvec");
+        if !bin.is_file() {
+            std::fs::create_dir_all(&dir).unwrap();
+            let tmp = dir.join(format!("qlightvec.tmp.{}", std::process::id()));
+            let go = std::env::var("QUORUM_GO").unwrap_or_else(|_| format!("{GO_ROOT}/bin/go"));
+            let st = Command::new(&go)
+                .current_dir(ORACLE_DIR)
+                .env("GOROOT", GO_ROOT)
+                .env("GOPATH", format!("{GO_TOOLCHAIN}/gopath"))
+                .env("GOCACHE", gocache_dir())
+                .env("GOFLAGS", "-mod=mod")
+                .env("GOPROXY", "off")
+                .args(["build", "-ldflags", &format!("-X main.srcHash={want}"), "-o"])
+                .arg(&tmp)
+                .arg("./qlightvec")
+                .output()
+                .unwrap_or_else(|e| panic!("cannot run the Go toolchain {go}: {e} (set QUORUM_GO, or QUORUM_NO_GO_ORACLE=1 to opt out)"));
+            assert!(st.status.success(), "building the qlightvec oracle failed:\n{}", String::from_utf8_lossy(&st.stderr));
+            std::fs::rename(&tmp, &bin).expect("installing the qlightvec oracle binary");
+        }
+        assert_eq!(oracle_version(&bin), want, "built oracle reports another source version");
+        Some(bin.to_string_lossy().into_owned())
+    })
+    .clone()
 }
 
 fn vector_file() -> PathBuf {

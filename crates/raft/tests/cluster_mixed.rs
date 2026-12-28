@@ -11,10 +11,18 @@ use common::*;
 struct Cluster {
     specs: Vec<Spec>,
     members: Vec<Option<Member>>,
+    /// `--raftjoinexisting` value of each member (0 for a voter at start), so a hung Go
+    /// member can be restarted from its own datadir in the same role.
+    joins: Vec<u16>,
     /// declared after `members`: the processes are killed before the directory is removed
     work: Scratch,
     nonce: u64,
     tag: String,
+}
+
+fn spec_pk(spec: &Spec) -> String {
+    let k = quorum_crypto::from_ecdsa_pub(&spec.key.public_key());
+    hex_enc(&k[1..])
 }
 
 impl Drop for Cluster {
@@ -44,7 +52,7 @@ impl Cluster {
         for (i, go) in kinds.iter().enumerate() {
             members.push(Some(start_member(&specs[i], *go, 0, &work)));
         }
-        Cluster { specs, members, work, nonce: 0, tag: tag.to_string() }
+        Cluster { specs, members, joins: vec![0; kinds.len()], work, nonce: 0, tag: tag.to_string() }
     }
 
     /// Adds a member that joins the running cluster (`--raftjoinexisting id`): the datadir has no
@@ -54,6 +62,7 @@ impl Cluster {
         let m = start_member(&spec, go, id, &self.work);
         self.specs.push(spec);
         self.members.push(Some(m));
+        self.joins.push(id);
         self.members.len() - 1
     }
 
@@ -86,36 +95,114 @@ impl Cluster {
         self.members.iter().flatten().collect()
     }
 
+    /// The members that report themselves as the minter (`raft_leader` equals their own enode).
+    /// `raft_leader` only takes `pm.mu.RLock` once (Go's `LeaderAddress`), so unlike
+    /// `raft_role` it can never deadlock against a Go writer waiting on `pm.mu.Lock`.
+    fn self_minters(&self) -> Vec<usize> {
+        let mut minters = Vec::new();
+        for (i, m) in self.members.iter().enumerate() {
+            if let Some(m) = m {
+                let own = spec_pk(&self.specs[i]);
+                if m.leader().as_deref() == Some(own.as_str()) {
+                    minters.push(i);
+                }
+            }
+        }
+        minters
+    }
+
+    fn single_self_minter(&self) -> Option<usize> {
+        let minters = self.self_minters();
+        (minters.len() == 1).then(|| minters[0])
+    }
+
     /// The index of the single minter among the live members once all of them agree on it.
+    fn single_agreed_leader(&self) -> Option<usize> {
+        let l = self.single_self_minter()?;
+        let pk = spec_pk(&self.specs[l]);
+        for m in self.live() {
+            if m.leader().as_deref() != Some(pk.as_str()) {
+                return None;
+            }
+        }
+        Some(l)
+    }
+
     fn wait_leader(&self) -> usize {
-        wait_for("a single agreed leader", 90, || {
-            let mut minters = Vec::new();
-            for (i, m) in self.members.iter().enumerate() {
-                if let Some(m) = m {
-                    if m.role() == "minter" {
-                        minters.push(i);
+        wait_for("a single agreed leader", 90, || self.single_agreed_leader())
+    }
+
+    /// Restarts a Go member that stopped answering an RPC (Go's `NodeInfo` takes
+    /// `pm.mu.RLock` and then calls `isVerifierNode`/`isLearnerNode`, which take it again;
+    /// when a writer is waiting, `sync.RWMutex` blocks the second RLock for ever). Handled
+    /// like a Go member hung at start: SIGQUIT dump, count it, start it again from its datadir.
+    fn recover_go_member(&mut self, i: usize) {
+        let join = self.joins[i];
+        let spec = self.specs[i].clone();
+        if let Some(Member::Go(g)) = self.members[i].as_mut() {
+            dump_go_stacks_pub(g);
+            g.kill();
+        }
+        note_go_mid_hang();
+        self.members[i] = Some(start_member(&spec, true, join, &self.work));
+    }
+
+    /// A Go member's RPC, with the hung-Go recovery: a call that gets no answer in 6 s is
+    /// dumped (SIGQUIT) and the member is restarted, then the call is retried within the old
+    /// 120 s limit. Healthy calls take the normal path.
+    fn go_call(&mut self, i: usize, method: &str, params: serde_json::Value) -> serde_json::Value {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        loop {
+            let port = self.members[i].as_ref().unwrap().spec().http;
+            match rpc_call_once(port, method, params.clone(), 6) {
+                Ok(v) => return v,
+                Err(e) if is_rpc_timeout(&e) && std::time::Instant::now() < end => {
+                    println!("[hang] Go member {} ({method} on port {port}): {e}; restarting it", i + 1);
+                    self.recover_go_member(i);
+                }
+                Err(e) => panic!("{method} on port {port}: {e}"),
+            }
+        }
+    }
+
+    /// A member's `raft_role`. For a Go member in a mixed cluster the role is read from a
+    /// Rust member's `raft_cluster` (Go's `NodeInfo` is the process with the recursive-RLock
+    /// deadlock; polling it during a conf/role/snapshot change is what hung the Go learner).
+    fn role_of(&mut self, i: usize) -> String {
+        let is_rust = matches!(self.members.get(i).and_then(|m| m.as_ref()), Some(Member::Rust(_)));
+        if !is_rust && !all_go() {
+            if let Some(wi) = self.members.iter().enumerate().find_map(|(j, m)| match m {
+                Some(Member::Rust(_)) if j != i => Some(j),
+                _ => None,
+            }) {
+                let list = self.members[wi].as_ref().unwrap().cluster();
+                let Some(arr) = list.as_array() else { return "unknown".to_string() };
+                if arr.is_empty() {
+                    return "unknown".to_string();
+                }
+                let pk = spec_pk(&self.specs[i]);
+                for e in arr {
+                    if e["nodeId"].as_str() == Some(pk.as_str()) {
+                        return e["role"].as_str().unwrap_or("").to_string();
                     }
                 }
+                return String::new(); // not in a non-empty cluster view: removed
             }
-            if minters.len() != 1 {
-                return None;
-            }
-            let l = minters[0];
-            let want = self.members[l].as_ref().unwrap().leader()?;
-            let pk = {
-                let k = quorum_crypto::from_ecdsa_pub(&self.specs[l].key.public_key());
-                hex_enc(&k[1..])
-            };
-            if want != pk {
-                return None;
-            }
-            for m in self.live() {
-                if m.leader().as_deref() != Some(pk.as_str()) {
-                    return None;
-                }
-            }
-            Some(l)
-        })
+        }
+        if is_rust {
+            return self.members[i].as_ref().unwrap().role();
+        }
+        self.go_call(i, "raft_role", serde_json::json!([]))["result"].as_str().unwrap_or("").to_string()
+    }
+
+    /// A member's own `raft_cluster` size. A Go member is called directly (the assertion is
+    /// about its own view), with the hung-Go recovery of `go_call`.
+    fn cluster_of(&mut self, i: usize) -> usize {
+        let is_rust = matches!(self.members.get(i).and_then(|m| m.as_ref()), Some(Member::Rust(_)));
+        if is_rust {
+            return self.members[i].as_ref().unwrap().cluster().as_array().map_or(0, |a| a.len());
+        }
+        self.go_call(i, "raft_cluster", serde_json::json!([]))["result"].as_array().map_or(0, |a| a.len())
     }
 
     /// `n` transactions, one block each, the first sent to the (non-minter) member `via`, the
@@ -247,21 +334,23 @@ fn learner_scenario_with(learner_is_go: bool, tag: &str, start_first: bool) {
     };
     c.specs.push(spec);
     c.members.push(Some(m));
+    c.joins.push(4);
     let learner = 3;
     let leader = c.wait_leader();
     let h = c.members[leader].as_ref().unwrap().head();
     let live = c.live();
     wait_same_head(&live, h, 120);
-    wait_for("the learner role", 60, || (c.members[learner].as_ref().unwrap().role() == "learner").then_some(()));
-    for m in c.live() {
-        assert_eq!(cluster_size(m), 4, "raft_cluster on {}", m.spec().dir.display());
+    wait_for("the learner role", 60, || (c.role_of(learner) == "learner").then_some(()));
+    let live_idx: Vec<usize> = (0..c.members.len()).filter(|i| c.members[*i].is_some()).collect();
+    for i in live_idx {
+        assert_eq!(c.cluster_of(i), 4, "raft_cluster on {}", c.specs[i].dir.display());
     }
     println!("learner ({}) joined at head {h}", if learner_is_go { "Go" } else { "Rust" });
     c.mint(leader, leader, 3);
     // promote
     let ok = rpc_ok(c.members[leader].as_ref().unwrap(), "raft_promoteToPeer", serde_json::json!([4]));
     assert_eq!(ok, true);
-    wait_for("the verifier role", 60, || (c.members[learner].as_ref().unwrap().role() == "verifier").then_some(()));
+    wait_for("the verifier role", 60, || (c.role_of(learner) == "verifier").then_some(()));
     c.mint(leader, learner, 4);
     // the promoted member counts for the quorum: with one of the three original members gone
     // (not the leader) the other three still commit
@@ -312,14 +401,15 @@ fn removal_scenario(remove_go: bool, tag: &str) {
     c.mint(leader, leader, 4);
     let victim_id = victim as u64 + 1;
     rpc_ok(c.members[leader].as_ref().unwrap(), "raft_removePeer", serde_json::json!([victim_id]));
-    wait_for("the removed member to leave", 60, || (c.members[victim].as_ref().unwrap().role() == "").then_some(()));
-    let m = c.members[victim].as_ref().unwrap();
-    assert_eq!(m.cluster().as_array().map_or(99, |a| a.len()), 0, "removed member's raft_cluster");
+    wait_for("the removed member to leave", 60, || (c.role_of(victim) == "").then_some(()));
+    wait_for("the removed member's empty raft cluster view", 60, || (c.cluster_of(victim) == 0).then_some(()));
+    assert_eq!(c.cluster_of(victim), 0, "removed member's raft_cluster");
     println!("member {} ({}) removed", victim + 1, if remove_go { "Go" } else { "Rust" });
     // the remaining two commit (both are needed)
     let survivors: Vec<usize> = (0..3).filter(|i| *i != victim).collect();
     for i in &survivors {
-        wait_for("two-member cluster view", 30, || (cluster_size(c.members[*i].as_ref().unwrap()) == 2).then_some(()));
+        let i = *i;
+        wait_for("two-member cluster view", 30, || (c.cluster_of(i) == 2).then_some(()));
     }
     c.members[victim].as_mut().unwrap().kill();
     c.members[victim] = None;
@@ -407,11 +497,12 @@ fn voter_scenario(joiner_is_go: bool, tag: &str) {
     let m = start_member(&spec, joiner_is_go, 4, &c.work);
     c.specs.push(spec);
     c.members.push(Some(m));
+    c.joins.push(4);
     let leader = c.wait_leader();
     let h = c.members[leader].as_ref().unwrap().head();
     let live = c.live();
     wait_same_head(&live, h, 120);
-    wait_for("the verifier role", 60, || (matches!(c.members[3].as_ref().unwrap().role().as_str(), "verifier" | "minter")).then_some(()));
+    wait_for("the verifier role", 60, || matches!(c.role_of(3).as_str(), "verifier" | "minter").then_some(()));
     c.mint(leader, 3, 4);
     println!("voter ({}) joined, head {}", if joiner_is_go { "Go" } else { "Rust" }, c.members[leader].as_ref().unwrap().head());
 }
@@ -468,6 +559,7 @@ fn stall_learner_scenario_with(learner_is_go: bool, tag: &str, stall_secs: u64, 
     println!("[{tag}] stalled all members for {stall_secs} s");
     c.specs.push(spec);
     c.members.push(Some(early));
+    c.joins.push(4);
     let learner = 3;
     let leader = c.wait_leader();
     c.mint(leader, leader, 3);
@@ -478,15 +570,12 @@ fn stall_learner_scenario_with(learner_is_go: bool, tag: &str, stall_secs: u64, 
     let leader = c.wait_leader();
     let ok = rpc_ok(c.members[leader].as_ref().unwrap(), "raft_promoteToPeer", serde_json::json!([4]));
     assert_eq!(ok, true);
-    wait_for("the verifier role", 60, || (c.members[learner].as_ref().unwrap().role() == "verifier").then_some(()));
+    wait_for("the verifier role", 60, || (c.role_of(learner) == "verifier").then_some(()));
     // kill the leader: with four voters the other three must elect a new one in time
     let leader = c.wait_leader();
     c.members[leader].as_mut().unwrap().kill();
     c.members[leader] = None;
-    let new_leader = wait_for("a new leader within 30 s", 30, || {
-        let minters: Vec<usize> = c.members.iter().enumerate().filter(|(_, m)| m.as_ref().map_or(false, |m| m.role() == "minter")).map(|(i, _)| i).collect();
-        (minters.len() == 1).then(|| minters[0])
-    });
+    let new_leader = wait_for("a new leader within 30 s", 30, || c.single_self_minter());
     c.mint(new_leader, new_leader, 3);
     let live = c.live();
     assert_same_chain(&live, 0);
@@ -531,17 +620,7 @@ fn stall_members_scenario(kinds: &[bool], tag: &str, secs: u64) {
         std::thread::sleep(std::time::Duration::from_secs(1));
         c.members[idx].as_ref().unwrap().resume();
         let t = std::time::Instant::now();
-        let l2 = wait_for("a single agreed leader after the stall", 30, || {
-            let mut minters = Vec::new();
-            for (i, m) in c.members.iter().enumerate() {
-                if let Some(m) = m {
-                    if m.role() == "minter" {
-                        minters.push(i);
-                    }
-                }
-            }
-            (minters.len() == 1).then(|| minters[0])
-        });
+        let l2 = wait_for("a single agreed leader after the stall", 30, || c.single_self_minter());
         let h = c.members[l2].as_ref().unwrap().head();
         let live = c.live();
         wait_same_head(&live, h, 30);

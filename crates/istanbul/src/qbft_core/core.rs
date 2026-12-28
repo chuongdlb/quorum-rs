@@ -433,7 +433,7 @@ impl Core {
     /// Go `stopTimer`.
     pub(crate) fn stop_timer(&self, st: &mut CoreState) {
         self.stop_future_preprepare_timer(st);
-        if let Some(t) = &st.round_change_timer {
+        if let Some(t) = st.round_change_timer.take() {
             t.stop();
         }
     }
@@ -465,8 +465,9 @@ impl Core {
 
         log::trace!("QBFT: start new ROUND-CHANGE timer {} timeout={}", self.current_logger(st, true, None), go_seconds(t.timeout));
         let backend = self.backend.clone();
-        st.round_change_timer = Some(Timer::after_func(go_duration(t.timeout), move || {
-            let _ = backend.event_mux().post(super::events::TimeoutEvent);
+        let timer_id = Timer::next_id();
+        st.round_change_timer = Some(Timer::after_func_with_id(timer_id, go_duration(t.timeout), move || {
+            let _ = backend.event_mux().post(super::events::RoundTimeoutEvent { timer_id });
         }));
     }
 

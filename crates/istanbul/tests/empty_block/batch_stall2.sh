@@ -1,7 +1,8 @@
 #!/bin/sh
 # repeated round-0 stall runs (see batch_stall_linux.sh): `batch_stall2.sh go|mix1|rust|mut REPS`
 cd "$(dirname "$0")"
-EBW=${EB_WORK:-/work}
+EBW=${EB_WORK:-${ACCEPTANCE_SCRATCH:-${TMPDIR:-/tmp}/quorum-rs-acceptance}/eb}
+mkdir -p "$EBW/results"
 run() { tag=$1; shift
   [ -f $EBW/results/$tag.json ] && return
   echo "$(date +%T) $tag load: $(cut -d' ' -f1-3 /proc/loadavg)"

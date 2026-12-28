@@ -249,7 +249,10 @@ fn test_qbft_prepare() {
 
 #[test]
 fn test_seal_stop_channel() {
-    let (chain, engine) = new_block_chain(1, Some(0));
+    // Two validators: a single validator would commit its own proposal from another
+    // goroutine, racing the test's stop signal; the test is about closing `stop` before
+    // the seal completes.
+    let (chain, engine) = new_block_chain(2, Some(0));
     let block = Arc::new(make_block_without_seal(&chain, &engine, &chain.genesis()));
     let stop = Signal::new();
     let event_sub = Backend::event_mux(&*engine).subscribe(&[TypeId::of::<RequestEvent>()]);

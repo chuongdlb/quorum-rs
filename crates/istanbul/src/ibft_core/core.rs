@@ -191,6 +191,20 @@ pub fn new(backend: Arc<dyn Backend>, config: Arc<Config>) -> Arc<Core> {
     })
 }
 
+fn old_round_str(s: &CoreState) -> String {
+    match &s.current {
+        None => "-1".to_string(),
+        Some(cur) => cur.round().to_string(),
+    }
+}
+
+fn old_seq_str(s: &CoreState) -> String {
+    match &s.current {
+        None => "0".to_string(),
+        Some(cur) => cur.sequence().to_string(),
+    }
+}
+
 /// Go `PrepareCommittedSeal`: returns a committed seal for the given hash (the hash followed by
 /// the COMMIT message code).
 pub fn prepare_committed_seal(hash: &Hash) -> Vec<u8> {
@@ -340,19 +354,15 @@ impl Core {
     /// Go `startNewRound`: starts a new round. if round equals to 0, it means to starts a new
     /// sequence.
     pub(crate) fn start_new_round(&self, s: &mut CoreState, round: &U256) {
-        let (old_round, old_seq) = match &s.current {
-            None => ("-1".to_string(), "0".to_string()),
-            Some(cur) => (cur.round().to_string(), cur.sequence().to_string()),
-        };
         let addr = self.address;
-        log::trace!("Start new ibft round address={addr} old_round={old_round} old_seq={old_seq}");
+        log::trace!("Start new ibft round address={addr} old_round={} old_seq={}", old_round_str(s), old_seq_str(s));
 
         let mut round_change = false;
         // Try to get last proposal
         let (last_proposal, last_proposer) = self.backend.last_proposal();
         let last = || last_proposal.as_ref().unwrap_or_else(|| panic!("{NIL_DEREF}: nil last proposal"));
         match &s.current {
-            None => log::trace!("Start to the initial round address={addr} old_round={old_round} old_seq={old_seq}"),
+            None => log::trace!("Start to the initial round address={addr} old_round={} old_seq={}", old_round_str(s), old_seq_str(s)),
             Some(cur) if last().number() >= cur.sequence() => {
                 let diff = last().number().wrapping_sub(cur.sequence());
                 METRICS.sequence_meter.fetch_add(low_i64(&diff.wrapping_add(U256::from(1u64))), Ordering::Relaxed);
@@ -362,7 +372,9 @@ impl Core {
                     METRICS.consensus_timer_sum_ns.fetch_add(ts.elapsed().as_nanos() as i64, Ordering::Relaxed);
                 }
                 log::trace!(
-                    "Catch up latest proposal address={addr} old_round={old_round} old_seq={old_seq} number={} hash={}",
+                    "Catch up latest proposal address={addr} old_round={} old_seq={} number={} hash={}",
+                    old_round_str(s),
+                    old_seq_str(s),
                     last().number_u64(),
                     last().hash()
                 );
@@ -376,7 +388,9 @@ impl Core {
                         return;
                     } else if *round < cur.round() {
                         log::warn!(
-                            "New round should not be smaller than current round address={addr} old_round={old_round} old_seq={old_seq} seq={} new_round={} old_round={}",
+                            "New round should not be smaller than current round address={addr} old_round={} old_seq={} seq={} new_round={} old_round={}",
+                            old_round_str(s),
+                            old_seq_str(s),
                             low_i64(&last().number()),
                             round,
                             cur.round()
@@ -386,7 +400,9 @@ impl Core {
                     round_change = true;
                 } else {
                     log::warn!(
-                        "New sequence should be larger than current sequence address={addr} old_round={old_round} old_seq={old_seq} new_seq={}",
+                        "New sequence should be larger than current sequence address={addr} old_round={} old_seq={} new_seq={}",
+                        old_round_str(s),
+                        old_seq_str(s),
                         low_i64(&last().number())
                     );
                     return;
@@ -412,7 +428,6 @@ impl Core {
         }
 
         let val_set = s.vs().clone();
-        let old_proposer = val_set.get_proposer().map(|v| v.to_string()).unwrap_or_else(|| "<nil>".into());
         // Clear invalid ROUND CHANGE messages
         s.round_change_set = Some(RoundChangeSet::new(val_set.clone()));
         // New snapshot for new round
@@ -437,7 +452,10 @@ impl Core {
         self.new_round_change_timer(s);
 
         log::debug!(
-            "New round address={addr} old_round={old_round} old_seq={old_seq} old_proposer={old_proposer} new_round={} new_seq={} new_proposer={} valSet={:?} size={} IsProposer={}",
+            "New round address={addr} old_round={} old_seq={} old_proposer={} new_round={} new_seq={} new_proposer={} valSet={:?} size={} IsProposer={}",
+            old_round_str(s),
+            old_seq_str(s),
+            val_set.get_proposer().map(|v| v.to_string()).unwrap_or_else(|| "<nil>".into()),
             new_view.round,
             new_view.sequence,
             val_set.get_proposer().map(|v| v.to_string()).unwrap_or_else(|| "<nil>".into()),

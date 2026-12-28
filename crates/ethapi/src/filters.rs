@@ -470,6 +470,10 @@ type Registry = Arc<Mutex<HashMap<String, Arc<Subscriber>>>>;
 pub struct EventSystem {
     subs: Registry,
     quit: Arc<AtomicBool>,
+    /// The pending-transaction event subscription. Its handler runs in the thread that sends
+    /// the event (`TxPool::subscribe_new_txs_event_fn`), so a poll issued right after a send
+    /// already sees the hashes regardless of thread scheduling.
+    tx_sub: Option<quorum_core::feed::Subscription<quorum_core::events::NewTxsEvent>>,
 }
 
 impl Drop for EventSystem {
@@ -517,16 +521,16 @@ impl EventSystem {
 
         let each = |subs: &Registry, typ: SubType| -> Vec<Arc<Subscriber>> { subs.lock().unwrap().values().filter(|s| s.typ == typ || (typ == SubType::Logs && s.typ == SubType::MinedAndPendingLogs) || (typ == SubType::PendingLogs && s.typ == SubType::MinedAndPendingLogs)).cloned().collect() };
 
-        // handleTxsEvent
+        // handleTxsEvent: runs in the sending thread (see EventSystem::tx_sub).
         let s = subs.clone();
-        pump(backend.subscribe_new_txs_event(), quit.clone(), move |ev: quorum_core::events::NewTxsEvent| {
+        let tx_sub = backend.subscribe_new_txs_event_fn(Box::new(move |ev: quorum_core::events::NewTxsEvent| {
             let hashes: Vec<Hash> = ev.txs.iter().map(|t| t.hash()).collect();
             for f in each(&s, SubType::PendingTransactions) {
                 if let Sink::Hashes(cb) = &f.sink {
                     cb(hashes.clone());
                 }
             }
-        });
+        }));
         // handleLogs
         let s = subs.clone();
         pump(backend.subscribe_logs_event(), quit.clone(), move |ev: Vec<Log>| {
@@ -578,7 +582,7 @@ impl EventSystem {
                 }
             }
         });
-        EventSystem { subs, quit }
+        EventSystem { subs, quit, tx_sub }
     }
 
     fn install(&self, typ: SubType, crit: FilterCriteria, sink: Sink) -> FilterSubscription {

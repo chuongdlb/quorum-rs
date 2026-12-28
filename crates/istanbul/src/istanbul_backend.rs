@@ -119,7 +119,7 @@ impl IstanbulBackend {
         let address = quorum_crypto::pubkey_to_address(&private_key.public_key());
         let key = Arc::new(private_key);
         let sign_key = key.clone();
-        let sign: ibft_engine::SignerFn = Arc::new(move |data: &[u8]| sign_data(&sign_key, data));
+        let sign: ibft_engine::SignerFn = Arc::new(move |data: &[u8]| sign_data(&sign_key, address, data));
         Arc::new_cyclic(|me| IstanbulBackend {
             me: me.clone(),
             ibft_engine: ibft_engine::Engine::new(config.clone(), address, sign.clone()),
@@ -227,7 +227,7 @@ impl IstanbulBackend {
 
     /// Go `Sign`.
     pub fn sign(&self, data: &[u8]) -> Result<Vec<u8>, Error> {
-        sign_data(&self.private_key, data)
+        sign_data(&self.private_key, self.address, data)
     }
 
     fn get_validators(&self, number: u64, hash: &Hash) -> ValidatorSet {
@@ -1120,7 +1120,9 @@ fn clone_snapshot(s: &Snapshot) -> Snapshot {
 }
 
 /// Go `Sign`: `crypto.Sign(crypto.Keccak256(data), privateKey)`.
-fn sign_data(key: &PrivateKey, data: &[u8]) -> Result<Vec<u8>, Error> {
+fn sign_data(key: &PrivateKey, address: Address, data: &[u8]) -> Result<Vec<u8>, Error> {
     let hash = keccak256(data);
-    quorum_crypto::sign(&hash.0, key).map(|s| s.to_vec()).map_err(Error::other)
+    let sig = quorum_crypto::sign(&hash.0, key).map_err(Error::other)?;
+    crate::common::remember_self_signature(hash, &sig, address);
+    Ok(sig.to_vec())
 }

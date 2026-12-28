@@ -196,7 +196,19 @@ fn capture_influx(reg: &dyn Registry, tags: &std::collections::BTreeMap<String, 
 }
 
 fn check_spec(bin: &str, label: &str, spec: Value) {
-    let go = run_oracle(bin, &spec);
+    // The oracle starts `LogScaled` as a goroutine and snapshots its lines after a fixed
+    // 35 ms sleep. Under CPU pressure the goroutine can miss that window and the oracle
+    // reports an empty log; a fresh process gives it a new chance. The spec has metrics in
+    // every call except "empty", where an empty log is the expected answer.
+    let has_metrics = spec["metrics"].as_array().map_or(false, |a| !a.is_empty());
+    let mut go = run_oracle(bin, &spec);
+    for _ in 0..10 {
+        if !has_metrics || go.get("log").and_then(|v| v.as_array()).map_or(false, |a| !a.is_empty()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        go = run_oracle(bin, &spec);
+    }
     exp::__reset_vars();
     let (reg, reg_hc) = build(&spec);
     let tags: std::collections::BTreeMap<String, String> = spec["tags"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect()).unwrap_or_default();

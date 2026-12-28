@@ -343,6 +343,11 @@ impl Loop {
         // Iterate the block fetching until a quit is requested
         let mut fetch_timer = Timer::stopped();
         let mut complete_timer = Timer::stopped();
+        // A delivered block whose number is beyond the chain head is queued until the chain
+        // catches up. Nothing else necessarily wakes the loop when the head advances (e.g. a
+        // block delivered while the downloader is still inserting a batch), so retry the queue
+        // while anything is left in it.
+        let mut queue_timer = Timer::stopped();
         let quit = self.f.quit.clone();
         let light = self.f.light;
         let m = metrics();
@@ -381,11 +386,19 @@ impl Loop {
                     self.import_blocks(&op.origin, op.block.clone().expect("block"));
                 }
             }
+            if !self.queue.is_empty() {
+                queue_timer.reset(Duration::from_millis(100));
+            } else {
+                queue_timer.stop();
+            }
             // Wait for an outside event to occur
             tokio::select! {
                 _ = quit.wait() => {
                     // BlockFetcher terminating, abort all operations
                     return;
+                }
+                _ = queue_timer.fired() => {
+                    // Retry the queued deliveries that were still ahead of the chain head
                 }
                 cmd = self.rx.recv() => {
                     let Some(cmd) = cmd else { return };
@@ -414,6 +427,12 @@ impl Loop {
                                 continue;
                             }
                             if self.completing.contains_key(&notification.hash) {
+                                continue;
+                            }
+                            // A block already queued for import (delivered or fetched earlier) must
+                            // not be scheduled for retrieval again; it will be imported once its
+                            // parent/chain position is available and then forgotten.
+                            if self.queued.contains_key(&notification.hash) {
                                 continue;
                             }
                             self.announces.insert(notification.origin.clone(), count);
@@ -473,6 +492,11 @@ impl Loop {
                             let announce = announces[rand_index(announces.len())].clone();
                             self.forget_hash(&hash);
 
+                            // An announcement may have been scheduled before the block was queued
+                            // for import; don't fetch what is already queued.
+                            if self.queued.contains_key(&hash) {
+                                continue;
+                            }
                             // If the block still didn't arrive, queue for fetching
                             if (light && (self.f.cb.get_header)(&hash).is_none()) || (!light && (self.f.cb.get_block)(&hash).is_none()) {
                                 request.entry(announce.origin.clone()).or_default().push(hash);

@@ -131,10 +131,10 @@ fn go_fast_syncs_from_rust() {
             let mut created = Created { sinks: vec![], contracts: vec![] };
             for i in 0..n {
                 let (tx, sink) = workload_tx(i);
+                let before = rs.head();
                 for r in rs.txpool.add_remotes(vec![tx.clone()]) {
                     r.expect("Rust pool accepts the transaction");
                 }
-                let before = rs.head();
                 let start = std::time::Instant::now();
                 while rs.head() <= before {
                     assert!(start.elapsed() < Duration::from_secs(20), "the Rust signer did not seal a block for transaction {i} (head {before})");

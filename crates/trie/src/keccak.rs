@@ -10,11 +10,9 @@ use quorum_common::Hash;
 #[cfg(all(feature = "asm-keccak", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline]
 pub(crate) fn keccak256(data: &[u8]) -> Hash {
+    // One-shot digest: specializes 20/32/64-byte reads and skips the streaming buffer.
     use keccak_asm::Digest;
-    let mut h = keccak_asm::Keccak256::new();
-    h.update(data);
-    let out = h.finalize();
-    Hash(out.into())
+    Hash(keccak_asm::Keccak256::digest(data).into())
 }
 
 #[cfg(not(all(feature = "asm-keccak", any(target_arch = "x86_64", target_arch = "aarch64"))))]
